@@ -11,8 +11,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.downloader.app.core.AppSettings
 import com.downloader.app.core.ThemeMode
 import com.downloader.app.ui.MainScreen
 import com.downloader.app.ui.common.DownloaderTheme
@@ -21,13 +21,19 @@ class MainActivity : ComponentActivity() {
     private var sharedText by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
+        // Leaving earlier would flash the default theme before the chosen one.
+        var settingsLoaded = false
+        splash.setKeepOnScreenCondition { !settingsLoaded }
         // After a rotation the same intent comes back, but its link was already used.
         if (savedInstanceState == null) readSharedText(intent)
         val container = (application as DownloaderApp).container
         if (savedInstanceState == null) container.prepareEngine()
         setContent {
-            val settings by container.settings.settings.collectAsStateWithLifecycle(AppSettings())
+            val loaded by container.settings.settings.collectAsStateWithLifecycle(null)
+            val settings = loaded ?: return@setContent
+            settingsLoaded = true
             val dark = settings.theme == ThemeMode.DARK || (settings.theme == ThemeMode.SYSTEM && isSystemInDarkTheme())
             LaunchedEffect(dark) {
                 val style = if (dark) {
