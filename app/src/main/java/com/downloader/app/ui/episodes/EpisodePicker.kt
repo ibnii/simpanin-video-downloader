@@ -3,31 +3,36 @@ package com.downloader.app.ui.episodes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,33 +44,35 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import com.downloader.app.R
 import com.downloader.app.core.Episode
 import com.downloader.app.core.EpisodeAccess
-import com.downloader.app.core.MediaKind
 import com.downloader.app.core.Platform
 import com.downloader.app.core.ResolvedMedia
 import com.downloader.app.core.ThemeMode
-import com.downloader.app.ui.common.ChoiceChip
-import com.downloader.app.ui.common.DownloadBar
+import com.downloader.app.ui.common.ActionButton
+import com.downloader.app.ui.common.BottomActions
 import com.downloader.app.ui.common.DownloaderTheme
 import com.downloader.app.ui.common.EmptyState
 import com.downloader.app.ui.common.LocalAppColors
-import com.downloader.app.ui.common.MediaThumbnail
 
 private val StringSetSaver = listSaver<Set<String>, String>(
     save = { it.toList() },
@@ -91,7 +98,15 @@ fun EpisodePicker(
 
     val episodes = series.episodes
     val downloadableIds = remember(episodes) { EpisodeSelection.downloadableIds(episodes) }
-    val lockedCount = remember(episodes, downloadableIds) { episodes.size - downloadableIds.size }
+    val summary = remember(episodes, downloadableIds, progress) {
+        val savedCount = episodes.count { it.videoId in progress.saved }
+        val lockedCount = episodes.size - downloadableIds.size
+        listOfNotNull(
+            "${episodes.size} episode",
+            "$savedCount sudah ada".takeIf { savedCount > 0 },
+            "$lockedCount terkunci".takeIf { lockedCount > 0 },
+        ).joinToString(" · ") { it.replace(' ', NO_BREAK_SPACE) }
+    }
     val numberBounds = remember(episodes) {
         if (episodes.isEmpty()) 0 to 0 else episodes.minOf(Episode::number) to episodes.maxOf(Episode::number)
     }
@@ -103,6 +118,7 @@ fun EpisodePicker(
     // Keep grid item callbacks stable across selections so toggling one tile skips untouched items.
     val currentSelectedIds by rememberUpdatedState(selectedIds)
     val currentLastTappedId by rememberUpdatedState(lastTappedId)
+    val currentTaken by rememberUpdatedState(progress.taken)
     val onEpisodeClick = remember(episodes, downloadableIds) {
         { videoId: String ->
             if (videoId in downloadableIds) {
@@ -120,6 +136,7 @@ fun EpisodePicker(
                     selectedIds = currentSelectedIds,
                     anchorVideoId = currentLastTappedId,
                     targetVideoId = videoId,
+                    taken = currentTaken,
                 )
                 lastTappedId = videoId
             }
@@ -130,9 +147,7 @@ fun EpisodePicker(
         EpisodeHeader(
             title = series.title,
             coverUrl = series.thumbnailUrl,
-            totalCount = episodes.size,
-            savedCount = remember(episodes, progress) { episodes.count { it.videoId in progress.saved } },
-            lockedCount = lockedCount,
+            summary = summary,
             onClose = onClose,
         )
 
@@ -151,17 +166,19 @@ fun EpisodePicker(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
             )
         } else {
-            EpisodeActionRow(
-                canSelectMore = remember(episodes, progress) { EpisodeSelection.missing(episodes, progress.taken).isNotEmpty() },
-                hasSelection = selectedIds.isNotEmpty(),
+            val missingIds = remember(episodes, progress) { EpisodeSelection.missing(episodes, progress.taken) }
+            SelectionRow(
+                selectedCount = selectedCount,
+                canSelectMore = missingIds.isNotEmpty(),
+                allSelected = selectedIds.containsAll(missingIds),
                 onSelectNext = {
                     // Gaps left behind are filled once nothing remains after the last saved episode.
                     selectedIds = EpisodeSelection.next(episodes, progress.taken, NEXT_COUNT)
-                        .ifEmpty { EpisodeSelection.next(episodes.filter { it.videoId !in progress.taken }, emptySet(), NEXT_COUNT) }
+                        .ifEmpty { missingIds.take(NEXT_COUNT).toSet() }
                     lastTappedId = null
                 },
                 onSelectMissing = {
-                    selectedIds = EpisodeSelection.missing(episodes, progress.taken)
+                    selectedIds = missingIds
                     lastTappedId = null
                 },
                 onOpenRange = { showRangeDialog = true },
@@ -170,11 +187,11 @@ fun EpisodePicker(
                     lastTappedId = null
                 },
             )
+            // Three digits have to fit the circle at every font size.
+            val tileSize = 50.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.6f)
             LazyVerticalGrid(
-                columns = GridCells.Adaptive(56.dp),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                columns = GridCells.Adaptive(tileSize),
+                contentPadding = PaddingValues(start = 14.dp, end = 14.dp, bottom = 16.dp),
                 modifier = Modifier.weight(1f).fillMaxWidth(),
             ) {
                 items(
@@ -193,12 +210,19 @@ fun EpisodePicker(
                         onLongClick = onEpisodeLongClick,
                     )
                 }
+                item(span = { GridItemSpan(maxLineSpan) }, contentType = "hint") {
+                    Text(
+                        "Tekan satu episode, lalu tekan lama episode lain untuk memilih semua di antaranya.",
+                        Modifier.padding(horizontal = 6.dp, vertical = 12.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
-            DownloadBar(
+            EpisodeDownloadBar(
                 saveToGallery = saveToGallery,
                 onSaveToGalleryChange = onSaveToGalleryChange,
-                buttonLabel = if (selectedCount > 0) "Unduh $selectedCount episode" else "Pilih episode",
-                enabled = selectedCount > 0,
+                selectedCount = selectedCount,
                 onDownload = { onDownload(EpisodeSelection.selectedEpisodes(episodes, selectedIds)) },
             )
         }
@@ -209,6 +233,7 @@ fun EpisodePicker(
             episodes = episodes,
             minNumber = numberBounds.first,
             maxNumber = numberBounds.second,
+            taken = progress.taken,
             onApply = { newIds ->
                 selectedIds = newIds
                 lastTappedId = null
@@ -220,74 +245,49 @@ fun EpisodePicker(
 }
 
 @Composable
-private fun EpisodeHeader(
-    title: String,
-    coverUrl: String?,
-    totalCount: Int,
-    savedCount: Int,
-    lockedCount: Int,
-    onClose: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 4.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
-        verticalAlignment = Alignment.Top,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        IconButton(onClick = onClose, modifier = Modifier.size(48.dp)) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Kembali")
-        }
-        MediaThumbnail(
-            model = coverUrl,
-            kind = MediaKind.VIDEO,
-            modifier = Modifier
-                .width(72.dp)
-                .aspectRatio(3f / 4f)
-                .clip(MaterialTheme.shapes.small),
-        )
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            val summary = listOfNotNull(
-                "$totalCount episode",
-                "$savedCount sudah ada".takeIf { savedCount > 0 },
-                "$lockedCount terkunci".takeIf { lockedCount > 0 },
-            ).joinToString(" · ")
-            Text(
-                text = summary,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-@Composable
-private fun EpisodeActionRow(
+private fun SelectionRow(
+    selectedCount: Int,
     canSelectMore: Boolean,
-    hasSelection: Boolean,
+    allSelected: Boolean,
     onSelectNext: () -> Unit,
     onSelectMissing: () -> Unit,
     onOpenRange: () -> Unit,
     onClear: () -> Unit,
 ) {
-    Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    // Wraps instead of scrolling sideways, so large text never hides an action past the edge.
+    FlowRow(
+        Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        itemVerticalAlignment = Alignment.CenterVertically,
     ) {
-        ChoiceChip("$NEXT_COUNT berikutnya", selected = false, onClick = onSelectNext, enabled = canSelectMore)
-        ChoiceChip("Semua yang belum", selected = false, onClick = onSelectMissing, enabled = canSelectMore)
-        ChoiceChip("Pilih rentang", selected = false, onClick = onOpenRange)
-        if (hasSelection) ChoiceChip("Kosongkan", selected = false, onClick = onClear)
+        Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                if (selectedCount > 0) "$selectedCount dipilih" else "Pilih episode",
+                Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                style = MaterialTheme.typography.titleMedium,
+            )
+            if (selectedCount > 0) {
+                IconButton(onClear) {
+                    Icon(
+                        Icons.Default.Close,
+                        contentDescription = "Kosongkan pilihan",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+        }
+        FlowRow {
+            ShortcutButton("$NEXT_COUNT berikutnya", canSelectMore, onSelectNext)
+            ShortcutButton("Rentang", canSelectMore, onOpenRange)
+            ShortcutButton("Semua", canSelectMore && !allSelected, onSelectMissing)
+        }
     }
+}
+
+@Composable
+private fun ShortcutButton(label: String, enabled: Boolean, onClick: () -> Unit) {
+    TextButton(onClick, enabled = enabled, contentPadding = PaddingValues(horizontal = 8.dp)) { Text(label, maxLines = 1) }
 }
 
 @Composable
@@ -302,19 +302,18 @@ private fun EpisodeTile(
     onLongClick: (String) -> Unit,
 ) {
     val appColors = LocalAppColors.current
-    val background = when {
-        selected -> MaterialTheme.colorScheme.primary
-        saved || queued -> MaterialTheme.colorScheme.primaryContainer
-        locked -> appColors.lockedControl
-        else -> appColors.control
-    }
+    val taken = saved || queued
     val contentColor = when {
         selected -> MaterialTheme.colorScheme.onPrimary
-        saved || queued -> MaterialTheme.colorScheme.onPrimaryContainer
-        locked -> MaterialTheme.colorScheme.onSurfaceVariant
+        taken || locked -> MaterialTheme.colorScheme.onSurfaceVariant
         else -> MaterialTheme.colorScheme.onSurface
     }
-    val shape = MaterialTheme.shapes.small
+    // Only episodes that are still to be chosen get a filled circle; the others are a number with a status icon.
+    val fill = when {
+        selected -> Modifier.background(MaterialTheme.colorScheme.primary, CircleShape)
+        taken || locked -> Modifier
+        else -> Modifier.background(appColors.control, CircleShape).border(1.dp, appColors.controlBorder, CircleShape)
+    }
     val note = when {
         saved -> ", sudah diunduh"
         queued -> ", sedang diunduh"
@@ -323,21 +322,13 @@ private fun EpisodeTile(
 
     Box(
         modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .clip(shape)
-            .background(background)
-            .then(
-                if (!locked && !selected && !saved && !queued) {
-                    Modifier.border(1.dp, appColors.controlBorder, shape)
-                } else {
-                    Modifier
-                },
-            )
+            .aspectRatio(1f)
+            .clip(CircleShape)
             .then(
                 if (locked) {
                     Modifier.clearAndSetSemantics {
                         contentDescription = "Episode $number$note, terkunci"
+                        disabled()
                     }
                 } else {
                     Modifier
@@ -352,38 +343,103 @@ private fun EpisodeTile(
                             toggleableState = if (selected) ToggleableState.On else ToggleableState.Off
                         }
                 },
-            ),
+            )
+            .padding(3.dp)
+            .then(fill),
+        contentAlignment = Alignment.Center,
     ) {
-        // Reserve top clearance so the corner status icon never collides with three-digit numbers.
-        Text(
-            text = number.toString(),
-            color = contentColor,
-            style = MaterialTheme.typography.labelLarge,
-            maxLines = 1,
-            textAlign = TextAlign.Center,
-            modifier = Modifier
-                .align(Alignment.Center)
-                .padding(start = 4.dp, end = 4.dp, top = 18.dp, bottom = 10.dp)
-                .clearAndSetSemantics {},
-        )
-        val status = when {
-            selected || saved -> rememberVectorPainter(Icons.Default.Check)
-            queued -> painterResource(R.drawable.ic_download)
-            locked -> rememberVectorPainter(Icons.Default.Lock)
-            else -> null
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = number.toString(),
+                color = contentColor,
+                style = MaterialTheme.typography.titleMedium.copy(lineHeight = 1.2.em),
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.clearAndSetSemantics {},
+            )
+            val status = when {
+                saved -> rememberVectorPainter(Icons.Default.Check)
+                queued -> painterResource(R.drawable.ic_download)
+                locked -> rememberVectorPainter(Icons.Default.Lock)
+                else -> null
+            }
+            if (status != null) {
+                Icon(
+                    painter = status,
+                    contentDescription = null,
+                    tint = if (taken && !selected) MaterialTheme.colorScheme.primary else contentColor,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
         }
-        if (status != null) {
-            Icon(
-                painter = status,
-                contentDescription = null,
-                tint = contentColor,
-                modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).size(12.dp),
+    }
+}
+
+@Composable
+private fun EpisodeDownloadBar(
+    saveToGallery: Boolean,
+    onSaveToGalleryChange: (Boolean) -> Unit,
+    selectedCount: Int,
+    onDownload: () -> Unit,
+) {
+    BottomActions {
+        if (!saveToGallery) {
+            Text(
+                "Hanya di Simpanin, ikut hilang jika aplikasi dihapus",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Row(
+            Modifier.height(IntrinsicSize.Min),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            GalleryToggle(saveToGallery, onSaveToGalleryChange, Modifier.fillMaxHeight())
+            ActionButton(
+                text = if (selectedCount > 0) "Unduh $selectedCount episode" else "Pilih episode",
+                onClick = onDownload,
+                modifier = Modifier.weight(1f).heightIn(min = 52.dp),
+                enabled = selectedCount > 0,
             )
         }
     }
 }
 
+@Composable
+private fun GalleryToggle(checked: Boolean, onCheckedChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+    val appColors = LocalAppColors.current
+    val container = if (checked) MaterialTheme.colorScheme.primaryContainer else appColors.control
+    val content = if (checked) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+    Row(
+        modifier
+            .heightIn(min = 52.dp)
+            .clip(CircleShape)
+            .background(container)
+            .border(1.dp, if (checked) Color.Transparent else appColors.controlBorder, CircleShape)
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
+            .semantics { contentDescription = "Simpan ke galeri" }
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(
+            if (checked) painterResource(R.drawable.ic_photo) else rememberVectorPainter(Icons.Default.Lock),
+            contentDescription = null,
+            tint = content,
+            modifier = Modifier.size(20.dp),
+        )
+        Text(
+            if (checked) "Galeri" else "Pribadi",
+            Modifier.clearAndSetSemantics {},
+            color = content,
+            style = MaterialTheme.typography.labelLarge,
+        )
+    }
+}
+
 private const val NEXT_COUNT = 6
+private const val NO_BREAK_SPACE = '\u00A0'
 
 @Preview(showBackground = true)
 @Composable

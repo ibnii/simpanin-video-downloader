@@ -8,6 +8,7 @@ import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -114,7 +115,7 @@ fun HomeScreen(
             onSaveToGalleryChange = viewModel::setSaveToGallery,
             onDownload = viewModel::enqueueItems,
             onClose = viewModel::closeChoice,
-            modifier = modifier,
+            modifier = modifier.statusBarsPadding(),
         )
         is ResolvedMedia.Single, null -> {
             val launch = { block: suspend () -> Unit -> container.scope.launch { block() }; Unit }

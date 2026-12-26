@@ -9,6 +9,7 @@ sealed interface RangeSelectionResult {
     data class Selected(val videoIds: Set<String>) : RangeSelectionResult
     data class OutOfBounds(val minNumber: Int, val maxNumber: Int) : RangeSelectionResult
     data object NoMatchingEpisodes : RangeSelectionResult
+    data object NothingToDownload : RangeSelectionResult
     data object EmptyList : RangeSelectionResult
 }
 
@@ -28,7 +29,13 @@ object EpisodeSelection {
         return if (videoId in selectedIds) selectedIds - videoId else selectedIds + videoId
     }
 
-    fun selectRange(episodes: List<Episode>, fromNumber: Int, toNumber: Int): RangeSelectionResult {
+    /** Every episode between the two numbers that can be downloaded and is not [taken] yet. */
+    fun selectRange(
+        episodes: List<Episode>,
+        fromNumber: Int,
+        toNumber: Int,
+        taken: Set<String> = emptySet(),
+    ): RangeSelectionResult {
         if (episodes.isEmpty()) return RangeSelectionResult.EmptyList
         val min = episodes.minOf(Episode::number)
         val max = episodes.maxOf(Episode::number)
@@ -39,18 +46,17 @@ object EpisodeSelection {
         val high = maxOf(fromNumber, toNumber)
         val inRange = episodes.filter { it.number in low..high }
         if (inRange.isEmpty()) return RangeSelectionResult.NoMatchingEpisodes
-        val ids = inRange.asSequence()
-            .filter(Episode::isDownloadable)
-            .map(Episode::videoId)
-            .toSet()
-        return RangeSelectionResult.Selected(ids)
+        val ids = missing(inRange, taken)
+        return if (ids.isEmpty()) RangeSelectionResult.NothingToDownload else RangeSelectionResult.Selected(ids)
     }
 
+    /** Adds the episodes up to [targetVideoId], leaving out [taken] ones unless it is the target itself. */
     fun selectBetween(
         episodes: List<Episode>,
         selectedIds: Set<String>,
         anchorVideoId: String?,
         targetVideoId: String,
+        taken: Set<String> = emptySet(),
     ): Set<String> {
         val targetIndex = episodes.indexOfFirst { it.videoId == targetVideoId }
         if (targetIndex == -1 || !episodes[targetIndex].isDownloadable) return selectedIds
@@ -58,11 +64,7 @@ object EpisodeSelection {
         if (anchorIndex == -1) return selectedIds + targetVideoId
         val low = minOf(anchorIndex, targetIndex)
         val high = maxOf(anchorIndex, targetIndex)
-        val additions = episodes.subList(low, high + 1)
-            .asSequence()
-            .filter(Episode::isDownloadable)
-            .map(Episode::videoId)
-        return selectedIds + additions
+        return selectedIds + missing(episodes.subList(low, high + 1), taken) + targetVideoId
     }
 
     fun selectedEpisodes(episodes: List<Episode>, selectedIds: Set<String>): List<Episode> =

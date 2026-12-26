@@ -83,9 +83,33 @@ class EpisodeSelectionTest {
     }
 
     @Test
-    fun selectRangeAllowsOnlyLockedRangeToResultInEmptySelection() {
-        val result = EpisodeSelection.selectRange(sampleEpisodes, fromNumber = 3, toNumber = 3)
-        assertEquals(RangeSelectionResult.Selected(emptySet()), result)
+    fun selectRangeReportsWhenEverythingIsLockedOrTaken() {
+        assertEquals(
+            RangeSelectionResult.NothingToDownload,
+            EpisodeSelection.selectRange(sampleEpisodes, fromNumber = 3, toNumber = 3),
+        )
+        assertEquals(
+            RangeSelectionResult.NothingToDownload,
+            EpisodeSelection.selectRange(sampleEpisodes, fromNumber = 1, toNumber = 3, taken = setOf("v1", "v2")),
+        )
+    }
+
+    @Test
+    fun selectRangeSkipsTakenEpisodes() {
+        val result = EpisodeSelection.selectRange(sampleEpisodes, fromNumber = 1, toNumber = 6, taken = setOf("v1", "v4"))
+        assertEquals(RangeSelectionResult.Selected(setOf("v2", "v6")), result)
+    }
+
+    @Test
+    fun selectBetweenSkipsTakenEpisodesButKeepsTheOneThatWasPressed() {
+        val result = EpisodeSelection.selectBetween(
+            episodes = sampleEpisodes,
+            selectedIds = setOf("v1"),
+            anchorVideoId = "v1",
+            targetVideoId = "v6",
+            taken = setOf("v2", "v4", "v6"),
+        )
+        assertEquals(setOf("v1", "v6"), result)
     }
 
     @Test

@@ -92,7 +92,8 @@ fun MainScreen(container: AppContainer, sharedText: String?, onSharedTextUsed: (
         Box(
             Modifier.fillMaxSize().padding(
                 start = padding.calculateStartPadding(direction),
-                top = padding.calculateTopPadding(),
+                // The pickers on Home draw behind the status bar themselves.
+                top = if (tab == Tab.HOME && homeFocused) 0.dp else padding.calculateTopPadding(),
                 end = padding.calculateEndPadding(direction),
                 bottom = if (showTabs) 0.dp else bottom,
             ),
