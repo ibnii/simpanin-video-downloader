@@ -10,7 +10,7 @@ Versi 1.2.0: tampilan memakai arah "Rapi", dengan mode gelap berpalet GitHub, ta
 
 Semua fase di `PLAN.md` selesai. APK rilis dibuat di `dist/` (tidak masuk git). HP uji pemilik adalah Xiaomi 23049PCD8G dengan Android 15; versi rilis dengan R8 (belum dirilis, masih bernomor 1.2.0) terpasang di sana sejak 27 Desember 2026.
 
-Lolos: 85 tes unit. 17 tes instrumentasi (Room, DataStore, penyimpanan) lolos di HP sebelum layar dibuat, dan belum diulang sejak paket debug menjadi `com.downloader.app.debug`.
+Lolos: 94 tes unit. 17 tes instrumentasi (Room, DataStore, penyimpanan) lolos di HP sebelum layar dibuat, dan belum diulang sejak paket debug menjadi `com.downloader.app.debug`.
 
 ### Terbukti di HP
 
@@ -30,6 +30,7 @@ Warna gelap baru (latar GitHub, satu aksen biru `#79B8FF`, kolom dan chip berupa
 
 ### Belum diuji
 
+- Halaman Unduh yang baru (`ui/home/`, `download/LinkQueue.kt`): tombol "Tempel link" di atas navbar langsung mengunduh dengan kualitas bawaan, bagian kanannya mengatur kualitas dan galeri untuk unduhan berikutnya, dan kualitas unduhan yang berjalan bisa diganti dari barisnya. Lolos tes unit serta dilihat dan ditekan lewat Robolectric di Mac (terang, gelap, lanskap, huruf 200%), belum di HP. Yang perlu dicoba di HP: tempel beberapa link berturut-turut, ganti kualitas saat berjalan, Bagikan dari aplikasi lain, album, dan PineDrama.
 - Koleksi berbentuk rak (`ui/collection/CollectionScreen.kt`): isi tiap platform bisa dibuka langsung, ada pencarian, hapus satu drama, tanda gembok untuk file pribadi, dan gambar memakai bentuk aslinya. Sudah dilihat dan dicoba lewat Robolectric di Mac (terang, gelap, huruf 200%), belum di HP.
 - Logo "Saku" (`res/drawable/ic_launcher_*.xml`) dan splash screen biru (`Theme.Downloader.Splash`, pustaka `core-splashscreen`). Splash ditahan sampai pengaturan terbaca supaya tema pilihan tidak berkedip. Lolos build debug, rilis, dan tes unit; gambarnya dilihat lewat render Robolectric, belum di HP.
 - Pengaturan yang diringkas (`ui/settings/SettingsScreen.kt`): satu baris per pengaturan, rincian di lembar bawah, dan "Mesin unduh" pindah ke layar Pembaruan. Sudah dilihat lewat render Robolectric di Mac (terang, gelap, lanskap, huruf 200%), belum di HP.
@@ -44,8 +45,8 @@ Warna gelap baru (latar GitHub, satu aksen biru `#79B8FF`, kolom dan chip berupa
 ## Cara kerja
 
 ```
-link → parseLink → AppContainer.resolve (LinkExpander → extractor) → ResolvedMedia
-     → layar memilih → DownloadSpecs → DownloadManager.enqueue → Room (antrean)
+link → parseLink → LinkQueue → AppContainer.resolve (LinkExpander → extractor) → ResolvedMedia
+     → video: langsung, album dan drama: layar memilih → DownloadSpecs → DownloadManager.enqueue → Room (antrean)
      → DownloadWorker → DownloadRunner → extractor.download → MediaStorage.save
 ```
 
@@ -83,6 +84,11 @@ Semua kode agy sudah dibaca, dan yang perlu sudah diperbaiki. Tugas aslinya ada 
 - Bentuk file di Koleksi tidak disimpan. Lebarnya dibaca dari gambar yang sudah dimuat (`onAspectRatio` di `MediaThumbnail`), dan sebelum itu memakai tebakan per platform.
 - "Hapus semua episode" di Koleksi hanya menghapus yang sudah selesai. Episode yang menunggu atau gagal tetap di Riwayat.
 - Build debug memakai akhiran paket `.debug`, jadi bisa berdampingan dengan versi rilis.
+
+- `LinkQueue` hidup selama proses aplikasi, bukan di Room: link yang masih dibaca hilang jika prosesnya mati. Daftar kualitas video juga hanya diingat selama itu, jadi tombol ganti kualitas tidak muncul lagi setelah aplikasi dimulai ulang.
+- Mengganti kualitas membuat unduhan baru dan menghapus yang lama. Jika yang lama terlanjur selesai, keduanya disimpan.
+- Pemilih album atau episode hanya terbuka sendiri jika tidak ada link lain di antrean. Selain itu pengguna menekan "Pilih" di barisnya.
+- Tombol Tempel di Unduh menggambar sendiri latar di belakang navbar (`hasDock` di `NavBar`).
 
 ## Jebakan yang sudah ditemukan
 

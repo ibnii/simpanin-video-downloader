@@ -65,3 +65,11 @@ data class Episode(val videoId: String, val number: Int, val access: EpisodeAcce
 }
 
 enum class EpisodeAccess { FREE, LIMITED_FREE, PURCHASED, LOCKED }
+
+/** The best quality that does not exceed [height], or the smallest one if all of them do. */
+fun List<QualityOption>.preferred(height: Int): QualityOption? {
+    val videos = filter { it.kind == MediaKind.VIDEO }
+    return videos.filter { (it.height ?: 0) <= height }.maxByOrNull { it.height ?: 0 }
+        ?: videos.minByOrNull { it.height ?: 0 }
+        ?: firstOrNull()
+}

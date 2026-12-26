@@ -49,7 +49,10 @@ class CollectionTest {
 
         assertEquals(listOf("group:Drama"), overview.running.map { it.key })
         assertEquals(listOf("drama:Drama", "file:3", "file:2", "file:1"), overview.recent.map { it.key })
-        assertTrue(homeOverview(records.filter { it.status == DownloadStatus.FAILED }).running.isEmpty())
+
+        val onlyFailed = homeOverview(records.filter { it.status == DownloadStatus.FAILED })
+        assertTrue(onlyFailed.running.isEmpty())
+        assertTrue(onlyFailed.failed.isNotEmpty())
     }
 
     @Test

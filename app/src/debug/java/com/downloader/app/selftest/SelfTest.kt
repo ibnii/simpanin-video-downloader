@@ -13,7 +13,7 @@ import com.downloader.app.core.DownloadStatus
 import com.downloader.app.core.MediaKind
 import com.downloader.app.core.ResolvedMedia
 import com.downloader.app.core.link.parseLink
-import com.downloader.app.ui.common.preferred
+import com.downloader.app.core.preferred
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first

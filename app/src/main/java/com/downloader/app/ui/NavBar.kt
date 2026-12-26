@@ -70,17 +70,25 @@ internal enum class Tab(val label: String, @DrawableRes val icon: Int) {
 private const val SLIDE_MS = 260
 private val SlideEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 
-/** Capsule that floats over the screen, which fades out behind it. */
+/** Capsule that floats over the screen, which fades out behind it unless [hasDock]: then the screen draws that itself. */
 @Composable
-internal fun NavBar(selected: Tab, activeDownloads: Int, onSelect: (Tab) -> Unit, modifier: Modifier = Modifier) {
+internal fun NavBar(
+    selected: Tab,
+    activeDownloads: Int,
+    onSelect: (Tab) -> Unit,
+    modifier: Modifier = Modifier,
+    hasDock: Boolean = false,
+) {
     val colors = LocalAppColors.current
     val background = MaterialTheme.colorScheme.background
     Box(
         modifier
             .fillMaxWidth()
-            .background(Brush.verticalGradient(0f to background.copy(alpha = 0f), 0.75f to background))
+            .then(
+                if (hasDock) Modifier else Modifier.background(Brush.verticalGradient(0f to background.copy(alpha = 0f), 0.75f to background)),
+            )
             .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
-            .padding(start = 14.dp, end = 14.dp, top = 24.dp, bottom = 8.dp),
+            .padding(start = 14.dp, end = 14.dp, top = if (hasDock) 12.dp else 24.dp, bottom = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
         Surface(

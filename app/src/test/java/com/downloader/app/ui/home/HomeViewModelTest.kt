@@ -1,31 +1,31 @@
 package com.downloader.app.ui.home
 
+import com.downloader.app.FakeSettings
 import com.downloader.app.core.AppSettings
 import com.downloader.app.core.DownloadError
 import com.downloader.app.core.DownloadException
+import com.downloader.app.core.DownloadSpec
+import com.downloader.app.core.GalleryItem
 import com.downloader.app.core.MediaKind
 import com.downloader.app.core.ParsedLink
 import com.downloader.app.core.Platform
-import com.downloader.app.core.QualityOption
 import com.downloader.app.core.ResolvedMedia
-import com.downloader.app.core.SettingsRepository
-import com.downloader.app.core.ThemeMode
+import com.downloader.app.download.LinkQueue
+import com.downloader.app.sampleVideo
 import com.downloader.app.ui.common.message
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -34,187 +34,122 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class HomeViewModelTest {
     private val dispatcher = StandardTestDispatcher()
+    private val settings = FakeSettings(AppSettings(galleryPlatforms = setOf(Platform.TIKTOK)))
+    private val enqueued = mutableListOf<DownloadSpec>()
+    private lateinit var links: LinkQueue
 
     @Before
-    fun setUp() {
-        Dispatchers.setMain(dispatcher)
-    }
+    fun setUp() = Dispatchers.setMain(dispatcher)
 
     @After
-    fun tearDown() {
-        Dispatchers.resetMain()
+    fun tearDown() = Dispatchers.resetMain()
+
+    private fun TestScope.viewModel(
+        enqueue: suspend (List<DownloadSpec>) -> Unit = { enqueued += it },
+        resolve: suspend (ParsedLink) -> ResolvedMedia,
+    ): HomeViewModel {
+        links = LinkQueue(backgroundScope, settings, resolve, { specs -> enqueued += specs; listOf(1L) }, { _, _ -> 2L })
+        return HomeViewModel(links, settings, enqueue)
     }
 
     @Test
-    fun unsupportedLinkShowsInputErrorWithoutCallingResolve() = runTest(dispatcher) {
-        var resolveCalls = 0
-        val viewModel = HomeViewModel(
-            resolveLink = {
-                resolveCalls++
-                sampleSingle(it)
-            },
-            settings = FakeSettingsRepository(),
-            enqueueDownloads = {},
-        )
-
-        viewModel.submitText("https://example.com/not-supported")
-        advanceUntilIdle()
-
-        assertEquals(0, resolveCalls)
-        assertEquals(HomePhase.Idle, viewModel.state.value.phase)
-        assertEquals(DownloadError.UNSUPPORTED_LINK.message(), viewModel.state.value.inputError)
-
-        viewModel.pasteFromClipboard("   ")
-        assertEquals("Clipboard kosong. Salin link dulu.", viewModel.state.value.inputError)
+    fun pastedVideoGoesStraightToTheQueue() = runTest(dispatcher) {
+        val viewModel = viewModel(resolve = ::sampleVideo)
+        viewModel.paste("Lihat ini https://youtu.be/abc123")
+        testScheduler.advanceUntilIdle()
+        testScheduler.runCurrent()
+        assertEquals("https://www.youtube.com/watch?v=abc123", enqueued.single().sourceUrl)
+        assertFalse(viewModel.state.value.isTyping)
     }
 
     @Test
-    fun resolveSuccessSelectsPreferredQualityAndGallerySetting() = runTest(dispatcher) {
-        val settings = FakeSettingsRepository(
-            AppSettings(
-                galleryPlatforms = setOf(Platform.TIKTOK),
-                preferredHeight = 720,
-            ),
-        )
-        val viewModel = HomeViewModel(
-            resolveLink = { sampleSingle(it) },
-            settings = settings,
-            enqueueDownloads = {},
-        )
+    fun unusableTextOpensTheFieldWithTheReason() = runTest(dispatcher) {
+        val viewModel = viewModel(resolve = ::sampleVideo)
+        viewModel.paste("https://example.com/video")
+        val state = viewModel.state.value
+        assertTrue(state.isTyping)
+        assertEquals("https://example.com/video", state.linkInput)
+        assertEquals(DownloadError.UNSUPPORTED_LINK.message(), state.inputError)
+        assertTrue(links.pending.value.isEmpty())
 
-        viewModel.submitText("https://youtu.be/abc123")
-        advanceUntilIdle()
-
-        val ready = viewModel.state.value.phase as HomePhase.Ready
-        assertEquals(Platform.YOUTUBE, ready.media.platform)
-        assertEquals("video:720", ready.selectedOption?.selector)
-        assertFalse(ready.saveToGallery)
+        viewModel.onLinkInputChange("https://youtu.be/abc")
         assertNull(viewModel.state.value.inputError)
     }
 
     @Test
-    fun resolveFailureThenRetrySucceeds() = runTest(dispatcher) {
-        var attempts = 0
-        val viewModel = HomeViewModel(
-            resolveLink = { link ->
-                attempts++
-                if (attempts == 1) {
-                    throw DownloadException(DownloadError.NO_INTERNET, "offline")
-                }
-                sampleSingle(link)
-            },
-            settings = FakeSettingsRepository(),
-            enqueueDownloads = {},
-        )
-
-        viewModel.submitText("https://youtu.be/abc123")
-        advanceUntilIdle()
-
-        val failed = viewModel.state.value.phase as HomePhase.Failed
-        assertEquals(DownloadError.NO_INTERNET, failed.error)
-
-        viewModel.retry()
-        advanceUntilIdle()
-
-        val ready = viewModel.state.value.phase as HomePhase.Ready
-        assertEquals(2, attempts)
-        assertEquals("https://www.youtube.com/watch?v=abc123", ready.media.sourceUrl)
+    fun emptyClipboardOnlyShowsMessage() = runTest(dispatcher) {
+        val viewModel = viewModel(resolve = ::sampleVideo)
+        viewModel.paste("  ")
+        assertEquals("Clipboard kosong. Salin link dulu.", viewModel.state.value.pendingMessage)
+        assertFalse(viewModel.state.value.isTyping)
     }
 
     @Test
-    fun newRequestCancelsPreviousRequest() = runTest(dispatcher) {
-        val firstGate = CompletableDeferred<ResolvedMedia>()
-        val secondGate = CompletableDeferred<ResolvedMedia>()
-        val gates = ArrayDeque(listOf(firstGate, secondGate))
-        var firstCancelled = false
-
-        val viewModel = HomeViewModel(
-            resolveLink = { link ->
-                val gate = gates.removeFirst()
-                try {
-                    gate.await()
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                    if (link.url.contains("first")) firstCancelled = true
-                    throw e
-                }
-            },
-            settings = FakeSettingsRepository(),
-            enqueueDownloads = {},
-        )
-
-        viewModel.submitText("https://youtu.be/first")
-        runCurrent()
-        assertEquals(Platform.YOUTUBE, (viewModel.state.value.phase as HomePhase.Resolving).link.platform)
-
-        viewModel.submitText("https://www.tiktok.com/@user/video/12345")
-        runCurrent()
-
-        assertTrue(firstCancelled)
-        assertEquals(Platform.TIKTOK, (viewModel.state.value.phase as HomePhase.Resolving).link.platform)
-
-        val secondLink = ParsedLink("https://www.tiktok.com/@user/video/12345", Platform.TIKTOK)
-        secondGate.complete(sampleSingle(secondLink))
-        advanceUntilIdle()
-
-        val ready = viewModel.state.value.phase as HomePhase.Ready
-        assertEquals(Platform.TIKTOK, ready.media.platform)
+    fun repeatedLinkIsReported() = runTest(dispatcher) {
+        val viewModel = viewModel { awaitCancellation() }
+        viewModel.submit("https://youtu.be/abc")
+        viewModel.submit("https://youtu.be/abc")
+        assertEquals("Link ini sudah ada di antrean.", viewModel.state.value.pendingMessage)
+        assertEquals(1, links.pending.value.size)
     }
 
     @Test
-    fun youtubeShowsHintAfterSixSeconds() = runTest(dispatcher) {
-        val gate = CompletableDeferred<ResolvedMedia>()
-        val viewModel = HomeViewModel(
-            resolveLink = { gate.await() },
-            settings = FakeSettingsRepository(),
-            enqueueDownloads = {},
-        )
+    fun onlyAlbumOpensByItselfAndLeavesTheListOnceDownloaded() = runTest(dispatcher) {
+        val viewModel = viewModel(resolve = ::album)
+        viewModel.submit(ALBUM)
+        settle()
 
-        viewModel.submitText("https://youtu.be/abc123")
-        runCurrent()
-        assertFalse((viewModel.state.value.phase as HomePhase.Resolving).showYouTubeHint)
+        val choice = viewModel.state.value.choice
+        assertNotNull(choice)
+        assertEquals(setOf(0, 1, 2), choice!!.selectedIndices)
+        assertFalse(choice.saveToGallery)
 
-        advanceTimeBy(HomeViewModel.YOUTUBE_HINT_DELAY_MS)
-        runCurrent()
-        assertTrue((viewModel.state.value.phase as HomePhase.Resolving).showYouTubeHint)
-
-        gate.complete(sampleSingle(ParsedLink("https://www.youtube.com/watch?v=abc123", Platform.YOUTUBE)))
-        advanceUntilIdle()
-        assertTrue(viewModel.state.value.phase is HomePhase.Ready)
+        viewModel.toggleItem(1)
+        viewModel.enqueueItems()
+        settle()
+        assertEquals(listOf("image:0:best", "image:2:best"), enqueued.map { it.selector })
+        assertNull(viewModel.state.value.choice)
+        assertTrue(links.pending.value.isEmpty())
     }
 
-    private fun sampleSingle(link: ParsedLink): ResolvedMedia.Single = ResolvedMedia.Single(
-        platform = link.platform,
-        sourceUrl = link.url,
-        title = "Judul uji",
-        thumbnailUrl = null,
-        author = "Pembuat",
-        durationSeconds = 95,
-        options = listOf(
-            QualityOption("video:1080", "1080p", MediaKind.VIDEO, 1080),
-            QualityOption("video:720", "720p", MediaKind.VIDEO, 720),
-            QualityOption("audio:mp3", "Audio MP3", MediaKind.AUDIO, null),
-        ),
+    @Test
+    fun albumDoesNotInterruptOtherLinks() = runTest(dispatcher) {
+        val viewModel = viewModel { if (it.platform == Platform.INSTAGRAM) album(it) else awaitCancellation() }
+        viewModel.submit("https://youtu.be/abc")
+        viewModel.submit(ALBUM)
+        settle()
+        assertNull(viewModel.state.value.choice)
+
+        viewModel.openChoice(links.pending.value.first { it.link.platform == Platform.INSTAGRAM }.id)
+        settle()
+        assertNotNull(viewModel.state.value.choice)
+        viewModel.closeChoice()
+        assertEquals(2, links.pending.value.size)
+    }
+
+    @Test
+    fun failedEnqueueKeepsTheChoice() = runTest(dispatcher) {
+        val viewModel = viewModel(enqueue = { throw DownloadException(DownloadError.STORAGE_FULL, "full") }, resolve = ::album)
+        viewModel.submit(ALBUM)
+        settle()
+        viewModel.enqueueItems()
+        settle()
+        assertEquals(DownloadError.STORAGE_FULL.message(), viewModel.state.value.pendingMessage)
+        assertNotNull(viewModel.state.value.choice)
+        assertFalse(viewModel.state.value.isEnqueuing)
+    }
+
+    /** advanceUntilIdle skips background work, which is where the queue runs. */
+    private fun TestScope.settle() = repeat(3) {
+        testScheduler.runCurrent()
+        advanceUntilIdle()
+    }
+
+    private fun album(link: ParsedLink) = ResolvedMedia.Gallery(
+        link.platform, link.url, "Album", null, List(3) { GalleryItem("image:$it:best", MediaKind.IMAGE, null) },
     )
 
-    private class FakeSettingsRepository(initial: AppSettings = AppSettings()) : SettingsRepository {
-        private val flow = MutableStateFlow(initial)
-        override val settings: Flow<AppSettings> = flow
-
-        override suspend fun setSaveToGallery(platform: Platform, enabled: Boolean) {
-            val next = if (enabled) flow.value.galleryPlatforms + platform else flow.value.galleryPlatforms - platform
-            flow.value = flow.value.copy(galleryPlatforms = next)
-        }
-
-        override suspend fun setPreferredHeight(height: Int) {
-            flow.value = flow.value.copy(preferredHeight = height)
-        }
-
-        override suspend fun setWifiOnly(enabled: Boolean) {
-            flow.value = flow.value.copy(wifiOnly = enabled)
-        }
-
-        override suspend fun setTheme(theme: ThemeMode) {
-            flow.value = flow.value.copy(theme = theme)
-        }
+    private companion object {
+        const val ALBUM = "https://www.instagram.com/p/abc/"
     }
 }

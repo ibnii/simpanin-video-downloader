@@ -69,10 +69,13 @@ fun MainScreen(container: AppContainer, sharedText: String?, onSharedTextUsed: (
     val showTabs = !(tab == Tab.HOME && homeFocused) && !(tab == Tab.SETTINGS && updateOpen)
 
     Scaffold(
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = {
+            // Keeps the paste button on Home free.
+            SnackbarHost(snackbar, Modifier.padding(bottom = if (tab == Tab.HOME && showTabs) 72.dp else 0.dp))
+        },
         bottomBar = {
             if (showTabs) {
-                NavBar(selected = tab, activeDownloads = active, onSelect = { item ->
+                NavBar(selected = tab, activeDownloads = active, hasDock = tab == Tab.HOME, onSelect = { item ->
                     if (tab == item) {
                         collectionPlatform = null
                         collectionVisit++

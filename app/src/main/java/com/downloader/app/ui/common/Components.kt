@@ -51,6 +51,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -239,25 +240,39 @@ fun DownloadBar(
     onDownload: () -> Unit,
 ) {
     BottomActions {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .heightIn(min = 52.dp)
-                .toggleable(value = saveToGallery, role = Role.Switch, onValueChange = onSaveToGalleryChange),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("Simpan ke galeri", style = MaterialTheme.typography.bodyLarge)
-                Text(
-                    if (saveToGallery) "Tetap ada walau Simpanin dihapus" else "Hanya di Simpanin, ikut hilang jika aplikasi dihapus",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+        // In landscape a second row would leave almost nothing for the choices above it.
+        if (LocalConfiguration.current.screenHeightDp < COMPACT_HEIGHT_DP) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                GallerySwitch(saveToGallery, onSaveToGalleryChange, Modifier.weight(1f))
+                ActionButton(buttonLabel, onDownload, Modifier.weight(1f), enabled = enabled)
             }
-            Switch(checked = saveToGallery, onCheckedChange = null)
+        } else {
+            GallerySwitch(saveToGallery, onSaveToGalleryChange, Modifier.fillMaxWidth())
+            ActionButton(buttonLabel, onDownload, Modifier.fillMaxWidth(), enabled = enabled)
         }
-        ActionButton(buttonLabel, onDownload, Modifier.fillMaxWidth(), enabled = enabled)
+    }
+}
+
+private const val COMPACT_HEIGHT_DP = 480
+
+@Composable
+private fun GallerySwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, modifier: Modifier) {
+    Row(
+        modifier
+            .heightIn(min = 52.dp)
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("Simpan ke galeri", style = MaterialTheme.typography.bodyLarge)
+            Text(
+                if (checked) "Tetap ada walau Simpanin dihapus" else "Hanya di Simpanin, ikut hilang jika aplikasi dihapus",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Switch(checked = checked, onCheckedChange = null)
     }
 }
 

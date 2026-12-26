@@ -16,22 +16,18 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -57,11 +53,12 @@ import com.downloader.app.ui.common.DownloaderTheme
 import com.downloader.app.ui.common.LocalBottomBarSpace
 import com.downloader.app.ui.common.ScreenTitle
 import com.downloader.app.ui.common.SectionTitle
+import com.downloader.app.ui.common.TitledSheet
+import com.downloader.app.ui.common.VIDEO_HEIGHTS
 import com.downloader.app.ui.update.UpdateScreen
 import com.downloader.app.ui.update.UpdateStatus
 import com.downloader.app.ui.update.rememberUpdateViewModel
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
@@ -185,7 +182,7 @@ private fun SettingsContent(
         SettingsSheet.GALLERY -> GallerySheet(settings.galleryPlatforms, onSaveToGalleryChange, close)
         SettingsSheet.QUALITY -> OptionSheet(
             title = "Kualitas video utama",
-            options = QUALITY_OPTIONS,
+            options = VIDEO_HEIGHTS,
             selected = settings.preferredHeight,
             label = { "${it}p" },
             detail = ::qualityDetail,
@@ -274,34 +271,9 @@ private fun SwitchRow(
     }
 }
 
-/** Scrolls, so every choice stays reachable in landscape and with large fonts. */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun SettingsBottomSheet(
-    title: String,
-    onDismiss: () -> Unit,
-    content: @Composable ColumnScope.(close: () -> Unit) -> Unit,
-) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val scope = rememberCoroutineScope()
-    val close: () -> Unit = {
-        scope.launch { sheetState.hide() }.invokeOnCompletion { onDismiss() }
-    }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
-            Text(
-                title,
-                Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp).semantics { heading() },
-                style = MaterialTheme.typography.titleLarge,
-            )
-            content(close)
-        }
-    }
-}
-
 @Composable
 private fun GallerySheet(selected: Set<Platform>, onChange: (Platform, Boolean) -> Unit, onDismiss: () -> Unit) {
-    SettingsBottomSheet("Simpan ke galeri", onDismiss) {
+    TitledSheet("Simpan ke galeri", onDismiss) {
         Text(
             "Jika dimatikan, file hanya terlihat di Riwayat dan ikut terhapus saat aplikasi dihapus. Berlaku untuk unduhan berikutnya.",
             Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
@@ -324,7 +296,7 @@ private fun <T> OptionSheet(
     onSelect: (T) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    SettingsBottomSheet(title, onDismiss) { close ->
+    TitledSheet(title, onDismiss) { close ->
         Column(Modifier.selectableGroup()) {
             options.forEach { option ->
                 Row(
@@ -414,8 +386,6 @@ private val ThemeMode.label: String
         ThemeMode.LIGHT -> "Terang"
         ThemeMode.DARK -> "Gelap"
     }
-
-private val QUALITY_OPTIONS = listOf(2160, 1440, 1080, 720, 480, 360)
 
 private fun qualityDetail(height: Int): String? = when (height) {
     2160 -> "4K"

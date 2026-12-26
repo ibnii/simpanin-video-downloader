@@ -15,6 +15,7 @@ import com.downloader.app.data.DataStoreSettingsRepository
 import com.downloader.app.data.RoomDownloadRepository
 import com.downloader.app.download.DownloadManager
 import com.downloader.app.download.DownloadRunner
+import com.downloader.app.download.LinkQueue
 import com.downloader.app.extractor.LinkExpander
 import com.downloader.app.extractor.pinedrama.PineDramaExtractor
 import com.downloader.app.extractor.ytdlp.YtDlpEngine
@@ -60,6 +61,8 @@ class AppContainer(context: Context) {
 
     /** Completes once leftovers of a previous process are queued again. Workers wait for it. */
     val ready = scope.launch { downloads.requeueInterrupted() }
+
+    val links = LinkQueue(scope, settings, ::resolve, manager::enqueue, manager::replace)
 
     fun prepareEngine() {
         scope.launch {

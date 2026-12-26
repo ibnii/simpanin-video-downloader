@@ -24,10 +24,19 @@ class DownloadManager(
 ) {
     private val work = WorkManager.getInstance(context)
 
-    suspend fun enqueue(specs: List<DownloadSpec>) {
-        if (specs.isEmpty()) return
-        repository.enqueue(specs)
+    /** Returns the ids of the new downloads, in the order of [specs]. */
+    suspend fun enqueue(specs: List<DownloadSpec>): List<Long> {
+        if (specs.isEmpty()) return emptyList()
+        val ids = repository.enqueue(specs)
         schedule(specs.map { it.platform in DownloadWorker.LOCAL_PLATFORMS }.toSet())
+        return ids
+    }
+
+    /** Downloads [spec] instead of [id], unless that one just finished: then both are kept. */
+    suspend fun replace(id: Long, spec: DownloadSpec): Long {
+        cancel(listOf(id))
+        if (repository.get(id)?.status != DownloadStatus.DONE) repository.delete(id)
+        return enqueue(listOf(spec)).first()
     }
 
     suspend fun cancel(ids: List<Long>) {
