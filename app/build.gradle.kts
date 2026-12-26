@@ -45,8 +45,9 @@ android {
             applicationIdSuffix = ".debug"
         }
         release {
-            // Almost all of the size is Python and FFmpeg, which shrinking cannot touch.
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.findByName("release")
         }
     }
