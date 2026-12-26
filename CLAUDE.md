@@ -25,6 +25,8 @@ export JAVA_HOME=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home
 
 JDK 27 bawaan mesin tidak dipakai. `local.properties` harus berisi `sdk.dir`.
 
-## File contoh
+## File contoh dan hasil skill
 
 File contoh (halaman mockup, pilihan desain, prototipe, tangkapan layar percobaan) tidak boleh di-commit atau di-push ke GitHub. Simpan di luar repo atau biarkan tidak di-stage, jangan dirujuk dari dokumen proyek, dan hapus setelah pilihannya diterapkan. Saat commit, stage file satu per satu, bukan `git add .` atau `git add -A`.
+
+Aturan yang sama berlaku untuk file yang dihasilkan skill atau plugin, misalnya rencana dan spesifikasi superpowers (`docs/superpowers/`), `.impeccable/`, `PRODUCT.md`, dan `DESIGN.md`. Ini tetap berlaku walaupun skill-nya menyuruh commit.
