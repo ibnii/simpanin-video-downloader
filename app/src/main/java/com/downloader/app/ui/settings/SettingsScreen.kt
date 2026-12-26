@@ -49,6 +49,7 @@ import com.downloader.app.core.AppSettings
 import com.downloader.app.core.Platform
 import com.downloader.app.core.ThemeMode
 import com.downloader.app.ui.common.DownloaderTheme
+import com.downloader.app.ui.common.LocalBottomBarSpace
 import com.downloader.app.ui.common.ScreenTitle
 import com.downloader.app.ui.common.SectionTitle
 import com.downloader.app.ui.update.UpdateScreen
@@ -132,7 +133,7 @@ private fun SettingsContent(
     Column(
         modifier = modifier
             .verticalScroll(rememberScrollState())
-            .padding(bottom = 24.dp),
+            .padding(bottom = 24.dp + LocalBottomBarSpace.current),
     ) {
         ScreenTitle("Pengaturan")
 

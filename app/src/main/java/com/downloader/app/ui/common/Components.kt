@@ -160,7 +160,9 @@ fun BottomActions(modifier: Modifier = Modifier, content: @Composable () -> Unit
         Column {
             HorizontalDivider()
             Column(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                Modifier.fillMaxWidth()
+                    .padding(bottom = LocalBottomBarSpace.current)
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) { content() }
         }
@@ -239,7 +241,7 @@ fun EmptyState(
     onAction: () -> Unit = {},
 ) {
     Column(
-        modifier.padding(32.dp),
+        modifier.padding(bottom = LocalBottomBarSpace.current).padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
     ) {

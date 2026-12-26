@@ -1,12 +1,13 @@
 """Menayangkan halaman pemilih desain di http://127.0.0.1:4173 dan menyimpan pilihan ke pilihan.json."""
 import json
+import sys
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-PORT = 4173
-DESIGNS = {"rapi", "rak", "rute", "spanduk", "luwes"}
+PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 4173
+DESIGNS = {"rapi", "rak", "rute", "spanduk", "luwes", "kapsul", "lebar", "garis"}
 
 
 class Handler(SimpleHTTPRequestHandler):

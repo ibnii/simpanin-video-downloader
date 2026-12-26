@@ -46,6 +46,7 @@ import com.downloader.app.core.MediaKind
 import com.downloader.app.core.Platform
 import com.downloader.app.ui.collection.CollectionEntry
 import com.downloader.app.ui.common.ActionButton
+import com.downloader.app.ui.common.LocalBottomBarSpace
 import com.downloader.app.ui.common.MediaThumbnail
 import com.downloader.app.ui.common.ScreenTitle
 import com.downloader.app.ui.common.SectionTitle
@@ -65,7 +66,7 @@ internal fun IdleContent(
     onOpenCollection: (Platform?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+    Column(modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp + LocalBottomBarSpace.current)) {
         ScreenTitle("Unduh")
         LinkField(
             value = linkInput,

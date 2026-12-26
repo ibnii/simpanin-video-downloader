@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pilih navbar Simpanin</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400..800&family=Roboto:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="phones.css">
+<style>
+:root{--ink:#1c1f24;--soft-ink:#555b66;--act:#1746d1}
+*{box-sizing:border-box}
+body{margin:0;background:#e4e6e9;color:var(--ink);font:400 16px/1.5 Figtree,system-ui,sans-serif}
+.ui button{font:inherit;color:inherit;cursor:pointer;background:none;border:0}
+.ui :focus-visible{outline:3px solid var(--act);outline-offset:2px}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:8px 28px;padding:12px 28px;background:#f7f8f9;border-bottom:1px solid #c9cdd3;position:sticky;top:0;z-index:20}
+header h1{font-size:19px;margin:0 auto 0 0}
+.set{display:flex;flex-wrap:wrap;gap:4px}
+.set button{min-height:44px;padding:0 14px;border-radius:8px;font-weight:500}
+.set button:hover{background:#e4e6e9}.set button[aria-pressed=true]{background:var(--ink);color:#fff}
+.hint{margin:0;padding:18px 28px 0;text-align:center;color:var(--soft-ink)}
+main{display:flex;flex-wrap:wrap;justify-content:center;gap:44px 48px;padding:24px 28px 40px}
+.opt{width:376px;max-width:100%}
+.opt h2{font-size:24px;line-height:1.2;margin:0 0 4px}
+.opt .d{margin:0 0 18px;min-height:72px;color:var(--soft-ink)}
+.opt .phone{margin:8px}
+.go{display:block;width:100%;min-height:52px;margin-top:22px;border-radius:12px;font-weight:700}
+.ui .go{background:var(--act);color:#fff}.ui .go:hover{background:#0f37ab}
+#said{position:sticky;bottom:0;margin:0;padding:16px 28px;text-align:center;font-weight:600;background:#1c1f24;color:#fff;z-index:20}
+#said:empty{display:none}
+
+.phone .bn{display:flex;position:relative}
+.phone .bn button{position:relative;z-index:1;display:flex;align-items:center;justify-content:center;color:var(--mut);font-weight:500;white-space:nowrap}
+.bn svg{width:24px;height:24px;fill:currentColor;display:block}
+.bn .i{position:relative}
+.bn em{position:absolute;top:-6px;left:14px;min-width:17px;height:17px;padding:0 4px;border-radius:9px;background:var(--pri);color:var(--onpri);font:600 11px/17px var(--body);text-align:center}
+.bn .mark{position:absolute;z-index:0}
+.phone[data-nav]{--float:#fff}
+[data-mode=dark] .phone[data-nav]{--float:#1C232C}
+
+.phone:is([data-nav=kapsul],[data-nav=lebar]) .under.has{position:absolute;inset:auto 0 0;background:none;pointer-events:none}
+.phone .under.has>*{pointer-events:auto}
+.phone:is([data-nav=kapsul],[data-nav=lebar]) .under.has::before{content:"";position:absolute;inset:-28px 0 0;background:linear-gradient(transparent,var(--bg) 78%)}
+.phone:is([data-nav=kapsul],[data-nav=lebar]) .body.has{padding-bottom:124px}
+.under.has .hb{position:relative}
+:is([data-nav=kapsul],[data-nav=lebar]) .under.has .hb{background:none}
+[data-nav=garis] .under.has .hb{background:var(--bg)}
+[data-nav=lebar] .bn .on .i:has(em){margin-right:8px}
+:is([data-nav=kapsul],[data-nav=lebar]) .bn{height:66px;margin:0 14px 6px;padding:6px;border-radius:33px;background:var(--float);box-shadow:0 8px 22px -6px rgb(18 22 40/.28)}
+[data-mode=dark] :is([data-nav=kapsul],[data-nav=lebar]) .bn{box-shadow:none;outline:1px solid var(--line);outline-offset:-1px}
+
+.phone[data-nav=kapsul] .bn button{flex:1 1 0;min-width:0;flex-direction:column;gap:2px;font-size:11.5px;line-height:15px}
+.phone[data-nav=kapsul] .bn .on{color:var(--onsoft);font-weight:700}
+[data-nav=kapsul] .mark{top:6px;bottom:6px;left:6px;width:calc((100% - 12px)/5);border-radius:27px;background:var(--soft)}
+
+.phone[data-nav=lebar] .bn button{flex:1 1 0;gap:8px;font-size:14px;border-radius:27px}
+[data-nav=lebar] .bn button .l{display:none}
+.phone[data-nav=lebar] .bn .on{flex:0 0 132px;background:var(--pri);color:var(--onpri);font-weight:600}
+[data-nav=lebar] .bn .on .l{display:inline}
+.phone[data-nav=lebar] .bn .on em{background:var(--onpri);color:var(--pri)}
+
+[data-nav=garis] .bn{height:62px;padding:0 4px;border-top:1px solid var(--line)}
+.phone[data-nav=garis] .bn button{flex:1 1 0;min-width:0;flex-direction:column;gap:3px;font-size:11.5px;line-height:15px}
+.phone[data-nav=garis] .bn .on{color:var(--pri);font-weight:700}
+[data-nav=garis] .mark{top:-1px;left:4px;width:calc((100% - 8px)/5);height:3px}
+[data-nav=garis] .mark::after{content:"";display:block;width:34px;height:3px;margin:auto;border-radius:0 0 3px 3px;background:var(--pri)}
+@media (max-width:460px){header,main{padding-left:12px;padding-right:12px}.opt .phone{zoom:.92}}
+</style>
+</head>
+<body data-mode="light">
+<header class="ui"><h1>Pilih navbar Simpanin</h1><div class="set" id="screens" role="group" aria-label="Layar"></div><div class="set" id="modes" role="group" aria-label="Mode warna"></div></header>
+<p class="hint">Ketuk tab di HP mana pun, semua HP ikut berpindah. Gulir isi layarnya untuk melihat navbar di atas konten.</p>
+<main id="opts"></main>
+<p id="said" role="status"></p>
+<script src="phones.js"></script>
+<script>
+const ICON = {"home": "M11,4h2v8.2l3.1,-3.1l1.4,1.4L12,16l-5.5,-5.5l1.4,-1.4l3.1,3.1zM5,18h14v2H5z", "koleksi": "M10,4H4C2.9,4 2,4.9 2,6v12c0,1.1 0.9,2 2,2h16c1.1,0 2,-0.9 2,-2V8c0,-1.1 -0.9,-2 -2,-2h-8L10,4zM20,18H4V6h5.2l2,2H20V18z", "status": "M12,2a10,10 0,0 0,-8.7 5l1.8,1A8,8 0,0 1,12 4zM14,2.2v2.1a8,8 0,0 1,5.6 9.9l1.9,0.6A10,10 0,0 0,14 2.2zM3,9.6A10,10 0,0 0,20.4 17.3l-1.6,-1.1A8,8 0,0 1,4.9 10.1zM12,7.5a4.5,4.5 0,1 0,0 9a4.5,4.5 0,0 0,0 -9z", "riwayat": "M4,5h2v2H4zM8,5h12v2H8zM4,11h2v2H4zM8,11h12v2H8zM4,17h2v2H4zM8,17h12v2H8z", "atur": "M19.4,13c0,-0.3 0.1,-0.6 0.1,-1s0,-0.7 -0.1,-1l2.1,-1.6c0.2,-0.2 0.2,-0.4 0.1,-0.6l-2,-3.5C19.5,5.1 19.2,5 19,5.1l-2.5,1c-0.5,-0.4 -1.1,-0.7 -1.7,-1l-0.4,-2.6C14.4,2.2 14.2,2 14,2h-4C9.8,2 9.5,2.2 9.5,2.4L9.1,5.1C8.5,5.3 8,5.7 7.4,6.1L5,5.1C4.7,5 4.5,5.1 4.3,5.3l-2,3.5C2.2,8.9 2.3,9.2 2.5,9.4L4.6,11c0,0.3 -0.1,0.6 -0.1,1s0,0.7 0.1,1l-2.1,1.6c-0.2,0.2 -0.2,0.4 -0.1,0.6l2,3.5C4.5,18.9 4.8,19 5,18.9l2.5,-1c0.5,0.4 1.1,0.7 1.7,1l0.4,2.6c0,0.2 0.2,0.4 0.5,0.4h4c0.2,0 0.5,-0.2 0.5,-0.4l0.4,-2.6c0.6,-0.3 1.2,-0.6 1.7,-1l2.5,1c0.2,0.1 0.5,0 0.6,-0.2l2,-3.5c0.1,-0.2 0.1,-0.5 -0.1,-0.6L19.4,13zM12,15.5c-1.9,0 -3.5,-1.6 -3.5,-3.5s1.6,-3.5 3.5,-3.5s3.5,1.6 3.5,3.5S13.9,15.5 12,15.5z"};
+const OPT = [
+  ['', 'Sekarang', 'Navbar yang terpasang di aplikasi saat ini, sebagai pembanding.'],
+  ['kapsul', 'A. Kapsul', 'Melayang di atas isi layar. Semua label tetap terlihat, dan latar tab aktif bergeser saat berpindah.'],
+  ['lebar', 'B. Tab melebar', 'Melayang. Hanya tab aktif yang punya label dan warna penuh, tab lainnya cukup ikon.'],
+  ['garis', 'C. Garis', 'Tetap menempel di bawah dan lebih pendek. Tab aktif ditandai warna biru dan garis di atasnya.'],
+];
+const $ = (id) => document.getElementById(id);
+$('opts').innerHTML = OPT.map(([k, n, d]) => `<section class="opt"><div class="ui"><h2>${n}</h2><p class="d">${d}</p></div><div class="phone" data-d="rapi" ${k ? `data-nav="${k}"` : ''}></div>${k ? `<div class="ui"><button class="go" data-pick="${k}">Pilih ${n}</button></div>` : ''}</section>`).join('');
+
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+let last = 0;
+function drawNav(el, from, to) {
+  const nav = el.querySelector('.nav');
+  el.querySelector('.body').classList.toggle('has', !!nav);
+  el.querySelector('.under').classList.toggle('has', !!nav);
+  if (!nav) return;
+  const wide = el.dataset.nav === 'lebar';
+  nav.outerHTML = `<nav class="bn">${wide ? '' : '<span class="mark"></span>'}${TABS5.map(([s, l], i) => `<button class="${i === to ? 'on' : ''}" aria-label="${l}" ${i === to ? 'aria-current="page"' : ''} ${act('go', s)}><span class="i"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[s]}"/></svg>${s === 'riwayat' ? '<em>2</em>' : ''}</span><span class="l">${l}</span></button>`).join('')}</nav>`;
+  const time = { duration: calm.matches || from === to ? 0 : 260, easing: 'cubic-bezier(.2,0,0,1)', fill: 'both' };
+  const mark = el.querySelector('.mark');
+  if (mark) mark.animate([{ transform: `translateX(${from * 100}%)` }, { transform: `translateX(${to * 100}%)` }], time);
+  else if (time.duration) {
+    const b = el.querySelectorAll('.bn button');
+    b[to].animate([{ flexBasis: '48px' }, { flexBasis: '132px' }], time);
+    b[to].querySelector('.l').animate([{ opacity: 0 }, { opacity: 1 }], time);
+  }
+}
+const btns = (list, on, key) => list.map(([v, l]) => `<button data-${key}="${v}" aria-pressed="${v === on}">${l}</button>`).join('');
+window.redraw = () => {
+  $('screens').innerHTML = btns(TABS5, tabOf(), 'screen');
+  $('modes').innerHTML = btns([['light', 'Terang'], ['dark', 'Gelap']], document.body.dataset.mode, 'mode');
+  const to = TABS5.findIndex(([s]) => s === tabOf());
+  document.querySelectorAll('.phone').forEach((el) => { drawPhone(el); if (el.dataset.nav) drawNav(el, last, to); });
+  last = to;
+};
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('.ui button');
+  if (!b) return;
+  const { screen, mode, pick } = b.dataset;
+  if (pick) {
+    const name = OPT.find(([k]) => k === pick)[1];
+    try {
+      const r = await fetch('/pilih', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ desain: pick, mode: document.body.dataset.mode }) });
+      if (!r.ok) throw 0;
+      $('said').textContent = `${name} tersimpan. Kembali ke chat dan bilang "sudah pilih".`;
+    } catch { $('said').textContent = `Pilihan belum tersimpan. Tulis saja di chat: "pilih ${name}".`; }
+    return;
+  }
+  if (screen) S.screen = screen;
+  if (mode) document.body.dataset.mode = mode;
+  redraw();
+  document.querySelector(screen ? `[data-screen="${screen}"]` : `[data-mode="${mode}"]:not(body)`)?.focus({ preventScroll: true });
+});
+redraw();
+</script>
+</body>
+</html>

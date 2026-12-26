@@ -9,6 +9,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -17,12 +18,22 @@ import androidx.compose.ui.unit.sp
 import com.downloader.app.core.ThemeMode
 
 /** Colors that Material has no role for. */
-data class AppColors(val action: Color, val onAction: Color, val navigationBar: Color)
+data class AppColors(val action: Color, val onAction: Color, val navigationBar: Color, val navigationBorder: Color)
 
-private val LightApp = AppColors(action = Color(0xFF1746D1), onAction = Color.White, navigationBar = Color(0xFFF3F5FA))
-private val DarkApp = AppColors(action = Color(0xFF238636), onAction = Color.White, navigationBar = Color(0xFF010409))
+private val LightApp = AppColors(
+    action = Color(0xFF1746D1), onAction = Color.White,
+    navigationBar = Color.White, navigationBorder = Color.Transparent,
+)
+// A shadow does not show on a dark screen, so the bar gets an edge instead.
+private val DarkApp = AppColors(
+    action = Color(0xFF238636), onAction = Color.White,
+    navigationBar = Color(0xFF1C232C), navigationBorder = Color(0xFF3D444D),
+)
 
 val LocalAppColors = staticCompositionLocalOf { LightApp }
+
+/** Height at the bottom of a tab that the floating tab bar covers. */
+val LocalBottomBarSpace = compositionLocalOf { 0.dp }
 
 private val Light = lightColorScheme(
     primary = Color(0xFF1746D1), onPrimary = Color.White,

@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import com.downloader.app.core.MediaKind
 import com.downloader.app.core.StatusItem
+import com.downloader.app.ui.common.LocalBottomBarSpace
 import com.downloader.app.ui.common.MediaThumbnail
 import com.downloader.app.ui.common.SelectionBadge
 import com.downloader.app.ui.common.VideoBadge
@@ -36,10 +37,12 @@ internal fun StatusGrid(
     onItemLongClick: (StatusItem) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // With a selection the save button sits below the grid and clears the tab bar itself.
+    val covered = if (selectedUris.isEmpty()) LocalBottomBarSpace.current else 0.dp
     LazyVerticalGrid(
         columns = GridCells.Fixed(3),
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+        contentPadding = PaddingValues(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 8.dp + covered),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {

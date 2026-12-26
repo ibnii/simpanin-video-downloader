@@ -46,6 +46,7 @@ import com.downloader.app.core.Platform
 import com.downloader.app.ui.common.BackTitle
 import com.downloader.app.ui.common.ChoiceChip
 import com.downloader.app.ui.common.EmptyState
+import com.downloader.app.ui.common.LocalBottomBarSpace
 import com.downloader.app.ui.common.MediaThumbnail
 import com.downloader.app.ui.common.ScreenTitle
 import com.downloader.app.ui.common.formatSize
@@ -107,7 +108,7 @@ private fun OverviewContent(collections: List<PlatformCollection>, onOpen: (Plat
                 modifier = Modifier.fillMaxWidth().weight(1f),
             )
         } else {
-            LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
+            LazyColumn(contentPadding = PaddingValues(bottom = 16.dp + LocalBottomBarSpace.current)) {
                 items(collections, key = { it.platform.name }) { PlatformRow(it) { onOpen(it.platform) } }
             }
         }
@@ -182,7 +183,7 @@ private fun PlatformContent(
         }
         LazyVerticalGrid(
             columns = GridCells.Adaptive(150.dp),
-            contentPadding = PaddingValues(16.dp),
+            contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 16.dp + LocalBottomBarSpace.current),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -268,7 +269,7 @@ private fun DramaContent(
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
+        LazyColumn(contentPadding = PaddingValues(bottom = 16.dp + LocalBottomBarSpace.current)) {
             items(drama.episodes, key = { it.id }) { record ->
                 DownloadRecordRow(
                     record = record,
