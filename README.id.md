@@ -38,7 +38,13 @@
 
 ## Pasang
 
-Butuh Android 10 ke atas. Aplikasi ini tidak ada di Play Store, jadi build APK-nya sendiri (lihat di bawah) lalu buka di HP. Pakai file `arm64-v8a` untuk hampir semua HP sekarang, dan `armeabi-v7a` untuk HP lama.
+Butuh Android 10 ke atas. Aplikasi ini tidak ada di Play Store.
+
+1. Buka [rilis terbaru](https://github.com/ibnii/simpanin-video-downloader/releases/latest) di HP.
+2. Unduh APK `arm64-v8a` untuk hampir semua HP sekarang, atau `armeabi-v7a` untuk HP lama.
+3. Buka filenya, lalu izinkan pemasangan dari sumber itu jika diminta Android.
+
+Untuk memperbarui, pasang APK baru langsung di atas yang lama. Jangan uninstall dulu, karena file yang tidak masuk galeri ikut terhapus. Aplikasi tidak memberi tahu jika ada versi baru, jadi sesekali cek halaman rilis.
 
 Ukuran APK hampir 90 MB karena membawa Python dan FFmpeg sendiri.
 
@@ -81,4 +87,4 @@ Simpan hanya konten milik Anda atau yang memang boleh Anda simpan. Mengunduh bis
 
 ## Lisensi
 
-Lisensi proyek ini belum ditentukan. Di dalamnya ada youtubedl-android yang berlisensi GPL-3.0.
+Simpanin adalah perangkat lunak bebas berlisensi [GNU General Public License v3.0](LICENSE). Jika Anda membagikan versi yang diubah, kode sumbernya harus ikut dibagikan dengan lisensi yang sama. Di dalamnya ada youtubedl-android yang juga berlisensi GPL-3.0.

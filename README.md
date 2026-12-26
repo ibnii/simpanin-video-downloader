@@ -40,7 +40,13 @@ The app itself is in Indonesian.
 
 ## Install
 
-Requires Android 10 or newer. There is no Play Store version, so build the APK yourself (below) and open it on your phone. Use the `arm64-v8a` file on almost any recent phone, and `armeabi-v7a` on older ones.
+Requires Android 10 or newer. There is no Play Store version.
+
+1. Open the [latest release](https://github.com/ibnii/simpanin-video-downloader/releases/latest) on your phone.
+2. Download the `arm64-v8a` APK for almost any recent phone, or `armeabi-v7a` for older ones.
+3. Open the file and allow installs from that source if Android asks.
+
+To update, install the newer APK over the old one. Do not uninstall first, because that deletes files kept outside the gallery. The app does not announce new versions, so check the releases page from time to time.
 
 The APK is close to 90 MB because it carries its own Python and FFmpeg.
 
@@ -91,4 +97,4 @@ Save only content you own or are allowed to keep. Downloading may break a platfo
 
 ## License
 
-No license has been chosen for this project yet. It includes youtubedl-android, which is GPL-3.0.
+Simpanin is free software under the [GNU General Public License v3.0](LICENSE). If you share a modified version, you must share its source code under the same license. It includes youtubedl-android, which is also GPL-3.0.

@@ -1,6 +1,6 @@
 # Simpanin
 
-Sebelumnya bernama Downloader; ID paket tetap `com.downloader.app`. Repo: `ibnii/simpanin-video-downloader` (private).
+Sebelumnya bernama Downloader; ID paket tetap `com.downloader.app`. Repo: `ibnii/simpanin-video-downloader` (publik, GPL-3.0).
 
 Aplikasi Android (Kotlin, Compose) untuk mengunduh media dari YouTube, TikTok, PineDrama, Instagram, dan status WhatsApp. Pemakaian pribadi lewat APK, bukan Play Store. Teks aplikasi dan percakapan dengan pemilik proyek berbahasa Indonesia.
 

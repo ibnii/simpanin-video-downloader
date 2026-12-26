@@ -100,7 +100,7 @@ Cara lain adalah membuka ikon "Uji Simpanin" dari versi debug.
 
 - `downloader-release.keystore` dan `keystore.properties` hanya ada di mesin pemilik dan diabaikan git. Tanpa keduanya, APK baru tidak bisa dipasang sebagai pembaruan. Jangan dibuat ulang jika sudah ada.
 - Naikkan `versionCode` dan `versionName` di `app/build.gradle.kts` sebelum membuat rilis baru.
-- `youtubedl-android` berlisensi GPL-3.0: jika APK dibagikan ke orang lain, kode sumbernya harus ikut disediakan.
+- Repo publik dan proyek ini berlisensi GPL-3.0, mengikuti `youtubedl-android`. APK dibagikan lewat GitHub Releases dengan tag `v<versionName>`, dan harus di-build dari commit yang diberi tag supaya kode sumbernya cocok.
 
 ## Bekerja dengan agy
 
