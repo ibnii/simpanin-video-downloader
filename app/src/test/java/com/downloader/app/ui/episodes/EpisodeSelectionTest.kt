@@ -2,9 +2,12 @@ package com.downloader.app.ui.episodes
 
 import com.downloader.app.core.Episode
 import com.downloader.app.core.EpisodeAccess
+import com.downloader.app.core.DownloadRecord
+import com.downloader.app.core.DownloadSpec
+import com.downloader.app.core.DownloadStatus
+import com.downloader.app.core.MediaKind
+import com.downloader.app.core.Platform
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class EpisodeSelectionTest {
@@ -34,23 +37,37 @@ class EpisodeSelectionTest {
     }
 
     @Test
-    fun toggleAllSelectsAllDownloadableThenClears() {
-        val expected = setOf("v1", "v2", "v4", "v6")
-        val selected = EpisodeSelection.toggleAll(sampleEpisodes, setOf("v1"))
-        assertEquals(expected, selected)
-        assertTrue(EpisodeSelection.allDownloadableSelected(expected, selected))
+    fun nextContinuesAfterTheLastTakenEpisodeAndSkipsLockedOnes() {
+        val episodes = (1..10).map {
+            Episode("v$it", it, if (it == 5) EpisodeAccess.LOCKED else EpisodeAccess.FREE)
+        }
 
-        val cleared = EpisodeSelection.toggleAll(sampleEpisodes, selected)
-        assertEquals(emptySet<String>(), cleared)
-        assertFalse(EpisodeSelection.allDownloadableSelected(expected, cleared))
+        assertEquals(setOf("v4", "v6", "v7"), EpisodeSelection.next(episodes, setOf("v1", "v3"), 3))
+        assertEquals(setOf("v1", "v2"), EpisodeSelection.next(episodes, emptySet(), 2))
+        assertEquals(emptySet<String>(), EpisodeSelection.next(episodes, setOf("v10"), 6))
+        assertEquals(setOf("v2", "v10"), EpisodeSelection.missing(episodes, setOf("v1", "v3", "v4", "v6", "v7", "v8", "v9")))
     }
 
     @Test
-    fun allDownloadableSelectedIsFalseWhenAllLocked() {
-        val lockedOnly = listOf(Episode("v1", 1, EpisodeAccess.LOCKED))
-        val downloadable = EpisodeSelection.downloadableIds(lockedOnly)
-        assertFalse(EpisodeSelection.allDownloadableSelected(downloadable, emptySet()))
-        assertEquals(emptySet<String>(), EpisodeSelection.toggleAll(lockedOnly, emptySet()))
+    fun progressOnlyCountsEpisodesOfTheSameDrama() {
+        fun record(id: Long, selector: String, status: DownloadStatus) = DownloadRecord(
+            id = id,
+            spec = DownloadSpec(Platform.PINEDRAMA, "u", selector, MediaKind.VIDEO, "t", "f", "n", null, true),
+            status = status, progress = null, error = null, media = null, createdAt = id,
+        )
+
+        val progress = episodeProgress(
+            listOf(
+                record(1, "7:a", DownloadStatus.DONE),
+                record(2, "7:b", DownloadStatus.RUNNING),
+                record(3, "7:c", DownloadStatus.FAILED),
+                record(4, "7:a", DownloadStatus.QUEUED),
+                record(5, "77:d", DownloadStatus.DONE),
+            ),
+            collectionId = "7",
+        )
+
+        assertEquals(EpisodeProgress(saved = setOf("a"), queued = setOf("b")), progress)
     }
 
     @Test

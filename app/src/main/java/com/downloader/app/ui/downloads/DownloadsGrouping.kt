@@ -8,6 +8,7 @@ import com.downloader.app.core.Platform
 
 enum class DownloadSection(val title: String) {
     ACTIVE("Berjalan"),
+    ATTENTION("Perlu dicek"),
     FINISHED("Selesai"),
 }
 
@@ -110,6 +111,7 @@ fun computeGroupProgress(records: List<DownloadRecord>): Pair<Float?, Boolean> {
 private sealed class Entry {
     abstract val hasRunning: Boolean
     abstract val isActive: Boolean
+    abstract val hasFailed: Boolean
     abstract val oldestActiveAt: Long
     abstract val oldestActiveId: Long
     abstract val newestAt: Long
@@ -118,6 +120,7 @@ private sealed class Entry {
     class Single(val record: DownloadRecord) : Entry() {
         override val hasRunning: Boolean = record.status == DownloadStatus.RUNNING
         override val isActive: Boolean = record.status.isActive()
+        override val hasFailed: Boolean = record.status == DownloadStatus.FAILED
         override val oldestActiveAt: Long = record.createdAt
         override val oldestActiveId: Long = record.id
         override val newestAt: Long = record.createdAt
@@ -128,6 +131,7 @@ private sealed class Entry {
         private val active = records.filter { it.status.isActive() }
         override val hasRunning: Boolean = active.any { it.status == DownloadStatus.RUNNING }
         override val isActive: Boolean = active.isNotEmpty()
+        override val hasFailed: Boolean = records.any { it.status == DownloadStatus.FAILED }
         private val oldestActive = active.minWithOrNull(compareBy<DownloadRecord> { it.createdAt }.thenBy { it.id })
         override val oldestActiveAt: Long = oldestActive?.createdAt ?: Long.MAX_VALUE
         override val oldestActiveId: Long = oldestActive?.id ?: Long.MAX_VALUE
@@ -154,16 +158,18 @@ fun buildDownloadsFeed(
     records: List<DownloadRecord>,
     selectedPlatform: Platform?,
     expandedGroups: Set<String>,
+    query: String = "",
 ): DownloadsFeed {
     if (records.isEmpty()) return DownloadsFeed()
 
     val presentPlatforms = records.mapTo(mutableSetOf()) { it.spec.platform }
     val availablePlatforms = Platform.entries.filter { it in presentPlatforms }
     val activePlatform = selectedPlatform?.takeIf { it in presentPlatforms }
-    val filtered = if (activePlatform == null) {
-        records
-    } else {
-        records.filter { it.spec.platform == activePlatform }
+    val words = query.trim()
+    val filtered = records.filter { record ->
+        (activePlatform == null || record.spec.platform == activePlatform) &&
+            (words.isEmpty() || record.spec.title.contains(words, ignoreCase = true) ||
+                record.spec.folder.orEmpty().contains(words, ignoreCase = true))
     }
 
     val grouped = linkedMapOf<String, MutableList<DownloadRecord>>()
@@ -183,12 +189,17 @@ fun buildDownloadsFeed(
     }
 
     val activeEntries = entries.filter { it.isActive }.sortedWith(ACTIVE_ORDER)
-    val finishedEntries = entries.filterNot { it.isActive }.sortedWith(FINISHED_ORDER)
+    val (attentionEntries, finishedEntries) = entries.filterNot { it.isActive }.sortedWith(FINISHED_ORDER)
+        .partition { it.hasFailed }
 
     val items = buildList {
         if (activeEntries.isNotEmpty()) {
             add(DownloadListItem.Header(DownloadSection.ACTIVE))
             appendEntries(activeEntries, expandedGroups)
+        }
+        if (attentionEntries.isNotEmpty()) {
+            add(DownloadListItem.Header(DownloadSection.ATTENTION))
+            appendEntries(attentionEntries, expandedGroups)
         }
         if (finishedEntries.isNotEmpty()) {
             add(DownloadListItem.Header(DownloadSection.FINISHED))

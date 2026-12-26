@@ -27,7 +27,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -52,6 +51,7 @@ import com.downloader.app.core.DownloadRecord
 import com.downloader.app.core.DownloadStatus
 import com.downloader.app.core.Platform
 import com.downloader.app.core.StoredMedia
+import com.downloader.app.ui.common.ChoiceChip
 import com.downloader.app.ui.common.MediaThumbnail
 import com.downloader.app.ui.common.formatSize
 import com.downloader.app.ui.common.message
@@ -69,18 +69,10 @@ internal fun PlatformFilterRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item(key = "all") {
-            FilterChip(
-                selected = selected == null,
-                onClick = { onSelect(null) },
-                label = { Text("Semua") },
-            )
+            ChoiceChip("Semua", selected = selected == null, onClick = { onSelect(null) })
         }
         items(platforms, key = { it.name }) { platform ->
-            FilterChip(
-                selected = selected == platform,
-                onClick = { onSelect(platform) },
-                label = { Text(platform.label) },
-            )
+            ChoiceChip(platform.label, selected = selected == platform, onClick = { onSelect(platform) })
         }
     }
 }
@@ -262,7 +254,7 @@ internal fun DownloadRecordRow(
             }
         }
         Spacer(Modifier.width(4.dp))
-        RecordTrailingActions(
+        RecordActions(
             record = record,
             isMoving = isMoving,
             onShare = onShare,
@@ -276,7 +268,7 @@ internal fun DownloadRecordRow(
 }
 
 @Composable
-private fun RecordTrailingActions(
+internal fun RecordActions(
     record: DownloadRecord,
     isMoving: Boolean,
     onShare: (StoredMedia) -> Unit,

@@ -8,43 +8,39 @@ import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -53,7 +49,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.downloader.app.AppContainer
-import com.downloader.app.R
 import com.downloader.app.core.DownloadError
 import com.downloader.app.core.MediaKind
 import com.downloader.app.core.ParsedLink
@@ -61,9 +56,21 @@ import com.downloader.app.core.Platform
 import com.downloader.app.core.QualityOption
 import com.downloader.app.core.ResolvedMedia
 import com.downloader.app.core.ThemeMode
+import com.downloader.app.ui.common.ActionButton
+import com.downloader.app.ui.common.BackTitle
+import com.downloader.app.ui.common.BottomActions
 import com.downloader.app.ui.common.DownloaderTheme
+import com.downloader.app.ui.common.canRetry
 import com.downloader.app.ui.common.message
+import com.downloader.app.ui.common.title
 import com.downloader.app.ui.episodes.EpisodePicker
+import com.downloader.app.ui.episodes.EpisodeProgress
+import com.downloader.app.ui.episodes.episodeProgress
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 @Composable
 fun HomeScreen(
@@ -71,6 +78,8 @@ fun HomeScreen(
     sharedText: String?,
     onSharedTextUsed: () -> Unit,
     onOpenDownloads: () -> Unit,
+    onOpenCollection: (Platform?) -> Unit,
+    onFocusChange: (Boolean) -> Unit,
     showMessage: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -134,10 +143,28 @@ fun HomeScreen(
         if (state.phase is HomePhase.Resolving) viewModel.cancelResolve() else viewModel.reset()
     }
 
+    val isChoosing = state.phase is HomePhase.Ready
+    DisposableEffect(isChoosing) {
+        onFocusChange(isChoosing)
+        onDispose { onFocusChange(false) }
+    }
+
+    val overview by remember {
+        container.downloads.observeAll().map(::homeOverview).distinctUntilChanged().flowOn(Dispatchers.Default)
+    }.collectAsStateWithLifecycle(HomeOverview())
+
     val readySeries = (state.phase as? HomePhase.Ready)?.takeIf { it.media is ResolvedMedia.Series }
     if (readySeries != null) {
+        val series = readySeries.media as ResolvedMedia.Series
+        val progress by remember(series.collectionId) {
+            container.downloads.observeAll()
+                .map { episodeProgress(it, series.collectionId) }
+                .distinctUntilChanged()
+                .flowOn(Dispatchers.Default)
+        }.collectAsStateWithLifecycle(EpisodeProgress())
         EpisodePicker(
-            series = readySeries.media as ResolvedMedia.Series,
+            series = series,
+            progress = progress,
             saveToGallery = readySeries.saveToGallery,
             onSaveToGalleryChange = viewModel::setSaveToGallery,
             onDownload = { episodes ->
@@ -152,6 +179,10 @@ fun HomeScreen(
 
     HomeContent(
         state = state,
+        overview = overview,
+        onCancelDownload = { id -> container.scope.launch { container.manager.cancel(listOf(id)) } },
+        onOpenDownloads = onOpenDownloads,
+        onOpenCollection = onOpenCollection,
         onLinkInputChange = viewModel::onLinkInputChange,
         onClearInput = viewModel::clearLinkInput,
         onPasteClick = { viewModel.pasteFromClipboard(readClipboardText(context)) },
@@ -174,6 +205,10 @@ fun HomeScreen(
 @Composable
 private fun HomeContent(
     state: HomeUiState,
+    overview: HomeOverview,
+    onCancelDownload: (Long) -> Unit,
+    onOpenDownloads: () -> Unit,
+    onOpenCollection: (Platform?) -> Unit,
     onLinkInputChange: (String) -> Unit,
     onClearInput: () -> Unit,
     onPasteClick: () -> Unit,
@@ -192,6 +227,10 @@ private fun HomeContent(
         HomePhase.Idle -> IdleContent(
             linkInput = state.linkInput,
             inputError = state.inputError,
+            overview = overview,
+            onCancel = onCancelDownload,
+            onOpenDownloads = onOpenDownloads,
+            onOpenCollection = onOpenCollection,
             onLinkInputChange = onLinkInputChange,
             onClearInput = onClearInput,
             onPasteClick = onPasteClick,
@@ -204,6 +243,7 @@ private fun HomeContent(
             modifier = modifier,
         )
         is HomePhase.Failed -> FailedContent(
+            link = phase.link.url,
             error = phase.error,
             onRetry = onRetry,
             onBack = onReset,
@@ -239,137 +279,93 @@ private fun HomeContent(
 }
 
 @Composable
-private fun IdleContent(
-    linkInput: String,
-    inputError: String?,
-    onLinkInputChange: (String) -> Unit,
-    onClearInput: () -> Unit,
-    onPasteClick: () -> Unit,
-    onSubmit: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier = modifier
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        Text("Unduh", style = MaterialTheme.typography.headlineSmall)
-        OutlinedTextField(
-            value = linkInput,
-            onValueChange = onLinkInputChange,
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-            placeholder = { Text("https://...") },
-            isError = inputError != null,
-            supportingText = inputError?.let { errorText -> { Text(errorText) } },
-            trailingIcon = if (linkInput.isNotEmpty()) {
-                {
-                    IconButton(onClick = onClearInput) {
-                        Icon(Icons.Default.Close, contentDescription = "Hapus link")
-                    }
-                }
-            } else {
-                null
-            },
-            keyboardOptions = KeyboardOptions(
-                keyboardType = KeyboardType.Uri,
-                imeAction = ImeAction.Done,
-            ),
-            keyboardActions = KeyboardActions(onDone = { onSubmit() }),
-        )
-        val hasText = linkInput.isNotBlank()
-        Button(
-            onClick = if (hasText) onSubmit else onPasteClick,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-        ) {
-            if (!hasText) {
-                Icon(painterResource(R.drawable.ic_paste), contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-            }
-            Text(if (hasText) "Cari" else "Tempel link")
-        }
-        Text(
-            text = "YouTube, TikTok, PineDrama, Instagram",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
-
-@Composable
 private fun ResolvingContent(
     phase: HomePhase.Resolving,
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier.padding(16.dp)) {
-        Text("Unduh", style = MaterialTheme.typography.headlineSmall)
+    Column(modifier) {
+        BackTitle(phase.link.platform.label, onCancel)
         Column(
-            modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            CircularProgressIndicator()
-            Text(
-                text = "Memproses ${phase.link.platform.label}...",
-                style = MaterialTheme.typography.titleMedium,
-                textAlign = TextAlign.Center,
-            )
-            if (phase.showYouTubeHint) {
+            val placeholder = MaterialTheme.colorScheme.surfaceVariant
+            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(placeholder, MaterialTheme.shapes.medium))
+            Box(Modifier.fillMaxWidth(0.85f).height(20.dp).background(placeholder, MaterialTheme.shapes.small))
+            Box(Modifier.fillMaxWidth(0.45f).height(14.dp).background(placeholder, MaterialTheme.shapes.small))
+            Column(
+                Modifier.padding(top = 12.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text("Membaca link", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    text = "YouTube bisa butuh sampai 30 detik saat pertama kali.",
+                    text = if (phase.showYouTubeHint) {
+                        "YouTube bisa butuh sampai 30 detik saat pertama kali. Anda boleh pindah tab, hasilnya menunggu di sini."
+                    } else {
+                        "Mencari video dan foto di dalamnya."
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
                 )
             }
-            OutlinedButton(
-                onClick = onCancel,
-                modifier = Modifier.heightIn(min = 48.dp),
-            ) {
-                Text("Batal")
-            }
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
+        BottomActions {
+            OutlinedButton(onCancel, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Batal") }
         }
     }
 }
 
 @Composable
 private fun FailedContent(
+    link: String,
     error: DownloadError,
     onRetry: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier.padding(16.dp)) {
-        Text("Unduh", style = MaterialTheme.typography.headlineSmall)
+    Column(modifier) {
+        BackTitle("Unduh", onBack)
         Column(
-            modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 48.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Icon(
                 Icons.Default.Warning,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.error,
-                modifier = Modifier.size(36.dp),
+                modifier = Modifier.size(40.dp),
             )
-            Text(
-                text = error.message(),
-                style = MaterialTheme.typography.bodyLarge,
-                textAlign = TextAlign.Center,
-            )
-            Button(
-                onClick = onRetry,
-                modifier = Modifier.heightIn(min = 48.dp),
+            Column(
+                Modifier.semantics { liveRegion = LiveRegionMode.Assertive },
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text("Coba lagi")
+                Text(error.title(), style = MaterialTheme.typography.headlineSmall)
+                Text(
+                    text = error.message(),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
-            TextButton(
-                onClick = onBack,
-                modifier = Modifier.heightIn(min = 48.dp),
-            ) {
-                Text("Kembali")
+            Text(
+                text = link,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.shapes.small)
+                    .padding(12.dp),
+            )
+        }
+        BottomActions {
+            if (error.canRetry()) {
+                ActionButton("Coba lagi", onRetry, Modifier.fillMaxWidth())
+                TextButton(onBack, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Pakai link lain") }
+            } else {
+                ActionButton("Pakai link lain", onBack, Modifier.fillMaxWidth())
             }
         }
     }
@@ -390,6 +386,10 @@ private const val KEY_ASKED_NOTIFICATIONS = "asked_notifications"
 private fun HomeIdlePreview() {
     DownloaderTheme(ThemeMode.LIGHT) {
         HomeContent(
+            overview = HomeOverview(),
+            onCancelDownload = {},
+            onOpenDownloads = {},
+            onOpenCollection = {},
             state = HomeUiState(),
             onLinkInputChange = {},
             onClearInput = {},
@@ -413,6 +413,10 @@ private fun HomeIdlePreview() {
 private fun HomeResolvingPreview() {
     DownloaderTheme(ThemeMode.LIGHT) {
         HomeContent(
+            overview = HomeOverview(),
+            onCancelDownload = {},
+            onOpenDownloads = {},
+            onOpenCollection = {},
             state = HomeUiState(
                 phase = HomePhase.Resolving(
                     link = ParsedLink("https://www.youtube.com/watch?v=abc", Platform.YOUTUBE),
@@ -446,6 +450,10 @@ private fun HomeSinglePreview() {
     )
     DownloaderTheme(ThemeMode.LIGHT) {
         HomeContent(
+            overview = HomeOverview(),
+            onCancelDownload = {},
+            onOpenDownloads = {},
+            onOpenCollection = {},
             state = HomeUiState(
                 phase = HomePhase.Ready(
                     media = ResolvedMedia.Single(

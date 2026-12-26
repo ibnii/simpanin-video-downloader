@@ -13,9 +13,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
@@ -46,12 +49,19 @@ import com.downloader.app.core.AppSettings
 import com.downloader.app.core.Platform
 import com.downloader.app.core.ThemeMode
 import com.downloader.app.ui.common.DownloaderTheme
+import com.downloader.app.ui.common.ScreenTitle
+import com.downloader.app.ui.common.SectionTitle
+import com.downloader.app.ui.update.UpdateScreen
+import com.downloader.app.ui.update.UpdateStatus
+import com.downloader.app.ui.update.rememberUpdateViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 @Composable
 fun SettingsScreen(
     container: AppContainer,
+    updateOpen: Boolean,
+    onUpdateOpenChange: (Boolean) -> Unit,
     showMessage: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -75,8 +85,26 @@ fun SettingsScreen(
         showMessage(message)
     }
 
+    val updates = rememberUpdateViewModel(container)
+    val updateState by updates.state.collectAsStateWithLifecycle()
+    if (updateOpen) {
+        UpdateScreen(
+            state = updateState,
+            onCheck = updates::check,
+            onDownload = updates::download,
+            onInstallerOpened = updates::onInstallerOpened,
+            onBack = { onUpdateOpenChange(false) },
+            showMessage = showMessage,
+            modifier = modifier,
+        )
+        return
+    }
+
     SettingsContent(
         state = state,
+        appVersion = container.versionName,
+        updateAvailable = updateState.status == UpdateStatus.AVAILABLE,
+        onOpenUpdate = { onUpdateOpenChange(true) },
         onSaveToGalleryChange = viewModel::setSaveToGallery,
         onPreferredHeightChange = viewModel::setPreferredHeight,
         onWifiOnlyChange = viewModel::setWifiOnly,
@@ -89,6 +117,9 @@ fun SettingsScreen(
 @Composable
 private fun SettingsContent(
     state: SettingsUiState,
+    appVersion: String,
+    updateAvailable: Boolean,
+    onOpenUpdate: () -> Unit,
     onSaveToGalleryChange: (Platform, Boolean) -> Unit,
     onPreferredHeightChange: (Int) -> Unit,
     onWifiOnlyChange: (Boolean) -> Unit,
@@ -103,13 +134,9 @@ private fun SettingsContent(
             .verticalScroll(rememberScrollState())
             .padding(bottom = 24.dp),
     ) {
-        Text(
-            text = "Pengaturan",
-            style = MaterialTheme.typography.headlineSmall,
-            modifier = Modifier.padding(16.dp),
-        )
+        ScreenTitle("Pengaturan")
 
-        SectionHeader("Simpan ke galeri", Modifier.padding(top = 4.dp))
+        SectionTitle("Simpan ke galeri")
         Platform.entries.forEach { platform ->
             SwitchRow(
                 label = platform.label,
@@ -125,7 +152,7 @@ private fun SettingsContent(
         )
 
         HorizontalDivider(Modifier.padding(top = 8.dp))
-        SectionHeader("Unduhan")
+        SectionTitle("Unduhan")
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -153,7 +180,7 @@ private fun SettingsContent(
         )
 
         HorizontalDivider(Modifier.padding(top = 8.dp))
-        SectionHeader("Tampilan")
+        SectionTitle("Tampilan")
         ThemeSelector(
             selected = state.settings.theme,
             onSelect = onThemeChange,
@@ -161,7 +188,33 @@ private fun SettingsContent(
         )
 
         HorizontalDivider(Modifier.padding(top = 8.dp))
-        SectionHeader("Mesin unduh")
+        SectionTitle("Aplikasi")
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 56.dp)
+                .clickable(role = Role.Button, onClick = onOpenUpdate)
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("Pembaruan Simpanin", style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    text = if (updateAvailable) "Versi baru tersedia" else "Versi $appVersion",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (updateAvailable) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Icon(
+                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        HorizontalDivider(Modifier.padding(top = 8.dp))
+        SectionTitle("Mesin unduh")
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -207,16 +260,6 @@ private fun SettingsContent(
             onDismiss = { showQualityDialog = false },
         )
     }
-}
-
-@Composable
-private fun SectionHeader(title: String, modifier: Modifier = Modifier) {
-    Text(
-        text = title,
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp),
-    )
 }
 
 @Composable
@@ -323,6 +366,9 @@ private val QUALITY_OPTIONS = listOf(2160, 1440, 1080, 720, 480, 360)
 private fun SettingsScreenPreview() {
     DownloaderTheme(ThemeMode.LIGHT) {
         SettingsContent(
+            appVersion = "1.2.0",
+            updateAvailable = false,
+            onOpenUpdate = {},
             state = SettingsUiState(
                 settings = AppSettings(
                     galleryPlatforms = setOf(Platform.YOUTUBE, Platform.TIKTOK),

@@ -1,5 +1,6 @@
 package com.downloader.app.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -32,6 +33,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.downloader.app.AppContainer
 import com.downloader.app.R
 import com.downloader.app.core.DownloadStatus
+import com.downloader.app.core.Platform
+import com.downloader.app.ui.collection.CollectionScreen
+import com.downloader.app.ui.common.LocalAppColors
 import com.downloader.app.ui.downloads.DownloadsScreen
 import com.downloader.app.ui.home.HomeScreen
 import com.downloader.app.ui.settings.SettingsScreen
@@ -42,6 +46,7 @@ import kotlinx.coroutines.launch
 
 private enum class Tab(val label: String, @DrawableRes val icon: Int) {
     HOME("Unduh", R.drawable.ic_download),
+    COLLECTION("Koleksi", R.drawable.ic_collection),
     STATUS("Status", R.drawable.ic_status),
     DOWNLOADS("Riwayat", R.drawable.ic_history),
     SETTINGS("Pengaturan", R.drawable.ic_settings),
@@ -50,6 +55,10 @@ private enum class Tab(val label: String, @DrawableRes val icon: Int) {
 @Composable
 fun MainScreen(container: AppContainer, sharedText: String?, onSharedTextUsed: () -> Unit) {
     var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
+    var collectionPlatform by rememberSaveable { mutableStateOf<Platform?>(null) }
+    var updateOpen by rememberSaveable { mutableStateOf(false) }
+    // Choosing what to download needs the whole height, so the tabs step aside.
+    var homeFocused by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val saved = rememberSaveableStateHolder()
@@ -65,15 +74,24 @@ fun MainScreen(container: AppContainer, sharedText: String?, onSharedTextUsed: (
         }
     }
     LaunchedEffect(sharedText) { if (sharedText != null) tab = Tab.HOME }
+    // Registered before the tabs, so their own handlers win.
+    BackHandler(enabled = tab != Tab.HOME) { tab = Tab.HOME }
+    val showTabs = !(tab == Tab.HOME && homeFocused) && !(tab == Tab.SETTINGS && updateOpen)
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
-            NavigationBar {
+            if (showTabs) NavigationBar(containerColor = LocalAppColors.current.navigationBar) {
                 Tab.entries.forEach { item ->
                     NavigationBarItem(
                         selected = tab == item,
-                        onClick = { tab = item },
+                        onClick = {
+                            if (tab == item) {
+                                collectionPlatform = null
+                                updateOpen = false
+                            }
+                            tab = item
+                        },
                         icon = {
                             BadgedBox({ if (item == Tab.DOWNLOADS && active > 0) Badge(
                                         containerColor = MaterialTheme.colorScheme.primary,
@@ -93,10 +111,25 @@ fun MainScreen(container: AppContainer, sharedText: String?, onSharedTextUsed: (
             Box(Modifier.widthIn(max = 640.dp)) {
                 saved.SaveableStateProvider(tab) {
                     when (tab) {
-                        Tab.HOME -> HomeScreen(container, sharedText, onSharedTextUsed, { tab = Tab.DOWNLOADS }, showMessage, modifier)
+                        Tab.HOME -> HomeScreen(
+                            container = container,
+                            sharedText = sharedText,
+                            onSharedTextUsed = onSharedTextUsed,
+                            onOpenDownloads = { tab = Tab.DOWNLOADS },
+                            onOpenCollection = { platform ->
+                                collectionPlatform = platform
+                                tab = Tab.COLLECTION
+                            },
+                            onFocusChange = { homeFocused = it },
+                            showMessage = showMessage,
+                            modifier = modifier,
+                        )
+                        Tab.COLLECTION -> CollectionScreen(
+                            container, collectionPlatform, { collectionPlatform = it }, showMessage, modifier,
+                        )
                         Tab.STATUS -> StatusScreen(container, showMessage, modifier)
                         Tab.DOWNLOADS -> DownloadsScreen(container, showMessage, modifier)
-                        Tab.SETTINGS -> SettingsScreen(container, showMessage, modifier)
+                        Tab.SETTINGS -> SettingsScreen(container, updateOpen, { updateOpen = it }, showMessage, modifier)
                     }
                 }
             }

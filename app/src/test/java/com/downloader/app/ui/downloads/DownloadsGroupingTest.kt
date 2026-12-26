@@ -44,7 +44,7 @@ class DownloadsGroupingTest {
     fun finishedSectionOrdersNewestFirst() {
         val records = listOf(
             record(id = 1, status = DownloadStatus.DONE, createdAt = 100),
-            record(id = 2, status = DownloadStatus.FAILED, createdAt = 300, error = DownloadError.NO_INTERNET),
+            record(id = 2, status = DownloadStatus.DONE, createdAt = 300),
             record(id = 3, status = DownloadStatus.CANCELED, createdAt = 200),
         )
 
@@ -124,7 +124,7 @@ class DownloadsGroupingTest {
     fun finishedDramaGroupMovesToFinishedSection() {
         val records = listOf(
             record(id = 1, platform = Platform.PINEDRAMA, status = DownloadStatus.DONE, createdAt = 100, folder = "Selesai"),
-            record(id = 2, platform = Platform.PINEDRAMA, status = DownloadStatus.FAILED, createdAt = 250, folder = "Selesai"),
+            record(id = 2, platform = Platform.PINEDRAMA, status = DownloadStatus.CANCELED, createdAt = 250, folder = "Selesai"),
             record(id = 3, platform = Platform.YOUTUBE, status = DownloadStatus.DONE, createdAt = 200),
             record(id = 4, platform = Platform.TIKTOK, status = DownloadStatus.DONE, createdAt = 400),
         )
@@ -133,6 +133,34 @@ class DownloadsGroupingTest {
         assertEquals(DownloadListItem.Header(DownloadSection.FINISHED), feed.items.first())
         val keys = feed.items.drop(1).map { it.key }
         assertEquals(listOf("record:4", "group:Selesai", "record:3"), keys)
+    }
+
+    @Test
+    fun failedDownloadsAndDramasWithFailuresAreListedBeforeFinishedOnes() {
+        val records = listOf(
+            record(id = 1, status = DownloadStatus.DONE, createdAt = 500),
+            record(id = 2, status = DownloadStatus.FAILED, createdAt = 100, error = DownloadError.NO_INTERNET),
+            record(id = 3, platform = Platform.PINEDRAMA, status = DownloadStatus.DONE, createdAt = 200, folder = "Drama"),
+            record(id = 4, platform = Platform.PINEDRAMA, status = DownloadStatus.FAILED, createdAt = 201, folder = "Drama"),
+        )
+
+        val keys = buildDownloadsFeed(records, null, emptySet()).items.map { it.key }
+        assertEquals(listOf("section:ATTENTION", "group:Drama", "record:2", "section:FINISHED", "record:1"), keys)
+    }
+
+    @Test
+    fun searchMatchesTitleOrDramaNameWithoutCase() {
+        val records = listOf(
+            record(id = 1, status = DownloadStatus.DONE, createdAt = 1, title = "Kopi Susu"),
+            record(id = 2, status = DownloadStatus.DONE, createdAt = 2, title = "Episode 1", folder = "Rahasia Kopi"),
+            record(id = 3, status = DownloadStatus.DONE, createdAt = 3, title = "Pantai"),
+        )
+
+        val keys = buildDownloadsFeed(records, null, emptySet(), query = " kopi ").items.drop(1).map { it.key }
+        assertEquals(listOf("group:Rahasia Kopi", "record:1"), keys)
+        val nothing = buildDownloadsFeed(records, null, emptySet(), query = "zzz")
+        assertTrue(nothing.items.isEmpty())
+        assertFalse(nothing.isEmpty)
     }
 
     @Test

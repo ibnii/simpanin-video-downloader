@@ -58,6 +58,24 @@ class ExtractorParsingTest {
     }
 
     @Test
+    fun `quality size adds sound to silent video and stays empty when unknown`() {
+        val media = parseMedia(
+            json(
+                """{"title":"T","formats":[
+                {"vcodec":"avc1","acodec":"none","width":1920,"height":1080,"ext":"mp4","filesize":1000},
+                {"vcodec":"vp9","acodec":"none","width":1920,"height":1080,"ext":"webm","filesize":5000},
+                {"vcodec":"avc1","acodec":"aac","width":1280,"height":720,"ext":"mp4","filesize_approx":700.5},
+                {"vcodec":"avc1","acodec":"none","width":640,"height":360,"ext":"mp4"},
+                {"vcodec":"avc1","acodec":"none","width":426,"height":240,"ext":"mp4","filesize":300},
+                {"vcodec":"avc1","acodec":"aac","width":426,"height":240,"ext":"mp4","filesize":350},
+                {"vcodec":"none","acodec":"aac","ext":"m4a","filesize":100}]}""",
+            ),
+            ParsedLink("https://x", Platform.YOUTUBE),
+        ) as ResolvedMedia.Single
+        assertEquals(listOf(1100L, 700L, null, 400L, 100L, null), media.options.map { it.sizeBytes })
+    }
+
+    @Test
     fun `vertical video is named by its short side`() {
         val media = parseMedia(
             json(

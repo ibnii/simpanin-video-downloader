@@ -1,0 +1,68 @@
+package com.downloader.app.ui.collection
+
+import com.downloader.app.core.DownloadRecord
+import com.downloader.app.core.DownloadStatus
+import com.downloader.app.core.MediaKind
+import com.downloader.app.core.Platform
+import com.downloader.app.ui.common.formatSize
+import com.downloader.app.ui.downloads.extractEpisodeNumber
+
+/** Something finished that is kept on this phone. */
+sealed interface CollectionEntry {
+    val key: String
+    val title: String
+    val platform: Platform
+    val kind: MediaKind
+    val thumbnail: Any?
+    val sizeBytes: Long
+    val newestAt: Long
+
+    data class File(val record: DownloadRecord) : CollectionEntry {
+        override val key = "file:${record.id}"
+        override val title = record.spec.title
+        override val platform = record.spec.platform
+        override val kind = record.spec.kind
+        override val thumbnail = record.media?.uri
+        override val sizeBytes = record.media?.sizeBytes ?: 0L
+        override val newestAt = record.createdAt
+    }
+
+    /** [episodes] is in episode order and never empty. */
+    data class Drama(val folder: String, val episodes: List<DownloadRecord>) : CollectionEntry {
+        override val key = "drama:$folder"
+        override val title = folder
+        override val platform = episodes.first().spec.platform
+        override val kind = episodes.first().spec.kind
+        override val thumbnail = episodes.first().media?.uri
+        override val sizeBytes = episodes.sumOf { it.media?.sizeBytes ?: 0L }
+        override val newestAt = episodes.maxOf(DownloadRecord::createdAt)
+    }
+}
+
+/** [entries] is newest first and never empty. */
+data class PlatformCollection(val platform: Platform, val entries: List<CollectionEntry>) {
+    val sizeBytes: Long = entries.sumOf(CollectionEntry::sizeBytes)
+    val kinds: List<MediaKind> = MediaKind.entries.filter { kind -> entries.any { it.kind == kind } }
+
+    fun summary(): String {
+        val dramas = entries.count { it is CollectionEntry.Drama }
+        val files = entries.size - dramas
+        return listOfNotNull(
+            "$dramas drama".takeIf { dramas > 0 },
+            "$files file".takeIf { files > 0 },
+            formatSize(sizeBytes),
+        ).joinToString(" · ")
+    }
+}
+
+fun buildCollection(records: List<DownloadRecord>): List<PlatformCollection> {
+    val saved = records.filter { it.status == DownloadStatus.DONE && it.media != null }.groupBy { it.spec.platform }
+    return Platform.entries.mapNotNull { platform ->
+        val own = saved[platform] ?: return@mapNotNull null
+        val (inFolders, files) = own.partition { !it.spec.folder.isNullOrBlank() }
+        val dramas = inFolders.groupBy { checkNotNull(it.spec.folder).trim() }.map { (folder, episodes) ->
+            CollectionEntry.Drama(folder, episodes.sortedWith(compareBy(nullsLast()) { extractEpisodeNumber(it.spec) }))
+        }
+        PlatformCollection(platform, (dramas + files.map(CollectionEntry::File)).sortedByDescending { it.newestAt })
+    }
+}

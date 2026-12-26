@@ -3,10 +3,10 @@ package com.downloader.app.ui.episodes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
@@ -19,20 +19,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,8 +39,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -63,6 +60,8 @@ import com.downloader.app.core.MediaKind
 import com.downloader.app.core.Platform
 import com.downloader.app.core.ResolvedMedia
 import com.downloader.app.core.ThemeMode
+import com.downloader.app.ui.common.ChoiceChip
+import com.downloader.app.ui.common.DownloadBar
 import com.downloader.app.ui.common.DownloaderTheme
 import com.downloader.app.ui.common.EmptyState
 import com.downloader.app.ui.common.MediaThumbnail
@@ -75,6 +74,7 @@ private val StringSetSaver = listSaver<Set<String>, String>(
 @Composable
 fun EpisodePicker(
     series: ResolvedMedia.Series,
+    progress: EpisodeProgress,
     saveToGallery: Boolean,
     onSaveToGalleryChange: (Boolean) -> Unit,
     onDownload: (List<Episode>) -> Unit,
@@ -93,9 +93,6 @@ fun EpisodePicker(
     val lockedCount = remember(episodes, downloadableIds) { episodes.size - downloadableIds.size }
     val numberBounds = remember(episodes) {
         if (episodes.isEmpty()) 0 to 0 else episodes.minOf(Episode::number) to episodes.maxOf(Episode::number)
-    }
-    val allSelected = remember(downloadableIds, selectedIds) {
-        EpisodeSelection.allDownloadableSelected(downloadableIds, selectedIds)
     }
     val selectedCount = remember(downloadableIds, selectedIds) {
         EpisodeSelection.countSelected(downloadableIds, selectedIds)
@@ -133,6 +130,7 @@ fun EpisodePicker(
             title = series.title,
             coverUrl = series.thumbnailUrl,
             totalCount = episodes.size,
+            savedCount = remember(episodes, progress) { episodes.count { it.videoId in progress.saved } },
             lockedCount = lockedCount,
             onClose = onClose,
         )
@@ -153,12 +151,23 @@ fun EpisodePicker(
             )
         } else {
             EpisodeActionRow(
-                allSelected = allSelected,
-                onToggleAll = {
-                    selectedIds = EpisodeSelection.toggleAll(episodes, selectedIds)
+                canSelectMore = remember(episodes, progress) { EpisodeSelection.missing(episodes, progress.taken).isNotEmpty() },
+                hasSelection = selectedIds.isNotEmpty(),
+                onSelectNext = {
+                    // Gaps left behind are filled once nothing remains after the last saved episode.
+                    selectedIds = EpisodeSelection.next(episodes, progress.taken, NEXT_COUNT)
+                        .ifEmpty { EpisodeSelection.next(episodes.filter { it.videoId !in progress.taken }, emptySet(), NEXT_COUNT) }
+                    lastTappedId = null
+                },
+                onSelectMissing = {
+                    selectedIds = EpisodeSelection.missing(episodes, progress.taken)
                     lastTappedId = null
                 },
                 onOpenRange = { showRangeDialog = true },
+                onClear = {
+                    selectedIds = emptySet()
+                    lastTappedId = null
+                },
             )
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(56.dp),
@@ -177,18 +186,19 @@ fun EpisodePicker(
                         number = episode.number,
                         locked = !episode.isDownloadable,
                         selected = episode.isDownloadable && episode.videoId in selectedIds,
+                        saved = episode.videoId in progress.saved,
+                        queued = episode.videoId in progress.queued,
                         onClick = onEpisodeClick,
                         onLongClick = onEpisodeLongClick,
                     )
                 }
             }
-            EpisodeBottomBar(
+            DownloadBar(
                 saveToGallery = saveToGallery,
-                selectedCount = selectedCount,
                 onSaveToGalleryChange = onSaveToGalleryChange,
-                onDownload = {
-                    onDownload(EpisodeSelection.selectedEpisodes(episodes, selectedIds))
-                },
+                buttonLabel = if (selectedCount > 0) "Unduh $selectedCount episode" else "Pilih episode",
+                enabled = selectedCount > 0,
+                onDownload = { onDownload(EpisodeSelection.selectedEpisodes(episodes, selectedIds)) },
             )
         }
     }
@@ -213,6 +223,7 @@ private fun EpisodeHeader(
     title: String,
     coverUrl: String?,
     totalCount: Int,
+    savedCount: Int,
     lockedCount: Int,
     onClose: () -> Unit,
 ) {
@@ -244,11 +255,11 @@ private fun EpisodeHeader(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            val summary = if (lockedCount > 0) {
-                "$totalCount episode · $lockedCount terkunci"
-            } else {
-                "$totalCount episode"
-            }
+            val summary = listOfNotNull(
+                "$totalCount episode",
+                "$savedCount sudah ada".takeIf { savedCount > 0 },
+                "$lockedCount terkunci".takeIf { lockedCount > 0 },
+            ).joinToString(" · ")
             Text(
                 text = summary,
                 style = MaterialTheme.typography.bodyMedium,
@@ -260,23 +271,21 @@ private fun EpisodeHeader(
 
 @Composable
 private fun EpisodeActionRow(
-    allSelected: Boolean,
-    onToggleAll: () -> Unit,
+    canSelectMore: Boolean,
+    hasSelection: Boolean,
+    onSelectNext: () -> Unit,
+    onSelectMissing: () -> Unit,
     onOpenRange: () -> Unit,
+    onClear: () -> Unit,
 ) {
-    FlowRow(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        TextButton(onClick = onToggleAll, modifier = Modifier.heightIn(min = 48.dp)) {
-            Text(if (allSelected) "Kosongkan" else "Pilih semua")
-        }
-        TextButton(onClick = onOpenRange, modifier = Modifier.heightIn(min = 48.dp)) {
-            Text("Pilih rentang")
-        }
+        ChoiceChip("$NEXT_COUNT berikutnya", selected = false, onClick = onSelectNext, enabled = canSelectMore)
+        ChoiceChip("Semua yang belum", selected = false, onClick = onSelectMissing, enabled = canSelectMore)
+        ChoiceChip("Pilih rentang", selected = false, onClick = onOpenRange)
+        if (hasSelection) ChoiceChip("Kosongkan", selected = false, onClick = onClear)
     }
 }
 
@@ -286,20 +295,29 @@ private fun EpisodeTile(
     number: Int,
     locked: Boolean,
     selected: Boolean,
+    saved: Boolean,
+    queued: Boolean,
     onClick: (String) -> Unit,
     onLongClick: (String) -> Unit,
 ) {
     val background = when {
-        locked -> MaterialTheme.colorScheme.surfaceVariant
         selected -> MaterialTheme.colorScheme.primary
+        saved || queued -> MaterialTheme.colorScheme.primaryContainer
+        locked -> MaterialTheme.colorScheme.surfaceVariant
         else -> MaterialTheme.colorScheme.surface
     }
     val contentColor = when {
-        locked -> MaterialTheme.colorScheme.onSurfaceVariant
         selected -> MaterialTheme.colorScheme.onPrimary
+        saved || queued -> MaterialTheme.colorScheme.onPrimaryContainer
+        locked -> MaterialTheme.colorScheme.onSurfaceVariant
         else -> MaterialTheme.colorScheme.onSurface
     }
     val shape = MaterialTheme.shapes.small
+    val note = when {
+        saved -> ", sudah diunduh"
+        queued -> ", sedang diunduh"
+        else -> ""
+    }
 
     Box(
         modifier = Modifier
@@ -308,8 +326,8 @@ private fun EpisodeTile(
             .clip(shape)
             .background(background)
             .then(
-                if (!locked && !selected) {
-                    Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+                if (!locked && !selected && !saved && !queued) {
+                    Modifier.border(1.dp, MaterialTheme.colorScheme.outline, shape)
                 } else {
                     Modifier
                 },
@@ -317,7 +335,7 @@ private fun EpisodeTile(
             .then(
                 if (locked) {
                     Modifier.clearAndSetSemantics {
-                        contentDescription = "Episode $number, terkunci"
+                        contentDescription = "Episode $number$note, terkunci"
                     }
                 } else {
                     Modifier
@@ -328,7 +346,7 @@ private fun EpisodeTile(
                             role = Role.Checkbox,
                         )
                         .semantics {
-                            contentDescription = "Episode $number"
+                            contentDescription = "Episode $number$note"
                             toggleableState = if (selected) ToggleableState.On else ToggleableState.Off
                         }
                 },
@@ -346,79 +364,24 @@ private fun EpisodeTile(
                 .padding(start = 4.dp, end = 4.dp, top = 18.dp, bottom = 10.dp)
                 .clearAndSetSemantics {},
         )
-        if (locked) {
+        val status = when {
+            selected || saved -> rememberVectorPainter(Icons.Default.Check)
+            queued -> painterResource(R.drawable.ic_download)
+            locked -> rememberVectorPainter(Icons.Default.Lock)
+            else -> null
+        }
+        if (status != null) {
             Icon(
-                imageVector = Icons.Default.Lock,
+                painter = status,
                 contentDescription = null,
                 tint = contentColor,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(4.dp)
-                    .size(12.dp),
-            )
-        } else if (selected) {
-            Icon(
-                imageVector = Icons.Default.Check,
-                contentDescription = null,
-                tint = contentColor,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(4.dp)
-                    .size(12.dp),
+                modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).size(12.dp),
             )
         }
     }
 }
 
-@Composable
-private fun EpisodeBottomBar(
-    saveToGallery: Boolean,
-    selectedCount: Int,
-    onSaveToGalleryChange: (Boolean) -> Unit,
-    onDownload: () -> Unit,
-) {
-    Surface(color = MaterialTheme.colorScheme.surface) {
-        Column(Modifier.fillMaxWidth()) {
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .toggleable(
-                            value = saveToGallery,
-                            role = Role.Switch,
-                            onValueChange = onSaveToGalleryChange,
-                        ),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Text(
-                        text = "Simpan ke galeri",
-                        style = MaterialTheme.typography.bodyLarge,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Switch(checked = saveToGallery, onCheckedChange = null)
-                }
-                Button(
-                    onClick = onDownload,
-                    enabled = selectedCount > 0,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                ) {
-                    Text(
-                        text = if (selectedCount > 0) "Unduh $selectedCount episode" else "Pilih episode",
-                        textAlign = TextAlign.Center,
-                    )
-                }
-            }
-        }
-    }
-}
+private const val NEXT_COUNT = 6
 
 @Preview(showBackground = true)
 @Composable
@@ -442,6 +405,7 @@ private fun EpisodePickerPreview() {
                 collectionId = "series-1",
                 episodes = episodes,
             ),
+            progress = EpisodeProgress(saved = setOf("ep-1", "ep-2"), queued = setOf("ep-3")),
             saveToGallery = true,
             onSaveToGalleryChange = {},
             onDownload = {},
@@ -467,6 +431,7 @@ private fun EpisodePickerAllLockedPreview() {
                 collectionId = "series-2",
                 episodes = episodes,
             ),
+            progress = EpisodeProgress(),
             saveToGallery = false,
             onSaveToGalleryChange = {},
             onDownload = {},

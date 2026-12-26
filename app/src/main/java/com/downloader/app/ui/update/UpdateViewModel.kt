@@ -1,0 +1,108 @@
+package com.downloader.app.ui.update
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.downloader.app.core.DownloadError
+import com.downloader.app.core.DownloadException
+import com.downloader.app.update.AppRelease
+import com.downloader.app.update.isNewer
+import java.io.File
+import java.time.LocalTime
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+enum class UpdateStatus { CHECKING, UP_TO_DATE, AVAILABLE, FAILED }
+
+data class UpdateUiState(
+    val installedVersion: String,
+    val status: UpdateStatus = UpdateStatus.CHECKING,
+    val release: AppRelease? = null,
+    val checkedAt: LocalTime? = null,
+    val error: String? = null,
+    val isDownloading: Boolean = false,
+    /** 0..100, or null while the size is unknown. */
+    val progress: Int? = null,
+    val downloaded: File? = null,
+    /** Set once when a download finishes, so the installer opens by itself. */
+    val openInstaller: Boolean = false,
+)
+
+class UpdateViewModel(
+    installedVersion: String,
+    private val latest: suspend () -> AppRelease,
+    private val download: suspend (AppRelease, (Int?) -> Unit) -> File,
+    private val now: () -> LocalTime = LocalTime::now,
+) : ViewModel() {
+    private val _state = MutableStateFlow(UpdateUiState(installedVersion))
+    val state: StateFlow<UpdateUiState> = _state.asStateFlow()
+
+    private var isChecking = false
+
+    fun check() {
+        if (isChecking || _state.value.isDownloading) return
+        isChecking = true
+        _state.update { it.copy(status = UpdateStatus.CHECKING, error = null) }
+        viewModelScope.launch {
+            try {
+                val release = latest()
+                _state.update { current ->
+                    val available = isNewer(release.version, current.installedVersion)
+                    current.copy(
+                        status = if (available) UpdateStatus.AVAILABLE else UpdateStatus.UP_TO_DATE,
+                        release = release,
+                        checkedAt = now(),
+                        downloaded = current.downloaded.takeIf { release == current.release },
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: DownloadException) {
+                _state.update { it.copy(status = UpdateStatus.FAILED, error = checkMessage(e.error), checkedAt = now()) }
+            } finally {
+                isChecking = false
+            }
+        }
+    }
+
+    fun download() {
+        val current = _state.value
+        val release = current.release ?: return
+        if (current.isDownloading || current.status != UpdateStatus.AVAILABLE) return
+        if (current.downloaded != null) {
+            _state.update { it.copy(openInstaller = true) }
+            return
+        }
+        _state.update { it.copy(isDownloading = true, progress = null, error = null) }
+        viewModelScope.launch {
+            try {
+                val file = download(release) { percent -> _state.update { it.copy(progress = percent) } }
+                _state.update { it.copy(isDownloading = false, downloaded = file, openInstaller = true) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: DownloadException) {
+                _state.update { it.copy(isDownloading = false, error = downloadMessage(e.error)) }
+            }
+        }
+    }
+
+    fun onInstallerOpened() {
+        _state.update { it.copy(openInstaller = false) }
+    }
+
+    private fun checkMessage(error: DownloadError) = when (error) {
+        DownloadError.NO_INTERNET -> "Tidak bisa menghubungi GitHub. Periksa internet, lalu coba lagi."
+        DownloadError.RATE_LIMITED -> "GitHub menolak untuk sementara. Coba lagi nanti."
+        DownloadError.NOT_FOUND -> "Belum ada rilis di GitHub."
+        else -> "Jawaban GitHub tidak bisa dibaca. Coba lagi nanti."
+    }
+
+    private fun downloadMessage(error: DownloadError) = when (error) {
+        DownloadError.NO_INTERNET -> "Unduhan terputus. Periksa internet, lalu coba lagi."
+        DownloadError.STORAGE_FULL -> "Penyimpanan HP penuh. Kosongkan ruang, lalu coba lagi."
+        else -> "Pembaruan gagal diunduh. Coba lagi nanti."
+    }
+}

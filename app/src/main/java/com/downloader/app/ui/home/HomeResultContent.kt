@@ -6,12 +6,15 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -20,22 +23,12 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -51,8 +44,12 @@ import com.downloader.app.core.GalleryItem
 import com.downloader.app.core.MediaKind
 import com.downloader.app.core.QualityOption
 import com.downloader.app.core.ResolvedMedia
+import com.downloader.app.ui.common.DownloadBar
 import com.downloader.app.ui.common.MediaThumbnail
+import com.downloader.app.ui.common.SelectionBadge
+import com.downloader.app.ui.common.VideoBadge
 import com.downloader.app.ui.common.formatDuration
+import com.downloader.app.ui.common.formatSize
 
 @Composable
 internal fun SingleResultContent(
@@ -115,14 +112,14 @@ internal fun SingleResultContent(
             }
             if (audioOptions.isNotEmpty()) {
                 QualityGroup(
-                    label = "Audio",
+                    label = "Audio saja",
                     options = audioOptions,
                     selectedOption = selectedOption,
                     onSelectOption = onSelectOption,
                 )
             }
         }
-        DownloadBottomBar(
+        DownloadBar(
             saveToGallery = saveToGallery,
             onSaveToGalleryChange = onSaveToGalleryChange,
             buttonLabel = singleDownloadLabel(selectedOption),
@@ -222,7 +219,7 @@ internal fun GalleryResultContent(
                 }
             }
         }
-        DownloadBottomBar(
+        DownloadBar(
             saveToGallery = saveToGallery,
             onSaveToGalleryChange = onSaveToGalleryChange,
             buttonLabel = if (selectedCount > 0) "Unduh $selectedCount item" else "Pilih item",
@@ -267,24 +264,47 @@ private fun QualityGroup(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(text = label, style = MaterialTheme.typography.titleSmall)
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            options.forEach { option ->
-                val selected = option.selector == selectedOption?.selector
-                FilterChip(
-                    selected = selected,
-                    onClick = { onSelectOption(option) },
-                    label = { Text(option.label) },
-                    leadingIcon = if (selected) {
-                        { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp)) }
-                    } else {
-                        null
-                    },
-                    modifier = Modifier.heightIn(min = 48.dp),
-                )
+        options.chunked(TILES_PER_ROW).forEach { row ->
+            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { option ->
+                    QualityTile(
+                        option = option,
+                        selected = option.selector == selectedOption?.selector,
+                        onClick = { onSelectOption(option) },
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                    )
+                }
+                repeat(TILES_PER_ROW - row.size) { Spacer(Modifier.weight(1f)) }
             }
+        }
+    }
+}
+
+@Composable
+private fun QualityTile(option: QualityOption, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    val shape = MaterialTheme.shapes.small
+    Column(
+        modifier
+            .heightIn(min = 56.dp)
+            .clip(shape)
+            .background(if (selected) colors.primary else colors.surface)
+            .border(1.dp, if (selected) colors.primary else colors.outline, shape)
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(
+            option.label.removePrefix("Audio "),
+            style = MaterialTheme.typography.titleMedium,
+            color = if (selected) colors.onPrimary else colors.onSurface,
+        )
+        if (option.sizeBytes != null) {
+            Text(
+                "± ${formatSize(option.sizeBytes)}",
+                style = MaterialTheme.typography.bodySmall,
+                color = if (selected) colors.onPrimary else colors.onSurfaceVariant,
+            )
         }
     }
 }
@@ -326,102 +346,10 @@ private fun GalleryGridCell(
     }
 }
 
-@Composable
-private fun VideoBadge(modifier: Modifier = Modifier) {
-    Box(
-        modifier = modifier
-            .size(24.dp)
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            Icons.Default.PlayArrow,
-            contentDescription = "Video",
-            tint = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.size(16.dp),
-        )
-    }
-}
-
-@Composable
-private fun SelectionBadge(selected: Boolean, modifier: Modifier = Modifier) {
-    if (selected) {
-        Box(
-            modifier = modifier
-                .size(24.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surface),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                Icons.Default.CheckCircle,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(22.dp),
-            )
-        }
-    } else {
-        Box(
-            modifier = modifier
-                .size(22.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.45f))
-                .border(2.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f), CircleShape),
-        )
-    }
-}
-
-@Composable
-private fun DownloadBottomBar(
-    saveToGallery: Boolean,
-    onSaveToGalleryChange: (Boolean) -> Unit,
-    buttonLabel: String,
-    enabled: Boolean,
-    onDownload: () -> Unit,
-) {
-    Surface(color = MaterialTheme.colorScheme.surface) {
-        Column {
-            HorizontalDivider()
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .toggleable(
-                            value = saveToGallery,
-                            role = Role.Switch,
-                            onValueChange = onSaveToGalleryChange,
-                        ),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = "Simpan ke galeri",
-                        style = MaterialTheme.typography.bodyLarge,
-                        modifier = Modifier.weight(1f).padding(end = 12.dp),
-                    )
-                    Switch(checked = saveToGallery, onCheckedChange = null)
-                }
-                Button(
-                    onClick = onDownload,
-                    enabled = enabled,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                ) {
-                    Text(buttonLabel)
-                }
-            }
-        }
-    }
-}
-
 private fun singleDownloadLabel(option: QualityOption?): String = when {
     option == null -> "Pilih kualitas"
     option.kind == MediaKind.AUDIO -> "Unduh ${option.label.replaceFirstChar { it.lowercase() }}"
     else -> "Unduh ${option.label}"
 }
+
+private const val TILES_PER_ROW = 3

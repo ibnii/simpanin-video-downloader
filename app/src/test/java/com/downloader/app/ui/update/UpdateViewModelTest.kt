@@ -1,0 +1,99 @@
+package com.downloader.app.ui.update
+
+import com.downloader.app.core.DownloadError
+import com.downloader.app.core.DownloadException
+import com.downloader.app.update.AppRelease
+import java.io.File
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class UpdateViewModelTest {
+    private val dispatcher = StandardTestDispatcher()
+
+    @Before
+    fun setUp() = Dispatchers.setMain(dispatcher)
+
+    @After
+    fun tearDown() = Dispatchers.resetMain()
+
+    private fun release(version: String) = AppRelease(version, null, emptyList(), AppRelease.Apk("https://github.com/a", 1, null))
+
+    @Test
+    fun sameVersionIsUpToDateAndNewerOneIsAvailable() = runTest(dispatcher) {
+        var published = "1.1.0"
+        val viewModel = UpdateViewModel("1.1.0", { release(published) }, { _, _ -> error("unused") })
+        viewModel.check()
+        advanceUntilIdle()
+        assertEquals(UpdateStatus.UP_TO_DATE, viewModel.state.value.status)
+
+        published = "1.2.0"
+        viewModel.check()
+        advanceUntilIdle()
+        assertEquals(UpdateStatus.AVAILABLE, viewModel.state.value.status)
+    }
+
+    @Test
+    fun failedCheckExplainsItselfAndCanBeRepeated() = runTest(dispatcher) {
+        var online = false
+        val viewModel = UpdateViewModel(
+            "1.1.0",
+            { if (online) release("1.1.0") else throw DownloadException(DownloadError.NO_INTERNET, "") },
+            { _, _ -> error("unused") },
+        )
+        viewModel.check()
+        advanceUntilIdle()
+        assertEquals(UpdateStatus.FAILED, viewModel.state.value.status)
+        assertTrue(viewModel.state.value.error!!.contains("internet"))
+
+        online = true
+        viewModel.check()
+        advanceUntilIdle()
+        assertEquals(UpdateStatus.UP_TO_DATE, viewModel.state.value.status)
+        assertNull(viewModel.state.value.error)
+    }
+
+    @Test
+    fun finishedDownloadOpensInstallerOnceAndIsReused() = runTest(dispatcher) {
+        val gate = CompletableDeferred<File>()
+        var downloads = 0
+        val viewModel = UpdateViewModel("1.1.0", { release("1.2.0") }, { _, onProgress ->
+            downloads++
+            onProgress(40)
+            gate.await()
+        })
+        viewModel.check()
+        advanceUntilIdle()
+        viewModel.download()
+        viewModel.download()
+        advanceUntilIdle()
+        assertEquals(40, viewModel.state.value.progress)
+
+        viewModel.check()
+        assertEquals(UpdateStatus.AVAILABLE, viewModel.state.value.status)
+
+        gate.complete(File("simpanin.apk"))
+        advanceUntilIdle()
+        assertTrue(viewModel.state.value.openInstaller)
+        viewModel.onInstallerOpened()
+        assertFalse(viewModel.state.value.openInstaller)
+
+        viewModel.download()
+        advanceUntilIdle()
+        assertTrue(viewModel.state.value.openInstaller)
+        assertEquals(1, downloads)
+    }
+}

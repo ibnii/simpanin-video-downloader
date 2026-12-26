@@ -9,6 +9,8 @@ import com.downloader.app.core.DownloadRepository
 import com.downloader.app.core.MediaStorage
 import com.downloader.app.core.Platform
 import com.downloader.app.core.StoredMedia
+import com.downloader.app.ui.collection.PlatformCollection
+import com.downloader.app.ui.collection.buildCollection
 import com.downloader.app.ui.common.message
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -41,6 +43,8 @@ sealed interface DeleteConfirmation {
 data class DownloadsUiState(
     val isLoading: Boolean = true,
     val feed: DownloadsFeed = DownloadsFeed(),
+    /** Null while the search field is closed. */
+    val query: String? = null,
     val movingIds: Set<Long> = emptySet(),
     val confirmDelete: DeleteConfirmation? = null,
 )
@@ -61,7 +65,9 @@ class DownloadsViewModel(
     private val onMove: suspend (Long, Boolean) -> Unit,
 ) : ViewModel() {
 
-    private val selectedPlatform = MutableStateFlow<Platform?>(null)
+    private data class Filter(val platform: Platform? = null, val query: String? = null)
+
+    private val filter = MutableStateFlow(Filter())
     private val expandedGroups = MutableStateFlow<Set<String>>(emptySet())
     private val movingIds = MutableStateFlow<Set<Long>>(emptySet())
     private val confirmDelete = MutableStateFlow<DeleteConfirmation?>(null)
@@ -71,14 +77,15 @@ class DownloadsViewModel(
 
     val uiState: StateFlow<DownloadsUiState> = combine(
         repository.observeAll(),
-        selectedPlatform,
+        filter,
         expandedGroups,
         movingIds,
         confirmDelete,
-    ) { records, platform, expanded, moving, confirm ->
+    ) { records, filter, expanded, moving, confirm ->
         DownloadsUiState(
             isLoading = false,
-            feed = buildDownloadsFeed(records, platform, expanded),
+            feed = buildDownloadsFeed(records, filter.platform, expanded, filter.query.orEmpty()),
+            query = filter.query,
             movingIds = moving,
             confirmDelete = confirm,
         )
@@ -90,6 +97,13 @@ class DownloadsViewModel(
             initialValue = DownloadsUiState(),
         )
 
+    /** Finished files by platform, or null until the first load. */
+    val collection: StateFlow<List<PlatformCollection>?> = repository.observeAll()
+        .map(::buildCollection)
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
     init {
         viewModelScope.launch {
             repository.observeAll()
@@ -97,18 +111,17 @@ class DownloadsViewModel(
                 .distinctUntilChanged()
                 .flowOn(Dispatchers.Default)
                 .collect { present ->
-                    val current = selectedPlatform.value
-                    if (current != null && current !in present) {
-                        selectedPlatform.value = null
-                    }
+                    filter.update { if (it.platform in present) it else it.copy(platform = null) }
                 }
         }
     }
 
     fun selectPlatform(platform: Platform?) {
-        selectedPlatform.update { current ->
-            if (platform != null && current == platform) null else platform
-        }
+        filter.update { it.copy(platform = platform.takeIf { _ -> it.platform != platform }) }
+    }
+
+    fun search(query: String?) {
+        filter.update { it.copy(query = query) }
     }
 
     fun toggleGroup(groupKey: String) {

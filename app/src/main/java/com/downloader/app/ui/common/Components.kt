@@ -2,23 +2,50 @@ package com.downloader.app.ui.common
 
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.downloader.app.R
@@ -36,6 +63,167 @@ fun MediaThumbnail(model: Any?, kind: MediaKind, modifier: Modifier = Modifier, 
         )
         if (model != null && kind != MediaKind.AUDIO) {
             AsyncImage(model, contentDescription, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        }
+    }
+}
+
+/** Title of a tab, with an optional action on the right. */
+@Composable
+fun ScreenTitle(text: String, modifier: Modifier = Modifier, action: @Composable () -> Unit = {}) {
+    Row(
+        modifier.fillMaxWidth().heightIn(min = 64.dp).padding(start = 16.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text,
+            Modifier.weight(1f).padding(vertical = 12.dp).semantics { heading() },
+            style = MaterialTheme.typography.headlineSmall,
+        )
+        action()
+    }
+}
+
+/** Top bar of a screen opened from another one. */
+@Composable
+fun BackTitle(text: String, onBack: () -> Unit, modifier: Modifier = Modifier, action: @Composable () -> Unit = {}) {
+    Row(modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Kembali") }
+        Text(
+            text,
+            Modifier.weight(1f).padding(horizontal = 4.dp).semantics { heading() },
+            style = MaterialTheme.typography.titleMedium,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        action()
+    }
+}
+
+@Composable
+fun SectionTitle(text: String, modifier: Modifier = Modifier, actionLabel: String? = null, onAction: () -> Unit = {}) {
+    Row(
+        modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 16.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+        if (actionLabel != null) TextButton(onAction) { Text(actionLabel) }
+    }
+}
+
+/** The main action of a screen. */
+@Composable
+fun ActionButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    @DrawableRes icon: Int? = null,
+    shape: Shape = ButtonDefaults.shape,
+) {
+    val colors = LocalAppColors.current
+    Button(
+        onClick = onClick,
+        modifier = modifier.heightIn(min = 48.dp),
+        enabled = enabled,
+        shape = shape,
+        colors = ButtonDefaults.buttonColors(containerColor = colors.action, contentColor = colors.onAction),
+    ) {
+        if (icon != null) {
+            Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(text, textAlign = TextAlign.Center)
+    }
+}
+
+/** Chip whose border is strong enough to read as a control in both themes. */
+@Composable
+fun ChoiceChip(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        label = { Text(label) },
+        modifier = modifier,
+        enabled = enabled,
+        border = FilterChipDefaults.filterChipBorder(
+            enabled = enabled,
+            selected = selected,
+            borderColor = MaterialTheme.colorScheme.outline,
+        ),
+    )
+}
+
+/** Bar pinned under a scrolling screen. */
+@Composable
+fun BottomActions(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Surface(modifier, color = MaterialTheme.colorScheme.surface) {
+        Column {
+            HorizontalDivider()
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) { content() }
+        }
+    }
+}
+
+/** Where the files go, what that means, and the button that starts the download. */
+@Composable
+fun DownloadBar(
+    saveToGallery: Boolean,
+    onSaveToGalleryChange: (Boolean) -> Unit,
+    buttonLabel: String,
+    enabled: Boolean,
+    onDownload: () -> Unit,
+) {
+    BottomActions {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 52.dp)
+                .toggleable(value = saveToGallery, role = Role.Switch, onValueChange = onSaveToGalleryChange),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Simpan ke galeri", style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    if (saveToGallery) "Tetap ada walau Simpanin dihapus" else "Hanya di Simpanin, ikut hilang jika aplikasi dihapus",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(checked = saveToGallery, onCheckedChange = null)
+        }
+        ActionButton(buttonLabel, onDownload, Modifier.fillMaxWidth(), enabled = enabled)
+    }
+}
+
+@Composable
+fun VideoBadge(modifier: Modifier = Modifier) {
+    Box(
+        modifier.size(24.dp).background(Color.Black.copy(alpha = 0.62f), CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(Icons.Default.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+    }
+}
+
+/** Drawn over pictures, so the empty state keeps its own dark backing instead of relying on the theme. */
+@Composable
+fun SelectionBadge(selected: Boolean, modifier: Modifier = Modifier) {
+    val background = if (selected) MaterialTheme.colorScheme.primary else Color.Black.copy(alpha = 0.35f)
+    Box(
+        modifier.size(24.dp).clip(CircleShape).background(background).border(2.dp, Color.White, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (selected) {
+            Icon(
+                Icons.Default.Check,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.size(16.dp),
+            )
         }
     }
 }
@@ -64,6 +252,6 @@ fun EmptyState(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
-        if (actionLabel != null) Button(onAction) { Text(actionLabel) }
+        if (actionLabel != null) ActionButton(actionLabel, onAction)
     }
 }

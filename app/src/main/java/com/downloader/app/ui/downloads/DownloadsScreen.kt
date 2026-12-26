@@ -5,6 +5,7 @@ import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,15 +13,29 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -38,13 +53,12 @@ import com.downloader.app.core.MediaMeta
 import com.downloader.app.core.Platform
 import com.downloader.app.core.StoredMedia
 import com.downloader.app.ui.common.EmptyState
+import com.downloader.app.ui.common.ScreenTitle
+import com.downloader.app.ui.common.SectionTitle
 
+/** One instance serves Riwayat and Koleksi. Only the visible one collects its events. */
 @Composable
-fun DownloadsScreen(
-    container: AppContainer,
-    showMessage: (String) -> Unit,
-    modifier: Modifier = Modifier,
-) {
+fun rememberDownloadsViewModel(container: AppContainer, showMessage: (String) -> Unit): DownloadsViewModel {
     val context = LocalContext.current
     val viewModel: DownloadsViewModel = viewModel(
         factory = viewModelFactory {
@@ -61,7 +75,6 @@ fun DownloadsScreen(
             }
         },
     )
-    val state by viewModel.uiState.collectAsStateWithLifecycle()
     val currentShowMessage by rememberUpdatedState(showMessage)
 
     LaunchedEffect(viewModel, context) {
@@ -73,10 +86,23 @@ fun DownloadsScreen(
             }
         }
     }
+    return viewModel
+}
+
+@Composable
+fun DownloadsScreen(
+    container: AppContainer,
+    showMessage: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val viewModel = rememberDownloadsViewModel(container, showMessage)
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    BackHandler(enabled = state.query != null) { viewModel.search(null) }
 
     DownloadsContent(
         state = state,
         onSelectPlatform = viewModel::selectPlatform,
+        onSearch = viewModel::search,
         onToggleGroup = viewModel::toggleGroup,
         onOpen = viewModel::openMedia,
         onShare = viewModel::shareMedia,
@@ -96,6 +122,7 @@ fun DownloadsScreen(
 private fun DownloadsContent(
     state: DownloadsUiState,
     onSelectPlatform: (Platform?) -> Unit,
+    onSearch: (String?) -> Unit,
     onToggleGroup: (String) -> Unit,
     onOpen: (StoredMedia) -> Unit,
     onShare: (StoredMedia) -> Unit,
@@ -110,13 +137,17 @@ private fun DownloadsContent(
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier.fillMaxSize()) {
-        Text(
-            text = "Riwayat",
-            style = MaterialTheme.typography.headlineSmall,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 16.dp),
-        )
+        ScreenTitle("Riwayat") {
+            if (!state.feed.isEmpty) {
+                IconButton({ onSearch(if (state.query == null) "" else null) }) {
+                    Icon(
+                        if (state.query == null) Icons.Default.Search else Icons.Default.Close,
+                        contentDescription = if (state.query == null) "Cari di riwayat" else "Tutup pencarian",
+                    )
+                }
+            }
+        }
+        if (state.query != null) SearchField(state.query, onSearch)
 
         if (!state.isLoading && state.feed.isEmpty) {
             EmptyState(
@@ -139,6 +170,16 @@ private fun DownloadsContent(
             )
         }
 
+        if (!state.isLoading && state.feed.items.isEmpty()) {
+            EmptyState(
+                icon = R.drawable.ic_history,
+                title = "Tidak ditemukan",
+                body = "Tidak ada judul yang cocok. Coba kata lain atau pilih platform Semua.",
+                modifier = Modifier.fillMaxWidth().weight(1f),
+            )
+            return@Column
+        }
+
         LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
@@ -152,14 +193,7 @@ private fun DownloadsContent(
             ) { item ->
                 when (item) {
                     is DownloadListItem.Header -> {
-                        Text(
-                            text = item.section.title,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp),
-                        )
+                        SectionTitle(item.section.title)
                     }
                     is DownloadListItem.Group -> {
                         DownloadGroupRow(
@@ -197,6 +231,26 @@ private fun DownloadsContent(
             onDismiss = onDismissDelete,
         )
     }
+}
+
+@Composable
+private fun SearchField(query: String, onSearch: (String?) -> Unit) {
+    // The view model answers through a flow, too late for a text field that is being typed in.
+    var text by rememberSaveable { mutableStateOf(query) }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    OutlinedTextField(
+        value = text,
+        onValueChange = {
+            text = it
+            onSearch(it)
+        },
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp).focusRequester(focus),
+        placeholder = { Text("Cari judul") },
+        singleLine = true,
+        shape = MaterialTheme.shapes.medium,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+    )
 }
 
 private fun openMediaIntent(
@@ -246,6 +300,7 @@ private fun DownloadsEmptyPreview() {
             DownloadsContent(
                 state = DownloadsUiState(isLoading = false, feed = DownloadsFeed()),
                 onSelectPlatform = {},
+                onSearch = {},
                 onToggleGroup = {},
                 onOpen = {},
                 onShare = {},
@@ -327,6 +382,7 @@ private fun DownloadsPopulatedPreview() {
                     feed = buildDownloadsFeed(records, null, setOf("Cinta di Musim Hujan")),
                 ),
                 onSelectPlatform = {},
+                onSearch = {},
                 onToggleGroup = {},
                 onOpen = {},
                 onShare = {},

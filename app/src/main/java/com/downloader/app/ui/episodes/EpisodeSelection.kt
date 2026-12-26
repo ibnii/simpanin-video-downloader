@@ -1,6 +1,9 @@
 package com.downloader.app.ui.episodes
 
+import com.downloader.app.core.DownloadRecord
+import com.downloader.app.core.DownloadStatus
 import com.downloader.app.core.Episode
+import com.downloader.app.core.Platform
 
 sealed interface RangeSelectionResult {
     data class Selected(val videoIds: Set<String>) : RangeSelectionResult
@@ -19,18 +22,10 @@ object EpisodeSelection {
     fun countSelected(downloadableIds: Set<String>, selectedIds: Set<String>): Int =
         selectedIds.count { it in downloadableIds }
 
-    fun allDownloadableSelected(downloadableIds: Set<String>, selectedIds: Set<String>): Boolean =
-        downloadableIds.isNotEmpty() && selectedIds.containsAll(downloadableIds)
-
     fun toggle(episodes: List<Episode>, selectedIds: Set<String>, videoId: String): Set<String> {
         val episode = episodes.firstOrNull { it.videoId == videoId } ?: return selectedIds
         if (!episode.isDownloadable) return selectedIds
         return if (videoId in selectedIds) selectedIds - videoId else selectedIds + videoId
-    }
-
-    fun toggleAll(episodes: List<Episode>, selectedIds: Set<String>): Set<String> {
-        val downloadable = downloadableIds(episodes)
-        return if (allDownloadableSelected(downloadable, selectedIds)) emptySet() else downloadable
     }
 
     fun selectRange(episodes: List<Episode>, fromNumber: Int, toNumber: Int): RangeSelectionResult {
@@ -72,4 +67,27 @@ object EpisodeSelection {
 
     fun selectedEpisodes(episodes: List<Episode>, selectedIds: Set<String>): List<Episode> =
         episodes.filter { it.isDownloadable && it.videoId in selectedIds }
+
+    /** The first [count] episodes after the last one already taken that can still be downloaded. */
+    fun next(episodes: List<Episode>, taken: Set<String>, count: Int): Set<String> {
+        val lastTaken = episodes.indexOfLast { it.videoId in taken }
+        return episodes.drop(lastTaken + 1).filter(Episode::isDownloadable).take(count).mapTo(mutableSetOf(), Episode::videoId)
+    }
+
+    fun missing(episodes: List<Episode>, taken: Set<String>): Set<String> =
+        episodes.filter { it.isDownloadable && it.videoId !in taken }.mapTo(mutableSetOf(), Episode::videoId)
+}
+
+/** Episodes of one drama that Simpanin already has or is fetching, by video id. */
+data class EpisodeProgress(val saved: Set<String> = emptySet(), val queued: Set<String> = emptySet()) {
+    val taken: Set<String> get() = saved + queued
+}
+
+fun episodeProgress(records: List<DownloadRecord>, collectionId: String): EpisodeProgress {
+    val prefix = "$collectionId:"
+    val own = records.filter { it.spec.platform == Platform.PINEDRAMA && it.spec.selector.startsWith(prefix) }
+    fun ids(vararg statuses: DownloadStatus) =
+        own.filter { it.status in statuses }.mapTo(mutableSetOf()) { it.spec.selector.removePrefix(prefix) }
+    val saved = ids(DownloadStatus.DONE)
+    return EpisodeProgress(saved, ids(DownloadStatus.QUEUED, DownloadStatus.RUNNING) - saved)
 }

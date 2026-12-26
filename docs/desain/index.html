@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pilih tampilan Simpanin</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='18 18 72 72'%3E%3Crect x='18' y='18' width='72' height='72' rx='17' fill='%231746D1'/%3E%3Cpath fill='%23fff' d='M49,32h10v24.5l9.5,-9.5l7,7L54,75.5L32.5,54l7,-7l9.5,9.5z'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..800&family=Barlow:wght@400;500;600;700&family=Barlow+Semi+Condensed:wght@600;700&family=Figtree:wght@400..800&family=Lilita+One&family=Roboto:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Google+Sans+Flex:wght@400..700&display=swap">
+<link rel="stylesheet" href="phones.css">
+<style>
+:root{--ink:#1c1f24;--soft-ink:#555b66;--wall:#e4e6e9;--paper:#f7f8f9;--rule:#c9cdd3;--act:#1746d1;accent-color:var(--act)}
+*{box-sizing:border-box}
+::selection{background:#1746d1;color:#fff}
+body{margin:0;background:var(--wall);color:var(--ink);font:400 16px/1.5 Figtree,system-ui,sans-serif}
+.ui button,.ui textarea{font:inherit;color:inherit}
+.ui button{cursor:pointer;background:none;border:0}
+.ui :focus-visible{outline:3px solid var(--act);outline-offset:2px}
+header.ui{display:flex;flex-wrap:wrap;align-items:center;gap:12px 28px;padding:14px 28px;background:var(--paper);border-bottom:1px solid var(--rule);position:sticky;top:0;z-index:20}
+header.ui h1{font-size:19px;margin:0;font-weight:700;margin-right:auto}
+.views{display:flex;gap:4px}
+.views button{min-height:44px;padding:0 16px;border-radius:8px;font-weight:600;color:var(--soft-ink)}
+.views button[aria-pressed=true]{background:var(--ink);color:#fff}
+.tools{display:flex;flex-wrap:wrap;align-items:center;gap:10px 20px;padding:14px 28px}
+.set{display:flex;flex-wrap:wrap;gap:4px}
+.set button{min-height:40px;padding:0 13px;border-radius:8px;font-size:15px;font-weight:500}
+.set button:hover{background:#d5d8dd}.set button[aria-pressed=true]{background:#fff;font-weight:700;box-shadow:0 1px 2px rgb(0 0 0/.16)}
+.tools .modes{margin-left:auto}.sim{padding-top:0;color:var(--soft-ink)}
+#pick{display:grid;grid-template-columns:250px 400px minmax(300px,520px);gap:40px;padding:12px 28px 60px;justify-content:center;align-items:start}
+.opts{display:grid;gap:4px;position:sticky;top:84px}
+.opts button{display:grid;grid-template-columns:46px 1fr;gap:2px 14px;align-items:center;text-align:left;padding:12px;border-radius:12px;min-height:72px}
+.opts button:hover{background:#d9dce0}.opts button[aria-pressed=true]{background:#fff;box-shadow:0 1px 3px rgb(0 0 0/.16)}
+.opts .sws{display:grid;grid-template-columns:1fr 1fr;width:46px;height:46px;border-radius:10px;overflow:hidden}.sws i:first-child{grid-row:span 2}
+.opts b{display:block;font-size:17px;line-height:1.25}.opts small{color:var(--soft-ink);font-size:14px;line-height:1.35;display:block}
+.stage-ph{display:grid;justify-items:center;padding:8px 0}
+.why h2{font-size:34px;line-height:1.1;letter-spacing:-.02em;margin:4px 0 12px;font-weight:700}
+.why h3{font-size:16px;margin:26px 0 6px}.why p{margin:0;max-width:62ch}.why ul{margin:0;padding-left:20px}.why li{margin:5px 0;max-width:60ch}
+.effort{margin-top:18px!important;color:var(--soft-ink)}
+.choose{margin-top:28px;padding-top:22px;border-top:1px solid var(--rule);display:grid;gap:12px}
+.choose textarea{width:100%;min-height:84px;padding:12px;border:1px solid #8a909b;border-radius:10px;background:#fff;resize:vertical}
+.choose label{font-weight:600}
+.ui .go{justify-self:start;min-height:52px;padding:0 26px;border-radius:12px;background:var(--act);color:#fff;font-weight:700;font-size:17px}.ui .go:hover{background:#0f37ab}
+#said{min-height:24px;font-weight:600}
+#cmp{display:flex;gap:26px;overflow-x:auto;padding:12px 28px 40px;scrollbar-color:#8a909b transparent}
+.cell{flex:none;zoom:.72}.cell .lab{display:flex;align-items:baseline;justify-content:space-between;padding:0 6px 20px;font-size:22px;min-height:76px}.cell .lab b{font-size:26px}.cell .lab button{color:var(--act);font-weight:700;text-decoration:underline;text-underline-offset:4px;min-height:56px}
+.cell .phone{margin:8px}
+#audit{max-width:1000px;margin:0 auto;padding:24px 28px 80px}
+#audit h2{font-size:32px;letter-spacing:-.02em;line-height:1.15;margin:8px 0 10px}#audit h3{font-size:21px;margin:40px 0 8px}#audit p{max-width:70ch;margin:0 0 10px}
+table{border-collapse:collapse;width:100%;background:var(--paper)}th,td{text-align:left;padding:11px 14px;border-bottom:1px solid var(--rule);vertical-align:top}th{font-size:14px}td.n{font-variant-numeric:tabular-nums;font-weight:700;white-space:nowrap}
+.fd{display:grid;grid-template-columns:54px 1fr;gap:0 14px;padding:16px 0;border-top:1px solid var(--rule)}.fd>b{font-size:15px;padding-top:2px}.fd h4{margin:0 0 3px;font-size:17px}.fd code{font:500 13px/1.5 ui-monospace,Menlo,monospace;color:var(--soft-ink);overflow-wrap:anywhere}.fd p{margin:2px 0}
+.p1{color:#a3201a}.p2{color:#7a4b00}.p3{color:var(--soft-ink)}
+[hidden]{display:none!important}
+@media (max-width:1240px){#pick{grid-template-columns:400px minmax(280px,520px);gap:28px}.opts{grid-column:1/-1;position:static;grid-template-columns:repeat(auto-fit,minmax(190px,1fr))}}
+@media (max-width:760px){#pick{grid-template-columns:minmax(0,1fr);padding:8px 12px 50px}.opts{grid-template-columns:1fr}.stage-ph .phone{zoom:.9}header.ui,.tools{padding:12px;position:static}.tools .modes{margin-left:0}.why h2{font-size:28px}#audit{padding:16px 14px 60px}#audit table{font-size:14px}}
+</style>
+</head>
+<body data-mode="light">
+<header class="ui"><h1>Pilih tampilan Simpanin</h1><div class="views" id="views"></div></header>
+<div class="tools ui" id="tools"><div class="set" id="screens" role="group" aria-label="Layar"></div><div class="set modes" id="modes" role="group" aria-label="Mode warna"></div></div>
+<div class="tools ui sim" id="sim" hidden><span>Contoh hasil pengecekan:</span><div class="set" id="sims" role="group" aria-label="Contoh hasil pengecekan"></div></div>
+<main>
+  <section id="pick"><div class="opts ui" id="opts" role="group" aria-label="Arah desain"></div><div class="stage-ph"><div class="phone" id="main"></div></div><div class="why ui" id="why"></div></section>
+  <section id="cmp" hidden></section>
+  <section id="audit" class="ui" hidden></section>
+</main>
+<script src="phones.js"></script>
+<script>
+const OPT = {
+  rapi: { n: 'Rapi', s: 'Yang sekarang, dibereskan', c: ['#1746D1', '#DDE5FF', '#12161D'],
+    idea: 'Identitas biru dan tab bawah tetap, ditambah satu tab Koleksi. Yang berubah adalah isi layarnya: semua temuan penting dari audit dibereskan tanpa belajar ulang.',
+    diff: ['Beranda menampilkan unduhan berjalan dan yang terakhir disimpan.', 'Kolom link dan tombol Tempel menjadi satu.', 'Kualitas disertai perkiraan ukuran file.', 'Tab bawah hilang saat memilih kualitas atau episode, jadi ruang pilih lebih luas.'],
+    risk: 'Paling aman, tetapi juga paling tidak berkarakter. Tetap terasa seperti aplikasi Material biasa.', eff: 'Perubahan kode kecil. Struktur layar tetap, navigasi bertambah satu tab.' },
+  rak: { n: 'Rak', s: 'Koleksi tontonan, sampul di depan', c: ['#FBEEE9', '#A3123F', '#2B0E17'],
+    idea: 'Aplikasi dibuka sebagai koleksi milik Anda. Sampul drama besar menjadi pusat perhatian, dan tempat menempel link selalu ada di bawah dekat jempol.',
+    diff: ['Beranda dan Riwayat menjadi satu layar Koleksi, jadi tab tinggal tiga. Koleksi bisa dilihat dari yang terbaru atau per platform.', 'Progres dan kegagalan tampil langsung di sampulnya.', 'Kualitas diringkas menjadi pilihan yang sering dipakai, sisanya di "Semua kualitas".', 'Sampul paling menonjol dalam mode gelap, coba dengan tombol di kanan atas.'],
+    risk: 'Bergantung pada sampul. Audio dan unduhan tanpa gambar terlihat lebih polos.', eff: 'Perubahan sedang. Riwayat dirombak menjadi grid sampul.' },
+  rute: { n: 'Rute', s: 'Progres seperti peta jalur kereta', c: ['#FFFFFF', '#D6242B', '#1D5DC4'],
+    idea: 'Tiap platform punya warna jalur, tiap episode adalah stasiun. Sekali lihat, Anda tahu sudah sampai episode berapa dan apa yang masih di jalan.',
+    diff: ['Satu layar utama tanpa tab. Koleksi, Status, dan Pengaturan pindah ke kanan atas.', 'Pemilih episode menjadi jalur berkelok: yang sudah ada berwarna, yang belum kosong.', 'Unduhan yang gagal disebut "Terhenti", yang selesai "Sampai".', 'Paling kuat untuk mengikuti drama panjang.'],
+    risk: 'Tanpa sampul di daftar, jadi mencari video dari gambarnya lebih sulit. Status WhatsApp juga satu ketukan lebih jauh.', eff: 'Perubahan besar. Navigasi, daftar, dan pemilih episode digambar ulang.' },
+  spanduk: { n: 'Spanduk', s: 'Huruf besar ala spanduk warung', c: ['#FFD321', '#CF1F1D', '#1A1B45'],
+    idea: 'Mengambil gaya spanduk kain warung tenda: kuning, merah, hijau, dan huruf gemuk. Satu tombol raksasa, dan pilihan kualitas ditulis seperti daftar menu.',
+    diff: ['Tombol Tempel link sulit terlewat, juga bagi orang tua.', 'Kualitas dan ukuran berjajar seperti menu dan harganya.', 'Kotak episode dan foto status lebih besar.', 'Paling mudah dikenali dan paling Indonesia.'],
+    risk: 'Ramai. Gaya ini bisa melelahkan jika aplikasi dibuka berkali-kali sehari.', eff: 'Perubahan sedang. Struktur tetap, tetapi tema dan komponen banyak diganti.' },
+  luwes: { n: 'Luwes', s: 'Material 3 Expressive, ikut wallpaper', c: ['oklch(.88 .085 155)', 'oklch(.44 .105 155)', 'oklch(.975 .012 155)'],
+    idea: 'Mengikuti bahasa Android terbaru: bentuk bulat yang berubah saat dipilih, bilah melayang, dan warna yang diambil dari wallpaper HP.',
+    diff: ['Tombol tempel ada di setiap tab, tepat di bawah jempol.', 'Unduhan utama tampil besar di Beranda.', 'Kualitas menjadi empat tombol besar, sisanya di "Kualitas lainnya".', 'Coba ganti warna contoh di layar Pengaturan.'],
+    risk: 'Warna mengikuti wallpaper berarti tidak ada warna khas Simpanin. Di Android 10 dan 11 perlu warna cadangan.', eff: 'Perubahan sedang. Perlu versi Material 3 yang memuat komponen Expressive.' },
+};
+const SCREENS = [['home', 'Beranda'], ['proses', 'Memproses'], ['gagal', 'Gagal'], ['kualitas', 'Kualitas'], ['episode', 'Episode'], ['koleksi', 'Koleksi'], ['platform', 'Isi platform'], ['riwayat', 'Riwayat'], ['status', 'Status'], ['atur', 'Pengaturan'], ['pembaruan', 'Pembaruan']];
+const VIEWS = [['pick', 'Pilih'], ['cmp', 'Bandingkan'], ['audit', 'Hasil audit']];
+const $ = (id) => document.getElementById(id);
+let view = 'pick', cur = 'rapi', note = '', said = '';
+
+const SCORES = [
+  ['Aksesibilitas', 3, 'Label, target sentuh, dan status pilihan sudah baik. Belum ada penanda judul dan pengumuman proses untuk TalkBack.'],
+  ['Performa', 3, 'Daftar dan grid sudah lazy dengan key yang stabil. Dinilai dari kode, belum diukur di HP.'],
+  ['Tema dan warna', 3, 'Semua layar memakai peran warna Material, terang dan gelap lengkap. Garis kotak episode terlalu samar.'],
+  ['Kesesuaian Android', 3, 'Komponen asli Material. Tombol Kembali dari tab lain langsung menutup aplikasi.'],
+  ['Adaptasi ukuran layar', 2, 'Tablet dan posisi mendatar masih memakai tata letak HP yang dibatasi 640 dp.'],
+];
+const FIND = [
+  ['P1', 'Episode yang sudah diunduh tidak ditandai', 'ui/episodes/EpisodePicker.kt:284', 'Saat kembali untuk melanjutkan drama, Anda harus mengingat sendiri sampai episode berapa, dan mudah mengunduh dua kali.', 'Cocokkan episode dengan riwayat, lalu beri tanda dan tombol "6 berikutnya".'],
+  ['P1', 'Akibat mematikan "Simpan ke galeri" tidak disebut saat memilih', 'ui/home/HomeResultContent.kt:404, ui/episodes/EpisodePicker.kt:401', 'File pribadi ikut terhapus bersama aplikasi. Peringatannya hanya ada di Pengaturan.', 'Tulis akibatnya tepat di bawah tombol, berubah sesuai pilihan.'],
+  ['P1', '"Coba lagi" muncul untuk kesalahan yang tidak bisa dicoba lagi', 'ui/home/HomeScreen.kt:338', 'Konten privat atau link yang tidak didukung akan gagal lagi dengan pesan yang sama.', 'Untuk kesalahan tetap, tombol utamanya "Tempel link lain".'],
+  ['P1', 'Beranda hampir kosong dan aksinya jauh dari jempol', 'ui/home/HomeScreen.kt:242', 'Kolom dan tombol ada di atas, dua pertiga layar di bawahnya kosong. Unduhan berjalan tidak terlihat, dan cara lewat tombol Bagikan tidak pernah disebut.', 'Tampilkan yang berjalan dan yang terakhir, serta sebutkan tombol Bagikan.'],
+  ['P2', 'Area bawah menumpuk saat memilih', 'docs/images/episodes.png', 'Tombol galeri, tombol unduh, dan tab bawah memakan sekitar 22% tinggi layar.', 'Sembunyikan tab bawah selama memilih kualitas atau episode.'],
+  ['P2', 'Tombol Kembali dari tab lain menutup aplikasi', 'ui/MainScreen.kt:72', 'Kebiasaan Android adalah kembali ke tab awal dulu.', 'Tambah BackHandler yang kembali ke tab Unduh.'],
+  ['P2', 'Garis kotak episode terlalu samar', 'ui/common/Theme.kt:31, 49', 'Kontrasnya 1,31:1 di mode terang dan 1,77:1 di mode gelap. Batas kontrol sebaiknya minimal 3:1.', 'Pakai warna outline, bukan outlineVariant, untuk batas yang bisa ditekan.'],
+  ['P2', 'TalkBack tidak mengenal judul dan tidak mengumumkan proses', 'seluruh folder ui/', 'Pengguna pembaca layar tidak bisa melompat antarbagian, dan tidak tahu kapan link selesai dibaca.', 'Tambah semantics heading() dan liveRegion.'],
+  ['P2', 'Status WhatsApp dipotong menjadi kotak', 'ui/status/StatusGrid.kt:97', 'Status umumnya tegak 9:16, jadi teks di bagian atas atau bawah sering tidak terlihat.', 'Pakai rasio tegak di grid.'],
+  ['P2', 'Fitur tekan lama tidak diberi tahu', 'ui/episodes/EpisodePicker.kt:326, ui/status/StatusGrid.kt:86', 'Memilih rentang dan memilih banyak status hanya bisa ditemukan secara kebetulan.', 'Beri tombol yang terlihat, tekan lama tetap sebagai jalan pintas.'],
+  ['P2', 'Ukuran file tidak terlihat saat memilih kualitas', 'core/Media.kt:52', 'Sulit menimbang kuota dan ruang HP. Data ukurannya belum diambil dari yt-dlp.', 'Tambah perkiraan ukuran di QualityOption. Tidak semua video punya datanya.'],
+  ['P2', 'Riwayat tidak bisa dicari', 'ui/downloads/DownloadsScreen.kt:96', 'Setelah puluhan unduhan, satu-satunya cara adalah menggulir.', 'Tambah pencarian judul dan kelompok tanggal.'],
+  ['P2', 'Tablet dan posisi mendatar belum dirancang', 'ui/MainScreen.kt:93', 'Isi dibatasi 640 dp di tengah dan tab tetap di bawah.', 'Pakai navigation rail untuk layar lebar.'],
+  ['P3', 'Gaya tanda pilih berbeda di tiap layar', 'HomeResultContent.kt:348, StatusGrid.kt:148', 'Kode lencana dan bilah bawah ditulis dua kali dengan ukuran berbeda.', 'Satukan di ui/common/Components.kt.'],
+  ['P3', 'Belum ada ciri khas', 'ui/common/Theme.kt', 'Huruf bawaan dan biru umum membuat Simpanin sulit dibedakan dari aplikasi pengunduh lain.', 'Inilah yang dijawab lima arah desain di halaman ini.'],
+  ['P3', 'Layar bisa berkedip saat dibuka', 'res/values/themes.xml', 'Warna jendela awal mengikuti tema HP, bukan tema yang dipilih di aplikasi.', 'Samakan tema malam aplikasi dengan pengaturan sejak awal.'],
+];
+
+$('audit').innerHTML = `<h2>Hasil audit: 14 dari 20, baik</h2>
+<p>Fondasinya sehat: komponen Material asli, tema terang dan gelap lengkap, target sentuh 48 dp, dan pesan kesalahan yang jelas. Kelemahannya ada di alur, terutama saat kembali untuk melanjutkan drama dan saat terjadi kesalahan.</p>
+<p>Dasar audit: seluruh kode di folder ui/ dan dua tangkapan layar di docs/images. Aplikasi tidak dijalankan di HP, jadi performa, TalkBack, dan ukuran huruf besar belum dibuktikan langsung.</p>
+<h3>Nilai per bagian</h3><table><thead><tr><th>Bagian</th><th>Nilai</th><th>Alasan</th></tr></thead><tbody>${SCORES.map(([a, b, c]) => `<tr><td><b>${a}</b></td><td class="n">${b} / 4</td><td>${c}</td></tr>`).join('')}</tbody></table>
+<h3>${FIND.length} temuan</h3><p>P1 perlu dibereskan dulu, P2 mengganggu tetapi ada jalan lain, P3 penyempurnaan.</p>
+${FIND.map(([p, t, f, w, r]) => `<div class="fd"><b class="${p.toLowerCase()}">${p}</b><div><h4>${t}</h4><p>${w}</p><p><b>Perbaikan:</b> ${r}</p><code>${f}</code></div></div>`).join('')}
+<h3>Yang sudah bagus dan perlu dijaga</h3><p>Bahasa Indonesianya jelas dan menyebut langkah berikutnya. Episode terkunci dibacakan dengan benar. Konfirmasi hapus menyebut jumlah file yang ikut terhapus. Tombol utama selalu menyebut hasilnya, misalnya "Unduh 2 episode".</p>`;
+
+$('cmp').innerHTML = ['kini', ...Object.keys(OPT)].map((d) => `<div class="cell"><div class="lab ui"><b>${d === 'kini' ? 'Sekarang' : OPT[d].n}</b>${d === 'kini' ? '<span></span>' : `<button data-open="${d}">Lihat</button>`}</div><div class="phone" data-d="${d}"></div></div>`).join('');
+
+const btns = (list, on, key) => list.map(([v, l]) => `<button data-${key}="${v}" aria-pressed="${v === on}">${l}</button>`).join('');
+
+window.redraw = () => {
+  $('views').innerHTML = btns(VIEWS, view, 'view');
+  $('screens').innerHTML = btns(SCREENS, S.screen, 'screen');
+  $('modes').innerHTML = btns([['light', 'Terang'], ['dark', 'Gelap']], document.body.dataset.mode, 'mode');
+  VIEWS.forEach(([v]) => { $(v).hidden = v !== view; });
+  $('tools').hidden = view === 'audit';
+  $('sim').hidden = view === 'audit' || S.screen !== 'pembaruan';
+  $('sims').innerHTML = btns([['asli', 'Cek GitHub sungguhan'], ['baru', 'Ada pembaruan'], ['gagal', 'Tidak ada internet']], UPD.mode, 'sim');
+  if (view === 'pick') { $('main').dataset.d = cur; drawPhone($('main')); }
+  if (view === 'cmp') document.querySelectorAll('#cmp .phone').forEach(drawPhone);
+};
+function drawOption() {
+  $('opts').innerHTML = Object.entries(OPT).map(([k, o]) => `<button data-opt="${k}" aria-pressed="${k === cur}"><span class="sws">${o.c.map((c) => `<i style="background:${c}"></i>`).join('')}</span><span><b>${o.n}</b><small>${o.s}</small></span></button>`).join('');
+  const o = OPT[cur];
+  $('why').innerHTML = `<h2>${o.n}</h2><p>${o.idea}</p><h3>Yang berbeda</h3><ul>${o.diff.map((d) => `<li>${d}</li>`).join('')}</ul><h3>Kelemahannya</h3><p>${o.risk}</p><p class="effort">${o.eff}</p>
+  <div class="choose"><label for="note">Catatan (boleh kosong)</label><textarea id="note" placeholder="Misalnya: suka pemilih episode dari Rute, warnanya dari Rapi">${note.replace(/[<&]/g, (c) => (c === '<' ? '&lt;' : '&amp;'))}</textarea><button class="go" id="go">Pilih ${o.n}</button><div id="said" role="status">${said}</div></div>`;
+}
+document.addEventListener('input', (e) => { if (e.target.id === 'note') note = e.target.value; });
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('.ui button');
+  if (!b) return;
+  const d = b.dataset;
+  if (d.view) view = d.view;
+  else if (d.screen) S.screen = d.screen;
+  else if (d.sim) { UPD.mode = d.sim; checkUpdate(); }
+  else if (d.mode) document.body.dataset.mode = d.mode;
+  else if (d.opt || d.open) { cur = d.opt || d.open; view = 'pick'; said = ''; drawOption(); scrollTo(0, 0); }
+  else if (b.id === 'go') {
+    try {
+      const r = await fetch('/pilih', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ desain: cur, mode: document.body.dataset.mode, catatan: note }) });
+      if (!r.ok) throw 0;
+      said = `${OPT[cur].n} tersimpan. Kembali ke chat dan bilang "sudah pilih".`;
+    } catch { said = `Pilihan belum tersimpan. Tulis saja di chat: "pilih ${OPT[cur].n}".`; }
+    $('said').textContent = said;
+    return;
+  } else return;
+  redraw();
+  const sel = Object.entries(d)[0];
+  if (sel) document.querySelector(`.ui [data-${sel[0]}="${sel[1]}"]`)?.focus({ preventScroll: true });
+});
+drawOption(); redraw();
+</script>
+</body>
+</html>

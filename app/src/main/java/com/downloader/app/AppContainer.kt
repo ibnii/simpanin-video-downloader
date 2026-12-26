@@ -1,6 +1,7 @@
 package com.downloader.app
 
 import android.content.Context
+import android.os.Build
 import android.util.Log
 import com.downloader.app.core.DownloadRepository
 import com.downloader.app.core.MediaExtractor
@@ -19,16 +20,17 @@ import com.downloader.app.extractor.pinedrama.PineDramaExtractor
 import com.downloader.app.extractor.ytdlp.YtDlpEngine
 import com.downloader.app.extractor.ytdlp.YtDlpExtractor
 import com.downloader.app.storage.AndroidMediaStorage
+import com.downloader.app.update.AppUpdater
 import com.downloader.app.whatsapp.SafWhatsAppStatusSource
 import com.downloader.app.whatsapp.WhatsAppExtractor
 import com.yausername.youtubedl_android.YoutubeDLException
+import java.io.File
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
-import java.io.File
-import java.util.concurrent.TimeUnit
 
 class AppContainer(context: Context) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -49,6 +51,9 @@ class AppContainer(context: Context) {
         PineDramaExtractor(http),
         WhatsAppExtractor(context),
     )
+
+    val versionName: String = context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
+    val updater = AppUpdater(http, File(context.cacheDir, "updates"), Build.SUPPORTED_ABIS.toList())
 
     val runner = DownloadRunner(downloads, storage, extractors, File(context.cacheDir, "work"))
     val manager = DownloadManager(context, downloads, storage, settings, runner)

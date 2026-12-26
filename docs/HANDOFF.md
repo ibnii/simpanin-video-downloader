@@ -4,11 +4,13 @@ Terakhir diperbarui: 27 Desember 2026, versi 1.1.0.
 
 Versi 1.1.0 hanya mengganti nama aplikasi dari Downloader menjadi **Simpanin**. ID paket, kode, dan kunci rilis tetap sama, jadi bisa dipasang sebagai pembaruan. Folder galeri baru adalah `Movies/Simpanin`, `Pictures/Simpanin`, dan `Music/Simpanin`; file lama tetap di folder `Downloader` dan masih terbaca di Riwayat.
 
+**Setelah 1.1.0 (belum dirilis):** tampilan memakai arah "Rapi", dengan mode gelap berpalet GitHub, tab Koleksi per platform, dan layar Pembaruan di Pengaturan. Hasil audit dan contoh desainnya ada di `docs/desain/` (`python3 docs/desain/serve.py`).
+
 ## Keadaan sekarang
 
 Semua fase di `PLAN.md` selesai. APK rilis dibuat di `dist/` (tidak masuk git) dan versi 1.0.0 arm64 terpasang di HP pemilik (Xiaomi 23049PCD8G, Android 15).
 
-Lolos: 68 tes unit. 17 tes instrumentasi (Room, DataStore, penyimpanan) lolos di HP sebelum layar dibuat, dan belum diulang sejak paket debug menjadi `com.downloader.app.debug`.
+Lolos: 80 tes unit. 17 tes instrumentasi (Room, DataStore, penyimpanan) lolos di HP sebelum layar dibuat, dan belum diulang sejak paket debug menjadi `com.downloader.app.debug`.
 
 ### Terbukti di HP
 
@@ -22,8 +24,11 @@ Lolos: 68 tes unit. 17 tes instrumentasi (Room, DataStore, penyimpanan) lolos di
 | Latar belakang | Unduhan tetap berjalan dengan aplikasi ditutup dan layar mati |
 | Layar | Beranda, pemilih episode, Riwayat, Status (belum berizin), Pengaturan |
 
+Untuk tampilan baru, yang sudah dicoba di HP dengan versi debug: Beranda, Koleksi, Riwayat dan pencariannya, Pengaturan, cek pembaruan, kualitas dengan perkiraan ukuran, serta unduh dua episode sampai episodenya bertanda sudah ada.
+
 ### Belum diuji
 
+- Mengunduh dan memasang pembaruan dari layar Pembaruan, karena belum ada rilis yang lebih baru.
 - Menyimpan status WhatsApp dari folder asli. Pemilih folder sudah terbuka di `.Statuses`, tetapi izinnya harus ditekan pemilik HP.
 - Video YouTube 1080p utuh lewat aplikasi. Opsi yang sama lolos di Mac.
 - `EndToEndTest` (dibuat terakhir, belum pernah dijalankan; pemasangan APK tesnya ditolak di HP).
@@ -50,6 +55,8 @@ link → parseLink → AppContainer.resolve (LinkExpander → extractor) → Res
 | `ui/episodes` | Pemilih episode | agy B2 |
 | `ui/status` | Status WhatsApp | agy B3 |
 | `ui/downloads` | Riwayat | agy B4 |
+| `update/`, `ui/update` | Cek dan unduh rilis dari GitHub | Claude |
+| `ui/collection` | Koleksi per platform | Claude |
 | `ui/common`, `ui/MainScreen.kt` | Tema, komponen, navigasi | Claude |
 
 Semua kode agy sudah dibaca, dan yang perlu sudah diperbaiki. Tugas aslinya ada di `docs/tasks/`.
@@ -61,6 +68,8 @@ Semua kode agy sudah dibaca, dan yang perlu sudah diperbaiki. Tugas aslinya ada 
 - Galeri mati berarti file di folder pribadi aplikasi, yang ikut terhapus saat uninstall. Perubahan tombol hanya berlaku untuk unduhan berikutnya.
 - Episode PineDrama hanya bisa diunduh jika `is_limited_free`, sudah dibeli, atau `is_paid` jelas false. Tanda yang tidak lengkap dianggap terkunci, dan aksesnya dicek ulang tepat sebelum diunduh. Jangan dilonggarkan untuk membuka episode berbayar.
 - Status WhatsApp memakai pekerjaan WorkManager terpisah (`downloads-local`) yang tidak menunggu internet.
+- Layar Pembaruan membaca `releases/latest` dan memilih APK dari akhiran nama `<abi>.apk`. Pertahankan tag `v<versionName>` dan nama APK itu. Jika GitHub memberi SHA-256, file yang tidak cocok dibuang.
+- Isi "Yang baru" diambil dari daftar berpoin pertama di catatan rilis.
 - R8 dimatikan: hampir semua ukuran APK adalah Python dan FFmpeg.
 - Build debug memakai akhiran paket `.debug`, jadi bisa berdampingan dengan versi rilis.
 

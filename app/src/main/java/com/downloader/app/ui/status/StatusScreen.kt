@@ -19,20 +19,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -54,8 +48,12 @@ import com.downloader.app.core.MediaKind
 import com.downloader.app.core.StatusItem
 import com.downloader.app.core.ThemeMode
 import com.downloader.app.core.WhatsAppAccount
+import com.downloader.app.ui.common.ActionButton
+import com.downloader.app.ui.common.BottomActions
+import com.downloader.app.ui.common.ChoiceChip
 import com.downloader.app.ui.common.DownloaderTheme
 import com.downloader.app.ui.common.EmptyState
+import com.downloader.app.ui.common.ScreenTitle
 
 @Composable
 fun StatusScreen(
@@ -149,11 +147,9 @@ private fun StatusContent(
                 onClose = onClearSelection,
             )
         } else {
-            Text(
-                text = "Status WhatsApp",
-                style = MaterialTheme.typography.headlineSmall,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp),
-            )
+            ScreenTitle("Status WhatsApp") {
+                if (state.hasAccess && state.visibleItems.isNotEmpty()) TextButton(onSelectAll) { Text("Pilih semua") }
+            }
         }
 
         if (!state.isSelectionMode && state.installedAccounts.size > 1) {
@@ -285,23 +281,7 @@ private fun FilterRow(
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         StatusFilter.entries.forEach { filter ->
-            val isSelected = filter == selected
-            FilterChip(
-                selected = isSelected,
-                onClick = { onSelect(filter) },
-                label = { Text(filter.label) },
-                leadingIcon = if (isSelected) {
-                    {
-                        Icon(
-                            imageVector = Icons.Default.Check,
-                            contentDescription = null,
-                            modifier = Modifier.size(FilterChipDefaults.IconSize),
-                        )
-                    }
-                } else {
-                    null
-                },
-            )
+            ChoiceChip(filter.label, selected = filter == selected, onClick = { onSelect(filter) })
         }
     }
 }
@@ -379,23 +359,8 @@ private fun SelectionBottomBar(
     isSaving: Boolean,
     onSave: () -> Unit,
 ) {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column {
-            HorizontalDivider()
-            Button(
-                onClick = onSave,
-                enabled = !isSaving,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp)
-                    .heightIn(min = 48.dp),
-            ) {
-                Text("Simpan $count status")
-            }
-        }
+    BottomActions {
+        ActionButton("Simpan $count status", onSave, Modifier.fillMaxWidth(), enabled = !isSaving)
     }
 }
 

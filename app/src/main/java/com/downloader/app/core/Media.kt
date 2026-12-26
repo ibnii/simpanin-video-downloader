@@ -49,7 +49,14 @@ sealed interface ResolvedMedia {
 }
 
 /** [selector] is opaque to the UI: the extractor that produced it knows how to read it. */
-data class QualityOption(val selector: String, val label: String, val kind: MediaKind, val height: Int?)
+data class QualityOption(
+    val selector: String,
+    val label: String,
+    val kind: MediaKind,
+    val height: Int?,
+    /** Estimate, or null when the site does not say. */
+    val sizeBytes: Long? = null,
+)
 
 data class GalleryItem(val selector: String, val kind: MediaKind, val thumbnailUrl: String?)
 

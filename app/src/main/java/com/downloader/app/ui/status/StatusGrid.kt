@@ -1,7 +1,6 @@
 package com.downloader.app.ui.status
 
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -10,18 +9,11 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -32,6 +24,8 @@ import androidx.core.net.toUri
 import com.downloader.app.core.MediaKind
 import com.downloader.app.core.StatusItem
 import com.downloader.app.ui.common.MediaThumbnail
+import com.downloader.app.ui.common.SelectionBadge
+import com.downloader.app.ui.common.VideoBadge
 
 @Composable
 internal fun StatusGrid(
@@ -94,7 +88,7 @@ private fun StatusGridTile(
 
     Box(
         modifier = Modifier
-            .aspectRatio(1f)
+            .aspectRatio(9f / 14f)
             .clip(MaterialTheme.shapes.small)
             .then(borderModifier)
             .then(interactionModifier),
@@ -109,7 +103,7 @@ private fun StatusGridTile(
             contentDescription = label,
         )
         if (item.kind == MediaKind.VIDEO) {
-            VideoPlayBadge(
+            VideoBadge(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .padding(6.dp),
@@ -123,49 +117,5 @@ private fun StatusGridTile(
                     .padding(6.dp),
             )
         }
-    }
-}
-
-@Composable
-private fun VideoPlayBadge(modifier: Modifier = Modifier) {
-    Surface(
-        modifier = modifier.size(28.dp),
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(
-                imageVector = Icons.Default.PlayArrow,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(18.dp),
-            )
-        }
-    }
-}
-
-@Composable
-private fun SelectionBadge(selected: Boolean, modifier: Modifier = Modifier) {
-    if (selected) {
-        Box(
-            modifier = modifier
-                .size(24.dp)
-                .background(MaterialTheme.colorScheme.surface, CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = Icons.Default.CheckCircle,
-                contentDescription = "Terpilih",
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(24.dp),
-            )
-        }
-    } else {
-        Box(
-            modifier = modifier
-                .size(24.dp)
-                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.6f), CircleShape)
-                .border(2.dp, MaterialTheme.colorScheme.onSurface, CircleShape),
-        )
     }
 }

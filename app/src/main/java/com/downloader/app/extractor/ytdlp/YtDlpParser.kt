@@ -8,6 +8,7 @@ import com.downloader.app.core.QualityOption
 import com.downloader.app.core.ResolvedMedia
 import com.downloader.app.extractor.array
 import com.downloader.app.extractor.int
+import com.downloader.app.extractor.long
 import com.downloader.app.extractor.string
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -93,14 +94,33 @@ private fun qualityOptions(json: JsonObject): List<QualityOption> {
     val videos = if (heights.isEmpty()) {
         listOf(QualityOption(Selector.Video(null).encode(), "Terbaik", MediaKind.VIDEO, null))
     } else {
-        heights.map { QualityOption(Selector.Video(it).encode(), "${it}p", MediaKind.VIDEO, it) }
+        heights.map { QualityOption(Selector.Video(it).encode(), "${it}p", MediaKind.VIDEO, it, estimatedSize(json, it)) }
     }
     val hasAudio = json.array("formats").any { it.string("acodec") != "none" }
     return videos + if (!hasAudio) emptyList() else listOf(
-        QualityOption(Selector.Audio("m4a").encode(), "Audio M4A", MediaKind.AUDIO, null),
+        QualityOption(Selector.Audio("m4a").encode(), "Audio M4A", MediaKind.AUDIO, null, json.m4aSize()),
         QualityOption(Selector.Audio("mp3").encode(), "Audio MP3", MediaKind.AUDIO, null),
     )
 }
+
+/** Mirrors the format preference in YtDlpExtractor closely enough for an estimate. */
+private fun estimatedSize(json: JsonObject, height: Int): Long? {
+    val candidates = json.array("formats").filter { format ->
+        format.isVideoFormat() && listOfNotNull(format.int("width"), format.int("height")).minOrNull() == height
+    }
+    val h264 = candidates.filter { height <= 1080 && it.string("vcodec").orEmpty().startsWith("avc") }
+    val sized = h264.ifEmpty { candidates }.filter { it.size() != null }
+    // Separate streams beat a ready-made file, which YouTube keeps at a lower quality.
+    val video = sized.filter { it.string("acodec") == "none" }.ifEmpty { sized }.maxByOrNull { it.size()!! } ?: return null
+    if (video.string("acodec") != "none") return video.size()
+    return video.size()!! + (json.m4aSize() ?: 0L)
+}
+
+private fun JsonObject.m4aSize(): Long? = array("formats")
+    .filter { !it.isVideoFormat() && it.string("ext") == "m4a" }
+    .mapNotNull { it.size() }.maxOrNull()
+
+private fun JsonElement.size(): Long? = (long("filesize") ?: long("filesize_approx"))?.takeIf { it > 0 }
 
 private fun JsonElement.isVideoFormat(): Boolean = string("vcodec") != "none" && string("ext") != "mhtml"
 
