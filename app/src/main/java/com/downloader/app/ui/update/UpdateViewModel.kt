@@ -9,6 +9,7 @@ import com.downloader.app.update.isNewer
 import java.io.File
 import java.time.LocalTime
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -19,8 +20,11 @@ enum class UpdateStatus { CHECKING, UP_TO_DATE, AVAILABLE, FAILED }
 
 data class UpdateUiState(
     val installedVersion: String,
+    /** Stays AVAILABLE while a known update is checked again, so it can still be installed. */
     val status: UpdateStatus = UpdateStatus.CHECKING,
+    val isChecking: Boolean = false,
     val release: AppRelease? = null,
+    /** Time of the last check that got an answer. */
     val checkedAt: LocalTime? = null,
     val error: String? = null,
     val isDownloading: Boolean = false,
@@ -40,12 +44,17 @@ class UpdateViewModel(
     private val _state = MutableStateFlow(UpdateUiState(installedVersion))
     val state: StateFlow<UpdateUiState> = _state.asStateFlow()
 
-    private var isChecking = false
+    private var downloadJob: Job? = null
 
     fun check() {
-        if (isChecking || _state.value.isDownloading) return
-        isChecking = true
-        _state.update { it.copy(status = UpdateStatus.CHECKING, error = null) }
+        if (_state.value.isChecking || _state.value.isDownloading) return
+        _state.update {
+            it.copy(
+                status = if (it.status == UpdateStatus.AVAILABLE) it.status else UpdateStatus.CHECKING,
+                isChecking = true,
+                error = null,
+            )
+        }
         viewModelScope.launch {
             try {
                 val release = latest()
@@ -61,9 +70,14 @@ class UpdateViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: DownloadException) {
-                _state.update { it.copy(status = UpdateStatus.FAILED, error = checkMessage(e.error), checkedAt = now()) }
+                _state.update {
+                    it.copy(
+                        status = if (it.status == UpdateStatus.AVAILABLE) it.status else UpdateStatus.FAILED,
+                        error = checkMessage(e.error),
+                    )
+                }
             } finally {
-                isChecking = false
+                _state.update { it.copy(isChecking = false) }
             }
         }
     }
@@ -71,13 +85,16 @@ class UpdateViewModel(
     fun download() {
         val current = _state.value
         val release = current.release ?: return
-        if (current.isDownloading || current.status != UpdateStatus.AVAILABLE) return
+        if (current.isDownloading || current.isChecking || current.status != UpdateStatus.AVAILABLE) return
         if (current.downloaded != null) {
             _state.update { it.copy(openInstaller = true) }
             return
         }
         _state.update { it.copy(isDownloading = true, progress = null, error = null) }
-        viewModelScope.launch {
+        val previous = downloadJob
+        downloadJob = viewModelScope.launch {
+            // Both would write the same file.
+            previous?.join()
             try {
                 val file = download(release) { percent -> _state.update { it.copy(progress = percent) } }
                 _state.update { it.copy(isDownloading = false, downloaded = file, openInstaller = true) }
@@ -87,6 +104,12 @@ class UpdateViewModel(
                 _state.update { it.copy(isDownloading = false, error = downloadMessage(e.error)) }
             }
         }
+    }
+
+    fun cancelDownload() {
+        if (!_state.value.isDownloading) return
+        downloadJob?.cancel()
+        _state.update { it.copy(isDownloading = false, progress = null) }
     }
 
     fun onInstallerOpened() {

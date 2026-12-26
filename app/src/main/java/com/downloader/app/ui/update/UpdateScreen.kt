@@ -4,39 +4,40 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.core.net.toUri
@@ -44,14 +45,15 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.downloader.app.AppContainer
-import com.downloader.app.R
-import com.downloader.app.ui.common.ActionButton
+import com.downloader.app.core.ThemeMode
 import com.downloader.app.ui.common.BackTitle
-import com.downloader.app.ui.common.BottomActions
-import com.downloader.app.ui.common.formatSize
+import com.downloader.app.ui.common.DownloaderTheme
+import com.downloader.app.ui.common.LocalBottomBarSpace
 import com.downloader.app.update.AppRelease
 import com.downloader.app.update.AppUpdater
 import java.io.File
+import java.time.Instant
+import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -69,6 +71,7 @@ fun UpdateScreen(
     state: UpdateUiState,
     onCheck: () -> Unit,
     onDownload: () -> Unit,
+    onCancelDownload: () -> Unit,
     onInstallerOpened: () -> Unit,
     onBack: () -> Unit,
     showMessage: (String) -> Unit,
@@ -84,162 +87,87 @@ fun UpdateScreen(
             if (!context.openInstaller(file)) showMessage("Pemasang aplikasi tidak tersedia di HP ini")
         }
     }
+    val openPage = { if (!context.openReleasePage()) showMessage("Tidak ada aplikasi untuk membuka GitHub") }
 
     Column(modifier.fillMaxSize()) {
         BackTitle("Pembaruan", onBack)
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(24.dp),
+            Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .padding(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 24.dp + LocalBottomBarSpace.current),
         ) {
-            Summary(state)
-            if (state.status == UpdateStatus.AVAILABLE || state.status == UpdateStatus.UP_TO_DATE) {
-                state.release?.let { Notes(it, isNew = state.status == UpdateStatus.AVAILABLE) }
-            }
-        }
-        BottomActions {
-            if (state.status == UpdateStatus.AVAILABLE) {
-                DownloadAction(state, onDownload, onOpenPage = {
-                    if (!context.openReleasePage()) showMessage("Tidak ada aplikasi untuk membuka GitHub")
-                })
-            } else {
-                val busy = state.status == UpdateStatus.CHECKING
-                if (state.status == UpdateStatus.FAILED) {
-                    ActionButton("Coba lagi", onCheck, Modifier.fillMaxWidth())
-                } else {
-                    OutlinedButton(onCheck, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = !busy) {
-                        Text(if (busy) "Mengecek" else "Cek lagi")
-                    }
-                }
-            }
-            if (state.checkedAt != null) {
-                Text(
-                    "Terakhir dicek pukul ${state.checkedAt.format(CLOCK)}",
-                    Modifier.fillMaxWidth(),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                )
+            UpdatePanel(state, onCheck, onDownload, onCancelDownload, openPage)
+            if (state.checkedAt != null) LastCheck(state, state.checkedAt, onCheck)
+            state.release?.let {
+                Notes(it, isNew = state.status == UpdateStatus.AVAILABLE, openPage, Modifier.padding(top = 16.dp))
             }
         }
     }
 }
 
 @Composable
-private fun Summary(state: UpdateUiState) {
-    val colors = MaterialTheme.colorScheme
-    val isNew = state.status == UpdateStatus.AVAILABLE
-    Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
-        Box(
-            Modifier.size(72.dp).background(
-                when (state.status) {
-                    UpdateStatus.AVAILABLE -> colors.primary
-                    UpdateStatus.FAILED -> colors.surfaceVariant
-                    else -> colors.primaryContainer
-                },
-                MaterialTheme.shapes.medium,
-            ),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (state.status == UpdateStatus.CHECKING) {
-                CircularProgressIndicator(Modifier.size(32.dp), color = colors.onPrimaryContainer, strokeWidth = 3.dp)
-            } else {
-                Icon(
-                    painter = when (state.status) {
-                        UpdateStatus.AVAILABLE -> painterResource(R.drawable.ic_download)
-                        UpdateStatus.FAILED -> rememberVectorPainter(Icons.Default.Warning)
-                        else -> rememberVectorPainter(Icons.Default.Check)
-                    },
-                    contentDescription = null,
-                    tint = when (state.status) {
-                        UpdateStatus.AVAILABLE -> colors.onPrimary
-                        UpdateStatus.FAILED -> colors.error
-                        else -> colors.onPrimaryContainer
-                    },
-                    modifier = Modifier.size(36.dp),
-                )
-            }
-        }
-        Column(
-            Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Text(
-                when (state.status) {
-                    UpdateStatus.CHECKING -> "Mengecek pembaruan"
-                    UpdateStatus.UP_TO_DATE -> "Sudah versi terbaru"
-                    UpdateStatus.AVAILABLE -> "Versi ${state.release?.version} tersedia"
-                    UpdateStatus.FAILED -> "Pengecekan gagal"
-                },
-                Modifier.semantics { heading() },
-                style = MaterialTheme.typography.headlineSmall,
-            )
-            Text(
-                when (state.status) {
-                    UpdateStatus.CHECKING -> "Menghubungi GitHub."
-                    UpdateStatus.FAILED -> state.error.orEmpty()
-                    else -> if (isNew) "Terpasang: ${state.installedVersion}" else "Simpanin ${state.installedVersion}"
-                },
-                style = MaterialTheme.typography.bodyLarge,
-                color = colors.onSurfaceVariant,
-            )
+private fun LastCheck(state: UpdateUiState, checkedAt: LocalTime, onCheck: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            "Terakhir dicek pukul ${CLOCK.format(checkedAt)}",
+            Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        // A failed check already has its own button in the panel.
+        if (state.status != UpdateStatus.FAILED && !state.isDownloading) {
+            TextButton(onCheck, enabled = !state.isChecking) { Text(if (state.isChecking) "Mengecek" else "Cek lagi") }
         }
     }
 }
 
 @Composable
-private fun Notes(release: AppRelease, isNew: Boolean) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+private fun Notes(release: AppRelease, isNew: Boolean, onOpenPage: () -> Unit, modifier: Modifier = Modifier) {
+    var expanded by rememberSaveable(release.version) { mutableStateOf(false) }
+    val hidden = release.notes.size - SHORT_NOTES
+    Column(modifier.fillMaxWidth()) {
         if (release.notes.isNotEmpty()) {
             Text(
                 if (isNew) "Yang baru" else "Isi versi ${release.version}",
-                Modifier.semantics { heading() },
+                Modifier.padding(start = 4.dp, bottom = 12.dp).semantics { heading() },
                 style = MaterialTheme.typography.titleMedium,
             )
-            release.notes.forEach { note ->
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("•", style = MaterialTheme.typography.bodyMedium)
-                    Text(note, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                }
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 4.dp).animateContentSize(),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                // One extra line behind a button would save nothing.
+                val shown = if (expanded || hidden <= 1) release.notes else release.notes.take(SHORT_NOTES)
+                shown.forEach { NoteRow(it) }
             }
         }
-        val details = listOfNotNull(
-            release.publishedAt?.let { "Dirilis ${DATE.format(it.atZone(ZoneId.systemDefault()))}" },
-            release.apk?.takeIf { isNew && it.sizeBytes > 0 }?.let { "ukuran ${formatSize(it.sizeBytes)}" },
-        ).joinToString(", ")
-        Text(
-            listOf(details, "Riwayat dan pengaturan tetap ada setelah diperbarui").filter(String::isNotEmpty)
-                .joinToString(separator = ". ", postfix = "."),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        FlowRow(Modifier.padding(top = 4.dp)) {
+            // Lines the button's text up with the notes above it.
+            val padding = PaddingValues(horizontal = 4.dp)
+            if (hidden > 1) {
+                TextButton({ expanded = !expanded }, Modifier.padding(end = 16.dp), contentPadding = padding) {
+                    Text(if (expanded) "Ringkas" else "$hidden perubahan lain")
+                }
+            }
+            TextButton(onOpenPage, contentPadding = padding) { Text("Catatan lengkap di GitHub") }
+        }
     }
 }
 
 @Composable
-private fun DownloadAction(state: UpdateUiState, onDownload: () -> Unit, onOpenPage: () -> Unit) {
-    if (state.error != null) {
-        Text(state.error, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
-    }
-    when {
-        state.release?.apk == null -> ActionButton("Buka di GitHub", onOpenPage, Modifier.fillMaxWidth())
-        state.isDownloading -> {
-            val percent = state.progress
-            Text(
-                if (percent == null) "Mengunduh pembaruan" else "Mengunduh pembaruan $percent%",
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            if (percent == null) {
-                LinearProgressIndicator(Modifier.fillMaxWidth())
-            } else {
-                LinearProgressIndicator(progress = { percent / 100f }, modifier = Modifier.fillMaxWidth())
-            }
+private fun NoteRow(text: String) {
+    val style = MaterialTheme.typography.bodyLarge
+    val dot = MaterialTheme.colorScheme.primary
+    val firstLine = with(LocalDensity.current) { style.lineHeight.toDp() }
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(Modifier.height(firstLine), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(6.dp).background(dot, CircleShape))
         }
-        else -> ActionButton(
-            if (state.downloaded != null) "Pasang" else "Unduh dan pasang",
-            onDownload,
-            Modifier.fillMaxWidth(),
-            icon = R.drawable.ic_download,
-        )
+        Text(text, Modifier.weight(1f), style = style)
     }
 }
 
@@ -260,5 +188,34 @@ private fun Context.start(intent: Intent): Boolean = try {
 }
 
 private val INDONESIAN: Locale = Locale.forLanguageTag("id")
+private const val SHORT_NOTES = 3
 private val DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMMM yyyy", INDONESIAN)
 private val CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("HH.mm", INDONESIAN)
+
+internal fun formatDate(instant: Instant): String = DATE.format(instant.atZone(ZoneId.systemDefault()))
+
+private val PreviewRelease = AppRelease(
+    version = "1.3.0",
+    publishedAt = Instant.parse("2026-12-27T03:00:00Z"),
+    notes = List(5) { "Contoh perubahan nomor ${it + 1} yang cukup panjang untuk mengisi lebih dari satu baris di layar HP." },
+    apk = AppRelease.Apk("https://github.com/", 58_100_000, null),
+)
+private val PreviewState = UpdateUiState("1.2.0", UpdateStatus.AVAILABLE, release = PreviewRelease, checkedAt = LocalTime.of(10, 32))
+
+@Composable
+private fun PreviewScreen(mode: ThemeMode, state: UpdateUiState) = DownloaderTheme(mode) {
+    Surface { UpdateScreen(state, {}, {}, {}, {}, {}, {}) }
+}
+
+@Preview(widthDp = 360, heightDp = 720)
+@Preview(widthDp = 320, heightDp = 720, fontScale = 2f)
+@Composable
+private fun AvailablePreview() = PreviewScreen(ThemeMode.LIGHT, PreviewState)
+
+@Preview(widthDp = 360, heightDp = 720)
+@Composable
+private fun DownloadingPreview() = PreviewScreen(ThemeMode.DARK, PreviewState.copy(isDownloading = true, progress = 42))
+
+@Preview(widthDp = 360, heightDp = 720)
+@Composable
+private fun UpToDatePreview() = PreviewScreen(ThemeMode.LIGHT, PreviewState.copy("1.3.0", UpdateStatus.UP_TO_DATE))

@@ -96,4 +96,52 @@ class UpdateViewModelTest {
         assertTrue(viewModel.state.value.openInstaller)
         assertEquals(1, downloads)
     }
+
+    @Test
+    fun failedRecheckKeepsTheUpdateThatWasFound() = runTest(dispatcher) {
+        var online = true
+        val viewModel = UpdateViewModel(
+            "1.1.0",
+            { if (online) release("1.2.0") else throw DownloadException(DownloadError.NO_INTERNET, "") },
+            { _, _ -> File("simpanin.apk") },
+        )
+        viewModel.check()
+        advanceUntilIdle()
+        viewModel.download()
+        advanceUntilIdle()
+
+        online = false
+        viewModel.check()
+        assertEquals(UpdateStatus.AVAILABLE, viewModel.state.value.status)
+        assertTrue(viewModel.state.value.isChecking)
+        advanceUntilIdle()
+        assertEquals(UpdateStatus.AVAILABLE, viewModel.state.value.status)
+        assertEquals(File("simpanin.apk"), viewModel.state.value.downloaded)
+        assertTrue(viewModel.state.value.error!!.contains("internet"))
+        assertFalse(viewModel.state.value.isChecking)
+    }
+
+    @Test
+    fun cancelledDownloadCanBeStartedAgain() = runTest(dispatcher) {
+        var downloads = 0
+        val viewModel = UpdateViewModel("1.1.0", { release("1.2.0") }, { _, onProgress ->
+            onProgress(40)
+            if (++downloads == 1) CompletableDeferred<File>().await() else File("simpanin.apk")
+        })
+        viewModel.check()
+        advanceUntilIdle()
+        viewModel.download()
+        advanceUntilIdle()
+        viewModel.cancelDownload()
+        advanceUntilIdle()
+        assertFalse(viewModel.state.value.isDownloading)
+        assertNull(viewModel.state.value.progress)
+        assertNull(viewModel.state.value.error)
+        assertFalse(viewModel.state.value.openInstaller)
+
+        viewModel.download()
+        advanceUntilIdle()
+        assertEquals(2, downloads)
+        assertTrue(viewModel.state.value.openInstaller)
+    }
 }

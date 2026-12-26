@@ -93,6 +93,7 @@ fun SettingsScreen(
             state = updateState,
             onCheck = updates::check,
             onDownload = updates::download,
+            onCancelDownload = updates::cancelDownload,
             onInstallerOpened = updates::onInstallerOpened,
             onBack = { onUpdateOpenChange(false) },
             showMessage = showMessage,
