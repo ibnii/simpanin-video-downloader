@@ -4,7 +4,7 @@
         <activity
             android:name=".selftest.SelfTestActivity"
             android:exported="true"
-            android:label="Uji Downloader">
+            android:label="Uji Simpanin">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

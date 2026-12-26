@@ -139,9 +139,9 @@ internal class MediaStoreGallery(context: Context) {
         val platformLabel = sanitizeFileName(meta.platform.label)
         val cleanFolder = sanitizeFolder(meta.folder)
         return if (cleanFolder != null) {
-            "$root/Downloader/$platformLabel/$cleanFolder"
+            "$root/Simpanin/$platformLabel/$cleanFolder"
         } else {
-            "$root/Downloader/$platformLabel"
+            "$root/Simpanin/$platformLabel"
         }
     }
 }

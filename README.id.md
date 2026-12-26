@@ -1,0 +1,84 @@
+<p align="center">
+  <img src="docs/images/icon.svg" width="96" alt="Ikon Simpanin">
+</p>
+
+<h1 align="center">Simpanin</h1>
+
+<p align="center">
+  Simpan video, foto, drama pendek satu judul penuh, dan status WhatsApp ke HP Android Anda.<br>
+  Tanpa server, tanpa akun, tanpa iklan.
+</p>
+
+<p align="center"><a href="README.md">English</a> · <b>Bahasa Indonesia</b></p>
+
+<p align="center">
+  <img src="docs/images/episodes.png" width="270" alt="Pemilih episode dengan episode 1 dan 2 dari 48 terpilih">
+  &nbsp;&nbsp;
+  <img src="docs/images/quality.png" width="270" alt="Video YouTube dengan pilihan kualitas 144p sampai 2160p dan audio">
+</p>
+
+## Yang bisa disimpan
+
+| Sumber | Isi |
+|---|---|
+| **YouTube** | Video dan Shorts sampai kualitas terbaik yang tersedia, atau audio M4A dan MP3 |
+| **TikTok** | Video dan postingan foto |
+| **PineDrama** | Drama pendek: semua episode, rentang, atau pilih sendiri |
+| **Instagram** | Reels, foto, dan carousel campuran dari postingan publik |
+| **WhatsApp** | Status foto dan video yang sudah Anda lihat, termasuk WA Business |
+
+## Fitur
+
+- **Anda yang menentukan apa yang masuk galeri.** Ada satu tombol untuk tiap platform. Jika dimatikan, file hanya ada di dalam aplikasi, dan bisa dipindah kapan saja.
+- **Unduh lewat tombol Bagikan** dari aplikasi lain, atau salin link lalu tekan *Tempel link*.
+- **Unduhan tetap jalan di latar belakang**, juga saat layar mati. Dua berjalan sekaligus, sisanya antre.
+- **Satu episode gagal tidak menghentikan yang lain.** Cukup ulangi yang gagal.
+- **Mesin unduh memperbarui dirinya sendiri**, jadi banyak perubahan situs tidak butuh APK baru.
+- **Sedikit izin.** Tanpa akses penyimpanan. Untuk WhatsApp, cukup izinkan satu folder, sekali saja.
+
+## Pasang
+
+Butuh Android 10 ke atas. Aplikasi ini tidak ada di Play Store, jadi build APK-nya sendiri (lihat di bawah) lalu buka di HP. Pakai file `arm64-v8a` untuk hampir semua HP sekarang, dan `armeabi-v7a` untuk HP lama.
+
+Ukuran APK hampir 90 MB karena membawa Python dan FFmpeg sendiri.
+
+## Cara pakai
+
+1. Salin link, atau tekan **Bagikan** di aplikasi lain dan pilih Simpanin.
+2. Pilih kualitas, foto, atau episode.
+3. Tekan **Unduh**, lalu pantau di **Riwayat**.
+
+Untuk WhatsApp, buka tab **Status**, tekan **Buka folder**, lalu *Gunakan folder ini* dan *Izinkan*.
+
+## Perlu diketahui
+
+- Link YouTube pertama bisa butuh sekitar 30 detik untuk dibaca. Berikutnya sekitar 10 detik.
+- YouTube dan Instagram kadang menolak sesaat. Aplikasi mencoba ulang sendiri.
+- Postingan privat tidak didukung, dan episode PineDrama yang terkunci tidak bisa diunduh.
+- File yang tidak masuk galeri ikut terhapus saat aplikasi di-uninstall.
+- Dukungan PineDrama memakai API tidak resmi dan bisa berhenti berfungsi kapan saja.
+
+## Build
+
+Butuh JDK 21 dan Android SDK dengan platform 37.2 serta build-tools 36.1.0.
+
+```bash
+git clone https://github.com/ibnii/simpanin-video-downloader.git
+cd simpanin-video-downloader
+echo "sdk.dir=/path/ke/Android/sdk" > local.properties
+./gradlew :app:assembleDebug
+```
+
+APK-nya ada di `app/build/outputs/apk/debug/`. Jalankan tes dengan `./gradlew :app:testDebugUnitTest`.
+
+Build rilis hanya ditandatangani jika ada `keystore.properties` di folder utama, berisi `storeFile`, `storePassword`, `keyAlias`, dan `keyPassword`.
+
+Detail teknis, keputusan, dan jebakan yang sudah ditemukan ada di [docs/HANDOFF.md](docs/HANDOFF.md).
+
+## Gunakan dengan bijak
+
+Simpan hanya konten milik Anda atau yang memang boleh Anda simpan. Mengunduh bisa melanggar ketentuan platform atau hak cipta di tempat Anda. Simpanin tidak berafiliasi dengan YouTube, TikTok, PineDrama, Instagram, atau WhatsApp.
+
+## Lisensi
+
+Lisensi proyek ini belum ditentukan. Di dalamnya ada youtubedl-android yang berlisensi GPL-3.0.

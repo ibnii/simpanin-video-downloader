@@ -1,4 +1,4 @@
-# Rencana: aplikasi Android Downloader
+# Rencana: aplikasi Android Simpanin (dulu Downloader)
 
 Status: **semua fase selesai, versi 1.0.0**. APK rilis ada di `dist/`.
 

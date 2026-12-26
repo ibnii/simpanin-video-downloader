@@ -1,10 +1,12 @@
 # Catatan serah terima
 
-Terakhir diperbarui: 27 Desember 2026, versi 1.0.0.
+Terakhir diperbarui: 27 Desember 2026, versi 1.1.0.
+
+Versi 1.1.0 hanya mengganti nama aplikasi dari Downloader menjadi **Simpanin**. ID paket, kode, dan kunci rilis tetap sama, jadi bisa dipasang sebagai pembaruan. Folder galeri baru adalah `Movies/Simpanin`, `Pictures/Simpanin`, dan `Music/Simpanin`; file lama tetap di folder `Downloader` dan masih terbaca di Riwayat.
 
 ## Keadaan sekarang
 
-Semua fase di `PLAN.md` selesai. APK rilis dibuat di `dist/` (tidak masuk git) dan versi arm64 terpasang di HP pemilik (Xiaomi 23049PCD8G, Android 15).
+Semua fase di `PLAN.md` selesai. APK rilis dibuat di `dist/` (tidak masuk git) dan versi 1.0.0 arm64 terpasang di HP pemilik (Xiaomi 23049PCD8G, Android 15).
 
 Lolos: 68 tes unit. 17 tes instrumentasi (Room, DataStore, penyimpanan) lolos di HP sebelum layar dibuat, dan belum diulang sejak paket debug menjadi `com.downloader.app.debug`.
 
@@ -92,7 +94,7 @@ Uji alur lengkap tanpa mengambil alih layar. Pilihan: `pinedrama, youtube, 1080,
 adb shell am instrument -w -e links tiktok,instagram com.downloader.app.debug.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
-Cara lain adalah membuka ikon "Uji Downloader" dari versi debug.
+Cara lain adalah membuka ikon "Uji Simpanin" dari versi debug.
 
 ## Rilis
 

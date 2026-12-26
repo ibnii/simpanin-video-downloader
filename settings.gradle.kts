@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "Downloader"
+rootProject.name = "Simpanin"
 include(":app")
