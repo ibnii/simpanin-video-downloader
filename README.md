@@ -32,7 +32,7 @@ The app itself is in Indonesian.
 ## Features
 
 - **You decide what reaches the gallery.** One switch per platform. When it is off, files stay inside the app. You can move a file in or out later.
-- **Share to download.** Use the Share button in another app, or copy a link and tap *Tempel*.
+- **Share to download.** Use the Share button in another app, or copy a link and tap *Tempel link*.
 - **Easy to continue a drama.** Episodes you already have are marked, and one tap selects the next six.
 - **A collection by platform.** Everything you saved is sorted by where it came from, with dramas grouped by title.
 - **Downloads continue in the background**, also with the screen off. Two run at a time and the rest wait in line.
@@ -50,13 +50,13 @@ Requires Android 10 or newer. There is no Play Store version.
 
 From version 1.2.0, you can check for and install updates in **Pengaturan > Pembaruan Simpanin**. It checks when you open that page and does not send notifications. From an older version, install the newer APK over the old one. Do not uninstall first, because that deletes files kept outside the gallery.
 
-The APK is close to 90 MB because it carries its own Python and FFmpeg.
+The APK is close to 60 MB because it carries its own Python and FFmpeg.
 
 ## How to use it
 
 1. Copy a link, or tap **Share** in the other app and choose Simpanin.
-2. Pick the quality, photos, or episodes.
-3. Tap **Unduh**, then follow the progress in **Riwayat**.
+2. Videos start downloading at your default quality. For albums and dramas, pick the photos or episodes first.
+3. Follow the progress in **Unduh** or **Riwayat**.
 
 For WhatsApp, open the **Status** tab, tap **Buka folder**, then *Use this folder* and *Allow*.
 

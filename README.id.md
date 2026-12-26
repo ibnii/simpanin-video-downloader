@@ -30,7 +30,7 @@
 ## Fitur
 
 - **Anda yang menentukan apa yang masuk galeri.** Ada satu tombol untuk tiap platform. Jika dimatikan, file hanya ada di dalam aplikasi, dan bisa dipindah kapan saja.
-- **Unduh lewat tombol Bagikan** dari aplikasi lain, atau salin link lalu tekan *Tempel*.
+- **Unduh lewat tombol Bagikan** dari aplikasi lain, atau salin link lalu tekan *Tempel link*.
 - **Lanjutkan drama dengan mudah.** Episode yang sudah diunduh diberi tanda, dan enam berikutnya bisa dipilih sekali tekan.
 - **Koleksi per platform.** Semua yang tersimpan terbagi menurut asalnya, dan drama dikelompokkan per judul.
 - **Unduhan tetap jalan di latar belakang**, juga saat layar mati. Dua berjalan sekaligus, sisanya antre.
@@ -48,13 +48,13 @@ Butuh Android 10 ke atas. Aplikasi ini tidak ada di Play Store.
 
 Mulai versi 1.2.0, pembaruan bisa dicek dan dipasang dari **Pengaturan > Pembaruan Simpanin**. Pengecekan berjalan saat halaman itu dibuka, tanpa pemberitahuan otomatis. Dari versi yang lebih lama, pasang APK baru langsung di atasnya. Jangan uninstall dulu, karena file yang tidak masuk galeri ikut terhapus.
 
-Ukuran APK hampir 90 MB karena membawa Python dan FFmpeg sendiri.
+Ukuran APK hampir 60 MB karena membawa Python dan FFmpeg sendiri.
 
 ## Cara pakai
 
 1. Salin link, atau tekan **Bagikan** di aplikasi lain dan pilih Simpanin.
-2. Pilih kualitas, foto, atau episode.
-3. Tekan **Unduh**, lalu pantau di **Riwayat**.
+2. Video langsung diunduh dengan kualitas bawaan. Untuk album dan drama, pilih dulu foto atau episodenya.
+3. Pantau unduhannya di **Unduh** atau **Riwayat**.
 
 Untuk WhatsApp, buka tab **Status**, tekan **Buka folder**, lalu *Gunakan folder ini* dan *Izinkan*.
 

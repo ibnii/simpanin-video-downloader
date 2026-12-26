@@ -1,14 +1,16 @@
 # Catatan serah terima
 
-Terakhir diperbarui: 27 Desember 2026, versi 1.2.0.
+Terakhir diperbarui: 27 Desember 2026, versi 1.3.0.
 
 Versi 1.1.0 hanya mengganti nama aplikasi dari Downloader menjadi **Simpanin**. ID paket, kode, dan kunci rilis tetap sama, jadi bisa dipasang sebagai pembaruan. Folder galeri baru adalah `Movies/Simpanin`, `Pictures/Simpanin`, dan `Music/Simpanin`; file lama tetap di folder `Downloader` dan masih terbaca di Riwayat.
 
 Versi 1.2.0: tampilan memakai arah "Rapi", dengan mode gelap berpalet GitHub, tab Koleksi per platform, dan layar Pembaruan di Pengaturan. Hasil audit dan contoh desainnya ada di `docs/desain/` (`python3 docs/desain/serve.py`).
 
+Versi 1.3.0: desain ulang Unduh, Koleksi, Riwayat, Pengaturan, Pembaruan, dan pemilih episode, navbar kapsul, logo "Saku" dengan splash screen, dan APK yang dikecilkan dengan R8. Sebagian besar layar barunya belum dicoba di HP; lihat "Belum diuji".
+
 ## Keadaan sekarang
 
-Semua fase di `PLAN.md` selesai. APK rilis dibuat di `dist/` (tidak masuk git). HP uji pemilik adalah Xiaomi 23049PCD8G dengan Android 15; versi rilis dengan R8 (belum dirilis, masih bernomor 1.2.0) terpasang di sana sejak 27 Desember 2026.
+Semua fase di `PLAN.md` selesai. APK rilis dibuat di `dist/` (tidak masuk git). HP uji pemilik adalah Xiaomi 23049PCD8G dengan Android 15; versi rilis dengan R8 (dari sebelum 1.3.0, masih bernomor 1.2.0) terpasang di sana sejak 27 Desember 2026.
 
 Lolos: 101 tes unit. 17 tes instrumentasi (Room, DataStore, penyimpanan) lolos di HP sebelum layar dibuat, dan belum diulang sejak paket debug menjadi `com.downloader.app.debug`.
 
