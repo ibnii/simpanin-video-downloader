@@ -17,6 +17,9 @@ sealed interface CollectionEntry {
     val sizeBytes: Long
     val newestAt: Long
 
+    /** Lost together with the app, at least in part. */
+    val isPrivate: Boolean
+
     data class File(val record: DownloadRecord) : CollectionEntry {
         override val key = "file:${record.id}"
         override val title = record.spec.title
@@ -25,6 +28,7 @@ sealed interface CollectionEntry {
         override val thumbnail = record.media?.uri
         override val sizeBytes = record.media?.sizeBytes ?: 0L
         override val newestAt = record.createdAt
+        override val isPrivate = record.media?.inGallery == false
     }
 
     /** [episodes] is in episode order and never empty. */
@@ -36,6 +40,7 @@ sealed interface CollectionEntry {
         override val thumbnail = episodes.first().media?.uri
         override val sizeBytes = episodes.sumOf { it.media?.sizeBytes ?: 0L }
         override val newestAt = episodes.maxOf(DownloadRecord::createdAt)
+        override val isPrivate = episodes.any { it.media?.inGallery == false }
     }
 }
 
@@ -65,4 +70,12 @@ fun buildCollection(records: List<DownloadRecord>): List<PlatformCollection> {
         }
         PlatformCollection(platform, (dramas + files.map(CollectionEntry::File)).sortedByDescending { it.newestAt })
     }
+}
+
+/** Entries whose title or platform contains [query], newest first. */
+fun searchCollection(collections: List<PlatformCollection>, query: String): List<CollectionEntry> {
+    val words = query.trim()
+    return collections.flatMap { it.entries }
+        .filter { it.title.contains(words, ignoreCase = true) || it.platform.label.contains(words, ignoreCase = true) }
+        .sortedByDescending { it.newestAt }
 }

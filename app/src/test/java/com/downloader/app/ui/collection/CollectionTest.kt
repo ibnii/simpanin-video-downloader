@@ -9,6 +9,7 @@ import com.downloader.app.core.Platform
 import com.downloader.app.core.StoredMedia
 import com.downloader.app.ui.home.homeOverview
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -49,6 +50,29 @@ class CollectionTest {
         assertEquals(listOf("group:Drama"), overview.running.map { it.key })
         assertEquals(listOf("drama:Drama", "file:3", "file:2", "file:1"), overview.recent.map { it.key })
         assertTrue(homeOverview(records.filter { it.status == DownloadStatus.FAILED }).running.isEmpty())
+    }
+
+    @Test
+    fun searchMatchesTitleAndPlatformNewestFirst() {
+        val collections = buildCollection(records)
+
+        assertEquals(listOf("drama:Drama"), searchCollection(collections, " drama ").map { it.key })
+        assertEquals(listOf("file:3", "file:2"), searchCollection(collections, "youtube").map { it.key })
+        assertEquals(listOf("drama:Drama", "file:3", "file:2", "file:1"), searchCollection(collections, "").map { it.key })
+        assertTrue(searchCollection(collections, "tidak ada").isEmpty())
+    }
+
+    @Test
+    fun dramaIsPrivateWhenAnyEpisodeIs() {
+        fun drama(vararg inGallery: Boolean) = buildCollection(
+            inGallery.mapIndexed { index, gallery ->
+                val episode = record(index + 1L, Platform.PINEDRAMA, folder = "Drama")
+                episode.copy(media = episode.media?.copy(inGallery = gallery))
+            },
+        ).single().entries.single()
+
+        assertTrue(drama(true, false).isPrivate)
+        assertFalse(drama(true, true).isPrivate)
     }
 
     private fun record(

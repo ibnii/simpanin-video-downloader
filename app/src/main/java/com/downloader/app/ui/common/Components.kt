@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
@@ -29,14 +30,24 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.ContentScale
@@ -44,6 +55,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -53,7 +65,13 @@ import com.downloader.app.core.MediaKind
 
 /** Picture for a URL or content URI over an icon that stays visible while it loads or when it fails. */
 @Composable
-fun MediaThumbnail(model: Any?, kind: MediaKind, modifier: Modifier = Modifier, contentDescription: String? = null) {
+fun MediaThumbnail(
+    model: Any?,
+    kind: MediaKind,
+    modifier: Modifier = Modifier,
+    contentDescription: String? = null,
+    onAspectRatio: (Float) -> Unit = {},
+) {
     Box(modifier.background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
         Icon(
             painterResource(if (kind == MediaKind.AUDIO) R.drawable.ic_music else R.drawable.ic_photo),
@@ -62,7 +80,16 @@ fun MediaThumbnail(model: Any?, kind: MediaKind, modifier: Modifier = Modifier, 
             modifier = Modifier.size(24.dp),
         )
         if (model != null && kind != MediaKind.AUDIO) {
-            AsyncImage(model, contentDescription, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            AsyncImage(
+                model = model,
+                contentDescription = contentDescription,
+                modifier = Modifier.fillMaxSize(),
+                onSuccess = {
+                    val image = it.result.image
+                    if (image.width > 0 && image.height > 0) onAspectRatio(image.width.toFloat() / image.height)
+                },
+                contentScale = ContentScale.Crop,
+            )
         }
     }
 }
@@ -108,6 +135,37 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier, actionLabel: Strin
         Text(text, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleMedium)
         if (actionLabel != null) TextButton(onAction) { Text(actionLabel) }
     }
+}
+
+/** Takes the focus when it first opens, but not when its screen is returned to. */
+@Composable
+fun SearchField(query: String, onSearch: (String) -> Unit) {
+    // The caller may answer through a flow, too late for a text field that is being typed in.
+    var text by rememberSaveable { mutableStateOf(query) }
+    var opened by rememberSaveable { mutableStateOf(false) }
+    val focus = remember { FocusRequester() }
+    val colors = LocalAppColors.current
+    LaunchedEffect(Unit) {
+        if (!opened) focus.requestFocus()
+        opened = true
+    }
+    OutlinedTextField(
+        value = text,
+        onValueChange = {
+            text = it
+            onSearch(it)
+        },
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp).focusRequester(focus),
+        placeholder = { Text("Cari judul") },
+        singleLine = true,
+        shape = MaterialTheme.shapes.medium,
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedContainerColor = colors.control,
+            unfocusedContainerColor = colors.control,
+            unfocusedBorderColor = colors.controlBorder,
+        ),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+    )
 }
 
 /** The main action of a screen. */

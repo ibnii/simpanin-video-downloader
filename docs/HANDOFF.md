@@ -10,7 +10,7 @@ Versi 1.2.0: tampilan memakai arah "Rapi", dengan mode gelap berpalet GitHub, ta
 
 Semua fase di `PLAN.md` selesai. APK rilis dibuat di `dist/` (tidak masuk git). HP uji pemilik adalah Xiaomi 23049PCD8G dengan Android 15; versi rilis dengan R8 (belum dirilis, masih bernomor 1.2.0) terpasang di sana sejak 27 Desember 2026.
 
-Lolos: 83 tes unit. 17 tes instrumentasi (Room, DataStore, penyimpanan) lolos di HP sebelum layar dibuat, dan belum diulang sejak paket debug menjadi `com.downloader.app.debug`.
+Lolos: 85 tes unit. 17 tes instrumentasi (Room, DataStore, penyimpanan) lolos di HP sebelum layar dibuat, dan belum diulang sejak paket debug menjadi `com.downloader.app.debug`.
 
 ### Terbukti di HP
 
@@ -30,6 +30,7 @@ Warna gelap baru (latar GitHub, satu aksen biru `#79B8FF`, kolom dan chip berupa
 
 ### Belum diuji
 
+- Koleksi berbentuk rak (`ui/collection/CollectionScreen.kt`): isi tiap platform bisa dibuka langsung, ada pencarian, hapus satu drama, tanda gembok untuk file pribadi, dan gambar memakai bentuk aslinya. Sudah dilihat dan dicoba lewat Robolectric di Mac (terang, gelap, huruf 200%), belum di HP.
 - Logo "Saku" (`res/drawable/ic_launcher_*.xml`) dan splash screen biru (`Theme.Downloader.Splash`, pustaka `core-splashscreen`). Splash ditahan sampai pengaturan terbaca supaya tema pilihan tidak berkedip. Lolos build debug, rilis, dan tes unit; gambarnya dilihat lewat render Robolectric, belum di HP.
 - Pengaturan yang diringkas (`ui/settings/SettingsScreen.kt`): satu baris per pengaturan, rincian di lembar bawah, dan "Mesin unduh" pindah ke layar Pembaruan. Sudah dilihat lewat render Robolectric di Mac (terang, gelap, lanskap, huruf 200%), belum di HP.
 - Versi rilis dengan R8: MP3, TikTok, Instagram, PineDrama, dan APK 32-bit. Yang sudah lolos di HP (27 Desember 2026): pemasangan di atas 1.2.0, unduhan YouTube 480p utuh dengan gambar dan suara tergabung FFmpeg, serta membuka semua tab.
@@ -79,6 +80,8 @@ Semua kode agy sudah dibaca, dan yang perlu sudah diperbaiki. Tugas aslinya ada 
 - Isi "Yang baru" diambil dari daftar berpoin pertama di catatan rilis.
 - R8 dan pemangkas resource menyala untuk rilis: APK arm64 turun dari 88,7 MB ke 58,1 MB, arm32 dari 82,0 MB ke 51,4 MB. Nama kelas tidak diacak (`-dontobfuscate`). Aturan di `app/proguard-rules.pro` menjaga `youtubedl-android` dan pembuka zip yang memakai refleksi. Sisanya hampir semua FFmpeg (35 MB) dan Python (14 MB); hanya bisa turun lagi dengan FFmpeg buatan sendiri.
 - Navbar melayang di atas isi layar. Layar tab baru harus menambahkan `LocalBottomBarSpace` ke jarak bawahnya supaya item terakhir tidak tertutup; `BottomActions` dan `EmptyState` sudah melakukannya sendiri.
+- Bentuk file di Koleksi tidak disimpan. Lebarnya dibaca dari gambar yang sudah dimuat (`onAspectRatio` di `MediaThumbnail`), dan sebelum itu memakai tebakan per platform.
+- "Hapus semua episode" di Koleksi hanya menghapus yang sudah selesai. Episode yang menunggu atau gagal tetap di Riwayat.
 - Build debug memakai akhiran paket `.debug`, jadi bisa berdampingan dengan versi rilis.
 
 ## Jebakan yang sudah ditemukan

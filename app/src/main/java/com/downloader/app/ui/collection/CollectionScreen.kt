@@ -1,37 +1,56 @@
 package com.downloader.app.ui.collection
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
+import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -43,12 +62,15 @@ import com.downloader.app.R
 import com.downloader.app.core.DownloadRecord
 import com.downloader.app.core.MediaKind
 import com.downloader.app.core.Platform
+import com.downloader.app.core.StoredMedia
 import com.downloader.app.ui.common.BackTitle
 import com.downloader.app.ui.common.ChoiceChip
 import com.downloader.app.ui.common.EmptyState
 import com.downloader.app.ui.common.LocalBottomBarSpace
 import com.downloader.app.ui.common.MediaThumbnail
 import com.downloader.app.ui.common.ScreenTitle
+import com.downloader.app.ui.common.SearchField
+import com.downloader.app.ui.common.VideoBadge
 import com.downloader.app.ui.common.formatSize
 import com.downloader.app.ui.common.label
 import com.downloader.app.ui.downloads.DeleteConfirmDialog
@@ -63,68 +85,198 @@ fun CollectionScreen(
     container: AppContainer,
     platform: Platform?,
     onPlatformChange: (Platform?) -> Unit,
+    onOpenHome: () -> Unit,
     showMessage: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val viewModel = rememberDownloadsViewModel(container, showMessage)
     val loaded by viewModel.collection.collectAsStateWithLifecycle()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    var folder by rememberSaveable(platform) { mutableStateOf<String?>(null) }
-    val collections = loaded ?: return
-
-    // Either disappears once its last file is deleted.
-    val open = collections.firstOrNull { it.platform == platform }
-    val drama = open?.entries?.firstOrNull { it is CollectionEntry.Drama && it.folder == folder } as? CollectionEntry.Drama
-
-    BackHandler(enabled = open != null) { if (drama != null) folder = null else onPlatformChange(null) }
-
-    when {
-        drama != null -> DramaContent(drama, state.movingIds, viewModel, { folder = null }, modifier)
-        open != null -> PlatformContent(
-            collection = open,
-            movingIds = state.movingIds,
-            viewModel = viewModel,
-            onOpenDrama = { folder = it },
-            onBack = { onPlatformChange(null) },
-            modifier = modifier,
-        )
-        else -> OverviewContent(collections, onPlatformChange, modifier)
-    }
-
+    CollectionContent(
+        collections = loaded ?: return,
+        platform = platform,
+        movingIds = state.movingIds,
+        actions = viewModel.collectionActions(),
+        onPlatformChange = onPlatformChange,
+        onOpenHome = onOpenHome,
+        modifier = modifier,
+    )
     state.confirmDelete?.let {
         DeleteConfirmDialog(it, onConfirm = viewModel::confirmDelete, onDismiss = viewModel::dismissDeleteDialog)
     }
 }
 
+internal class CollectionActions(
+    val open: (StoredMedia) -> Unit,
+    val share: (StoredMedia) -> Unit,
+    val move: (Long, Boolean) -> Unit,
+    val delete: (DownloadRecord) -> Unit,
+    val deleteDrama: (CollectionEntry.Drama) -> Unit,
+)
+
+private fun DownloadsViewModel.collectionActions() = CollectionActions(
+    open = ::openMedia,
+    share = ::shareMedia,
+    move = ::move,
+    delete = ::requestDeleteRecord,
+    deleteDrama = { requestDeleteEpisodes(it.title, it.episodes) },
+)
+
 @Composable
-private fun OverviewContent(collections: List<PlatformCollection>, onOpen: (Platform) -> Unit, modifier: Modifier) {
+internal fun CollectionContent(
+    collections: List<PlatformCollection>,
+    platform: Platform?,
+    movingIds: Set<Long>,
+    actions: CollectionActions,
+    onPlatformChange: (Platform?) -> Unit,
+    onOpenHome: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var dramaKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var query by rememberSaveable { mutableStateOf<String?>(null) }
+    // Learned from the pictures, because the shape of a file is not stored.
+    val ratios = remember { mutableStateMapOf<String, Float>() }
+    // Keeps the scroll position and filter of a screen while a drama opened from it is showing.
+    val levels = rememberSaveableStateHolder()
+
+    // Either disappears once its last file is deleted.
+    val open = collections.firstOrNull { it.platform == platform }
+    val drama = collections.firstNotNullOfOrNull { collection ->
+        collection.entries.firstOrNull { it is CollectionEntry.Drama && it.key == dramaKey } as? CollectionEntry.Drama
+    }
+    val openEntry: (CollectionEntry) -> Unit = { entry ->
+        when (entry) {
+            is CollectionEntry.Drama -> dramaKey = entry.key
+            is CollectionEntry.File -> entry.record.media?.let(actions.open)
+        }
+    }
+    val back = {
+        when {
+            drama != null -> {
+                levels.removeState(drama.key)
+                dramaKey = null
+            }
+            open != null -> {
+                levels.removeState(open.platform.name)
+                onPlatformChange(null)
+            }
+            else -> query = null
+        }
+    }
+    BackHandler(enabled = drama != null || open != null || query != null, onBack = back)
+
+    levels.SaveableStateProvider(drama?.key ?: open?.platform?.name ?: OVERVIEW) {
+        when {
+            drama != null -> DramaContent(drama, movingIds, actions, back, modifier)
+            open != null -> PlatformContent(open, ratios, movingIds, actions, openEntry, back, modifier)
+            else -> OverviewContent(
+                collections = collections,
+                query = query,
+                ratios = ratios,
+                movingIds = movingIds,
+                actions = actions,
+                onSearch = { query = it },
+                onOpenPlatform = onPlatformChange,
+                onOpenEntry = openEntry,
+                onOpenHome = onOpenHome,
+                modifier = modifier,
+            )
+        }
+    }
+}
+
+@Composable
+private fun OverviewContent(
+    collections: List<PlatformCollection>,
+    query: String?,
+    ratios: MutableMap<String, Float>,
+    movingIds: Set<Long>,
+    actions: CollectionActions,
+    onSearch: (String?) -> Unit,
+    onOpenPlatform: (Platform) -> Unit,
+    onOpenEntry: (CollectionEntry) -> Unit,
+    onOpenHome: () -> Unit,
+    modifier: Modifier,
+) {
+    val shelves = rememberLazyListState()
     Column(modifier.fillMaxSize()) {
-        ScreenTitle("Koleksi")
+        ScreenTitle("Koleksi") {
+            if (collections.isNotEmpty()) {
+                IconButton({ onSearch(if (query == null) "" else null) }) {
+                    Icon(
+                        if (query == null) Icons.Default.Search else Icons.Default.Close,
+                        contentDescription = if (query == null) "Cari di koleksi" else "Tutup pencarian",
+                    )
+                }
+            }
+        }
         if (collections.isEmpty()) {
             EmptyState(
                 icon = R.drawable.ic_collection,
                 title = "Koleksi masih kosong",
                 body = "Unduhan yang selesai akan terkumpul di sini per platform.",
                 modifier = Modifier.fillMaxWidth().weight(1f),
+                actionLabel = "Unduh sesuatu",
+                onAction = onOpenHome,
             )
+            return@Column
+        }
+        if (query != null) SearchField(query, onSearch)
+        if (query.isNullOrBlank()) {
+            LazyColumn(state = shelves, contentPadding = PaddingValues(bottom = 16.dp + LocalBottomBarSpace.current)) {
+                items(collections, key = { it.platform.name }) {
+                    PlatformShelf(it, ratios, onOpenAll = { onOpenPlatform(it.platform) }, onOpenEntry = onOpenEntry)
+                }
+            }
         } else {
-            LazyColumn(contentPadding = PaddingValues(bottom = 16.dp + LocalBottomBarSpace.current)) {
-                items(collections, key = { it.platform.name }) { PlatformRow(it) { onOpen(it.platform) } }
+            SearchResults(searchCollection(collections, query), movingIds, actions, onOpenEntry, Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun SearchResults(
+    entries: List<CollectionEntry>,
+    movingIds: Set<Long>,
+    actions: CollectionActions,
+    onOpenEntry: (CollectionEntry) -> Unit,
+    modifier: Modifier,
+) {
+    if (entries.isEmpty()) {
+        EmptyState(
+            icon = R.drawable.ic_collection,
+            title = "Tidak ditemukan",
+            body = "Tidak ada judul atau platform yang cocok. Coba kata lain.",
+            modifier = modifier.fillMaxWidth(),
+        )
+        return
+    }
+    LazyColumn(modifier, contentPadding = PaddingValues(bottom = 16.dp + LocalBottomBarSpace.current)) {
+        items(entries, key = { it.key }) { entry ->
+            when (entry) {
+                is CollectionEntry.Drama -> DramaRow(entry, { onOpenEntry(entry) }) { actions.deleteDrama(entry) }
+                is CollectionEntry.File -> FileRow(entry.record, isEpisode = false, movingIds, actions)
             }
         }
     }
 }
 
 @Composable
-private fun PlatformRow(collection: PlatformCollection, onClick: () -> Unit) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clickable(role = Role.Button, onClickLabel = "Buka ${collection.platform.label}", onClick = onClick)
-            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+private fun PlatformShelf(
+    collection: PlatformCollection,
+    ratios: MutableMap<String, Float>,
+    onOpenAll: () -> Unit,
+    onOpenEntry: (CollectionEntry) -> Unit,
+) {
+    Column(Modifier.padding(bottom = 16.dp)) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clickable(role = Role.Button, onClickLabel = "Buka semua ${collection.platform.label}", onClick = onOpenAll)
+                .heightIn(min = 56.dp)
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Column(Modifier.weight(1f)) {
                 Text(
                     collection.platform.label,
@@ -143,12 +295,27 @@ private fun PlatformRow(collection: PlatformCollection, onClick: () -> Unit) {
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            val shown = collection.entries.take(PREVIEWS)
-            shown.forEach {
-                MediaThumbnail(it.thumbnail, it.kind, Modifier.weight(1f).height(96.dp).clip(MaterialTheme.shapes.small))
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            items(collection.entries, key = { it.key }) { entry ->
+                Column(
+                    Modifier
+                        .width(SHELF_HEIGHT * entry.aspectRatio(ratios))
+                        .clip(MaterialTheme.shapes.small)
+                        .clickable(role = Role.Button, onClickLabel = entry.openLabel) { onOpenEntry(entry) },
+                ) {
+                    EntryPicture(entry, ratios, Modifier.fillMaxWidth().height(SHELF_HEIGHT))
+                    Text(
+                        entry.title,
+                        Modifier.padding(top = 6.dp, bottom = 4.dp),
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
-            repeat(PREVIEWS - shown.size) { Spacer(Modifier.weight(1f)) }
         }
     }
 }
@@ -156,13 +323,14 @@ private fun PlatformRow(collection: PlatformCollection, onClick: () -> Unit) {
 @Composable
 private fun PlatformContent(
     collection: PlatformCollection,
+    ratios: MutableMap<String, Float>,
     movingIds: Set<Long>,
-    viewModel: DownloadsViewModel,
-    onOpenDrama: (String) -> Unit,
+    actions: CollectionActions,
+    onOpenEntry: (CollectionEntry) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier,
 ) {
-    var chosenKind by rememberSaveable(collection.platform) { mutableStateOf<MediaKind?>(null) }
+    var chosenKind by rememberSaveable { mutableStateOf<MediaKind?>(null) }
     val kind = chosenKind?.takeIf { it in collection.kinds }
     Column(modifier.fillMaxSize()) {
         BackTitle(collection.platform.label, onBack)
@@ -181,28 +349,18 @@ private fun PlatformContent(
                 collection.kinds.forEach { ChoiceChip(it.label(), selected = kind == it, onClick = { chosenKind = it }) }
             }
         }
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(150.dp),
-            contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 16.dp + LocalBottomBarSpace.current),
+        LazyVerticalStaggeredGrid(
+            columns = StaggeredGridCells.Adaptive(150.dp),
+            contentPadding = PaddingValues(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 16.dp + LocalBottomBarSpace.current),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalItemSpacing = 12.dp,
         ) {
             items(collection.entries.filter { kind == null || it.kind == kind }, key = { it.key }) { entry ->
-                when (entry) {
-                    is CollectionEntry.Drama -> EntryTile(
-                        entry = entry,
-                        detail = "${entry.episodes.size} episode · ${formatSize(entry.sizeBytes)}",
-                        clickLabel = "Buka daftar episode",
-                        aspectRatio = 3f / 4f,
-                        onClick = { onOpenDrama(entry.folder) },
-                    )
-                    is CollectionEntry.File -> EntryTile(
-                        entry = entry,
-                        detail = formatSize(entry.sizeBytes),
-                        clickLabel = "Buka file",
-                        aspectRatio = 4f / 3f,
-                        onClick = { entry.record.media?.let(viewModel::openMedia) },
-                    ) { FileActions(entry.record, entry.record.id in movingIds, viewModel) }
+                EntryTile(entry, ratios, onClick = { onOpenEntry(entry) }) {
+                    when (entry) {
+                        is CollectionEntry.Drama -> DramaMenu { actions.deleteDrama(entry) }
+                        is CollectionEntry.File -> FileActions(entry.record, entry.record.id in movingIds, actions)
+                    }
                 }
             }
         }
@@ -212,43 +370,138 @@ private fun PlatformContent(
 @Composable
 private fun EntryTile(
     entry: CollectionEntry,
-    detail: String,
-    clickLabel: String,
-    aspectRatio: Float,
+    ratios: MutableMap<String, Float>,
     onClick: () -> Unit,
-    actions: @Composable () -> Unit = {},
+    menu: @Composable () -> Unit,
 ) {
     Column(
-        Modifier.clip(MaterialTheme.shapes.small).clickable(role = Role.Button, onClickLabel = clickLabel, onClick = onClick),
+        Modifier
+            .clip(MaterialTheme.shapes.small)
+            .clickable(role = Role.Button, onClickLabel = entry.openLabel, onClick = onClick),
     ) {
-        MediaThumbnail(
-            entry.thumbnail, entry.kind,
-            Modifier.fillMaxWidth().aspectRatio(aspectRatio).clip(MaterialTheme.shapes.small),
-        )
+        EntryPicture(entry, ratios, Modifier.fillMaxWidth().aspectRatio(entry.aspectRatio(ratios)))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
                 Text(entry.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(
-                    detail,
+                    formatSize(entry.sizeBytes),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            actions()
+            menu()
+        }
+    }
+}
+
+/** Picture of an entry, marked with what it is and whether it goes away with the app. */
+@Composable
+private fun EntryPicture(entry: CollectionEntry, ratios: MutableMap<String, Float>, modifier: Modifier) {
+    Box(modifier.clip(MaterialTheme.shapes.small)) {
+        MediaThumbnail(entry.thumbnail, entry.kind, Modifier.fillMaxSize(), onAspectRatio = { ratios[entry.key] = it })
+        val corner = Modifier.align(Alignment.BottomStart).padding(6.dp)
+        when {
+            entry is CollectionEntry.Drama -> Text(
+                "${entry.episodes.size} episode",
+                corner.background(Color.Black.copy(alpha = 0.7f), CircleShape).padding(horizontal = 8.dp, vertical = 3.dp),
+                color = Color.White,
+                style = MaterialTheme.typography.labelMedium,
+            )
+            entry.kind == MediaKind.VIDEO -> VideoBadge(corner)
+        }
+        if (entry.isPrivate) {
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(6.dp)
+                    .size(24.dp)
+                    .background(Color.Black.copy(alpha = 0.7f), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Default.Lock, contentDescription = "Pribadi", Modifier.size(14.dp), tint = Color.White)
+            }
+        }
+    }
+}
+
+private val CollectionEntry.openLabel: String
+    get() = if (this is CollectionEntry.Drama) "Buka daftar episode" else "Buka file"
+
+/** Width over height. Until the picture of a file has loaded this is the usual shape on its platform. */
+private fun CollectionEntry.aspectRatio(known: Map<String, Float>): Float = when {
+    this is CollectionEntry.Drama -> 3f / 4f
+    kind == MediaKind.AUDIO -> 1f
+    else -> (known[key] ?: if (platform == Platform.YOUTUBE) WIDEST else TALLEST).coerceIn(TALLEST, WIDEST)
+}
+
+@Composable
+private fun DramaRow(drama: CollectionEntry.Drama, onOpen: () -> Unit, onDelete: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(role = Role.Button, onClickLabel = drama.openLabel, onClick = onOpen)
+            .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        MediaThumbnail(drama.thumbnail, drama.kind, Modifier.size(56.dp).clip(MaterialTheme.shapes.small))
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(drama.title, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(
+                "${drama.platform.label} · ${drama.detail()}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        DramaMenu(onDelete)
+    }
+}
+
+private fun CollectionEntry.Drama.detail() = "${episodes.size} episode · ${formatSize(sizeBytes)}"
+
+@Composable
+private fun DramaMenu(onDelete: () -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        IconButton({ expanded = true }) { Icon(Icons.Default.MoreVert, contentDescription = "Menu drama") }
+        DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+            DropdownMenuItem(
+                text = { Text("Hapus semua episode") },
+                leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null) },
+                onClick = {
+                    expanded = false
+                    onDelete()
+                },
+            )
         }
     }
 }
 
 @Composable
-private fun FileActions(record: DownloadRecord, isMoving: Boolean, viewModel: DownloadsViewModel) {
+private fun FileActions(record: DownloadRecord, isMoving: Boolean, actions: CollectionActions) {
     RecordActions(
         record = record,
         isMoving = isMoving,
-        onShare = viewModel::shareMedia,
-        onMove = { viewModel.move(record.id, it) },
+        onShare = actions.share,
+        onMove = { actions.move(record.id, it) },
         onCancel = {},
         onRetry = {},
-        onRequestDelete = { viewModel.requestDeleteRecord(record) },
+        onRequestDelete = { actions.delete(record) },
+        onDeleteFromHistory = {},
+    )
+}
+
+@Composable
+private fun FileRow(record: DownloadRecord, isEpisode: Boolean, movingIds: Set<Long>, actions: CollectionActions) {
+    DownloadRecordRow(
+        record = record,
+        isEpisode = isEpisode,
+        isMoving = record.id in movingIds,
+        onOpen = actions.open,
+        onShare = actions.share,
+        onMove = { actions.move(record.id, it) },
+        onCancel = {},
+        onRetry = {},
+        onRequestDelete = { actions.delete(record) },
         onDeleteFromHistory = {},
     )
 }
@@ -257,35 +510,25 @@ private fun FileActions(record: DownloadRecord, isMoving: Boolean, viewModel: Do
 private fun DramaContent(
     drama: CollectionEntry.Drama,
     movingIds: Set<Long>,
-    viewModel: DownloadsViewModel,
+    actions: CollectionActions,
     onBack: () -> Unit,
     modifier: Modifier,
 ) {
     Column(modifier.fillMaxSize()) {
-        BackTitle(drama.title, onBack)
+        BackTitle(drama.title, onBack) { DramaMenu { actions.deleteDrama(drama) } }
         Text(
-            "${drama.episodes.size} episode · ${formatSize(drama.sizeBytes)}",
+            drama.detail(),
             Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         LazyColumn(contentPadding = PaddingValues(bottom = 16.dp + LocalBottomBarSpace.current)) {
-            items(drama.episodes, key = { it.id }) { record ->
-                DownloadRecordRow(
-                    record = record,
-                    isEpisode = true,
-                    isMoving = record.id in movingIds,
-                    onOpen = viewModel::openMedia,
-                    onShare = viewModel::shareMedia,
-                    onMove = { viewModel.move(record.id, it) },
-                    onCancel = {},
-                    onRetry = {},
-                    onRequestDelete = { viewModel.requestDeleteRecord(record) },
-                    onDeleteFromHistory = {},
-                )
-            }
+            items(drama.episodes, key = { it.id }) { FileRow(it, isEpisode = true, movingIds, actions) }
         }
     }
 }
 
-private const val PREVIEWS = 4
+private const val OVERVIEW = "overview"
+private const val TALLEST = 9f / 16f
+private const val WIDEST = 16f / 9f
+private val SHELF_HEIGHT = 168.dp

@@ -14,6 +14,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -42,6 +44,8 @@ import kotlinx.coroutines.launch
 fun MainScreen(container: AppContainer, sharedText: String?, onSharedTextUsed: () -> Unit) {
     var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
     var collectionPlatform by rememberSaveable { mutableStateOf<Platform?>(null) }
+    // A new visit starts Koleksi from its first screen, without the search or drama left open there.
+    var collectionVisit by rememberSaveable { mutableIntStateOf(0) }
     var updateOpen by rememberSaveable { mutableStateOf(false) }
     // Choosing what to download needs the whole height, so the tabs step aside.
     var homeFocused by remember { mutableStateOf(false) }
@@ -71,6 +75,7 @@ fun MainScreen(container: AppContainer, sharedText: String?, onSharedTextUsed: (
                 NavBar(selected = tab, activeDownloads = active, onSelect = { item ->
                     if (tab == item) {
                         collectionPlatform = null
+                        collectionVisit++
                         updateOpen = false
                     }
                     tab = item
@@ -102,15 +107,23 @@ fun MainScreen(container: AppContainer, sharedText: String?, onSharedTextUsed: (
                                 onOpenDownloads = { tab = Tab.DOWNLOADS },
                                 onOpenCollection = { platform ->
                                     collectionPlatform = platform
+                                    collectionVisit++
                                     tab = Tab.COLLECTION
                                 },
                                 onFocusChange = { homeFocused = it },
                                 showMessage = showMessage,
                                 modifier = modifier,
                             )
-                            Tab.COLLECTION -> CollectionScreen(
-                                container, collectionPlatform, { collectionPlatform = it }, showMessage, modifier,
-                            )
+                            Tab.COLLECTION -> key(collectionVisit) {
+                                CollectionScreen(
+                                    container = container,
+                                    platform = collectionPlatform,
+                                    onPlatformChange = { collectionPlatform = it },
+                                    onOpenHome = { tab = Tab.HOME },
+                                    showMessage = showMessage,
+                                    modifier = modifier,
+                                )
+                            }
                             Tab.STATUS -> StatusScreen(container, showMessage, modifier)
                             Tab.DOWNLOADS -> DownloadsScreen(container, showMessage, modifier)
                             Tab.SETTINGS -> SettingsScreen(container, updateOpen, { updateOpen = it }, showMessage, modifier)
