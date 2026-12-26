@@ -38,6 +38,9 @@ sealed interface DeleteConfirmation {
         val allIds: List<Long>,
         val doneCount: Int,
     ) : DeleteConfirmation
+
+    /** Every failed or canceled record of a section. None of them has a file. */
+    data class Section(val section: DownloadSection, val ids: List<Long>) : DeleteConfirmation
 }
 
 data class DownloadsUiState(
@@ -45,6 +48,7 @@ data class DownloadsUiState(
     val feed: DownloadsFeed = DownloadsFeed(),
     /** Null while the search field is closed. */
     val query: String? = null,
+    val showAllFinished: Boolean = false,
     val movingIds: Set<Long> = emptySet(),
     val confirmDelete: DeleteConfirmation? = null,
 )
@@ -65,7 +69,7 @@ class DownloadsViewModel(
     private val onMove: suspend (Long, Boolean) -> Unit,
 ) : ViewModel() {
 
-    private data class Filter(val platform: Platform? = null, val query: String? = null)
+    private data class Filter(val platform: Platform? = null, val query: String? = null, val showAllFinished: Boolean = false)
 
     private val filter = MutableStateFlow(Filter())
     private val expandedGroups = MutableStateFlow<Set<String>>(emptySet())
@@ -84,8 +88,15 @@ class DownloadsViewModel(
     ) { records, filter, expanded, moving, confirm ->
         DownloadsUiState(
             isLoading = false,
-            feed = buildDownloadsFeed(records, filter.platform, expanded, filter.query.orEmpty()),
+            feed = buildDownloadsFeed(
+                records = records,
+                selectedPlatform = filter.platform,
+                expandedGroups = expanded,
+                query = filter.query.orEmpty(),
+                finishedLimit = if (filter.showAllFinished || !filter.query.isNullOrBlank()) Int.MAX_VALUE else FINISHED_LIMIT,
+            ),
             query = filter.query,
+            showAllFinished = filter.showAllFinished,
             movingIds = moving,
             confirmDelete = confirm,
         )
@@ -124,6 +135,10 @@ class DownloadsViewModel(
         filter.update { it.copy(query = query) }
     }
 
+    fun toggleShowAllFinished() {
+        filter.update { it.copy(showAllFinished = !it.showAllFinished) }
+    }
+
     fun toggleGroup(groupKey: String) {
         expandedGroups.update { current ->
             if (groupKey in current) current - groupKey else current + groupKey
@@ -157,6 +172,10 @@ class DownloadsViewModel(
         )
     }
 
+    fun requestClearSection(section: DownloadSection, ids: List<Long>) {
+        if (ids.isNotEmpty()) confirmDelete.value = DeleteConfirmation.Section(section, ids)
+    }
+
     /** Only what is saved on the phone; episodes still waiting or failed stay in Riwayat. */
     fun requestDeleteEpisodes(title: String, episodes: List<DownloadRecord>) {
         confirmDelete.value = DeleteConfirmation.Group(
@@ -182,30 +201,33 @@ class DownloadsViewModel(
                 is DeleteConfirmation.Single -> runCatchingDownloadError {
                     withContext(Dispatchers.IO) { onDelete(target.id) }
                 }
-                is DeleteConfirmation.Group -> {
-                    var failedCount = 0
-                    var firstError: DownloadError? = null
-                    for (id in target.allIds) {
-                        try {
-                            withContext(Dispatchers.IO) { onDelete(id) }
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: DownloadException) {
-                            failedCount++
-                            if (firstError == null) firstError = e.error
-                        } catch (_: Exception) {
-                            failedCount++
-                            if (firstError == null) firstError = DownloadError.UNKNOWN
-                        }
-                    }
-                    if (failedCount == 1) {
-                        _events.trySend(DownloadsEvent.Message((firstError ?: DownloadError.UNKNOWN).message()))
-                    } else if (failedCount > 1) {
-                        val reason = (firstError ?: DownloadError.UNKNOWN).message()
-                        _events.trySend(DownloadsEvent.Message("$failedCount file gagal dihapus. $reason"))
-                    }
-                }
+                is DeleteConfirmation.Group -> deleteAll(target.allIds)
+                is DeleteConfirmation.Section -> deleteAll(target.ids)
             }
+        }
+    }
+
+    private suspend fun deleteAll(ids: List<Long>) {
+        var failedCount = 0
+        var firstError: DownloadError? = null
+        for (id in ids) {
+            try {
+                withContext(Dispatchers.IO) { onDelete(id) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: DownloadException) {
+                failedCount++
+                if (firstError == null) firstError = e.error
+            } catch (_: Exception) {
+                failedCount++
+                if (firstError == null) firstError = DownloadError.UNKNOWN
+            }
+        }
+        if (failedCount == 1) {
+            _events.trySend(DownloadsEvent.Message((firstError ?: DownloadError.UNKNOWN).message()))
+        } else if (failedCount > 1) {
+            val reason = (firstError ?: DownloadError.UNKNOWN).message()
+            _events.trySend(DownloadsEvent.Message("$failedCount file gagal dihapus. $reason"))
         }
     }
 
@@ -283,3 +305,5 @@ class DownloadsViewModel(
         }
     }
 }
+
+private const val FINISHED_LIMIT = 3

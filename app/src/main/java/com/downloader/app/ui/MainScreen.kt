@@ -128,7 +128,7 @@ fun MainScreen(container: AppContainer, sharedText: String?, onSharedTextUsed: (
                                 )
                             }
                             Tab.STATUS -> StatusScreen(container, showMessage, modifier)
-                            Tab.DOWNLOADS -> DownloadsScreen(container, showMessage, modifier)
+                            Tab.DOWNLOADS -> DownloadsScreen(container, { tab = Tab.HOME }, showMessage, modifier)
                             Tab.SETTINGS -> SettingsScreen(container, updateOpen, { updateOpen = it }, showMessage, modifier)
                         }
                     }

@@ -43,6 +43,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.downloader.app.R
@@ -53,6 +55,7 @@ import com.downloader.app.core.Platform
 import com.downloader.app.core.StoredMedia
 import com.downloader.app.ui.common.ChoiceChip
 import com.downloader.app.ui.common.MediaThumbnail
+import com.downloader.app.ui.common.SectionTitle
 import com.downloader.app.ui.common.formatSize
 import com.downloader.app.ui.common.message
 
@@ -78,22 +81,36 @@ internal fun PlatformFilterRow(
 }
 
 @Composable
+internal fun DownloadSectionHeader(
+    section: DownloadSection,
+    summary: SectionSummary,
+    onRetry: (List<Long>) -> Unit,
+    onClear: (List<Long>) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val title = if (section == DownloadSection.ACTIVE) section.title else "${section.title} · ${summary.count}"
+    when {
+        summary.retryIds.isNotEmpty() ->
+            SectionTitle(title, modifier, actionLabel = "Coba lagi semua", onAction = { onRetry(summary.retryIds) })
+        summary.clearIds.isNotEmpty() ->
+            SectionTitle(title, modifier, actionLabel = "Bersihkan", onAction = { onClear(summary.clearIds) })
+        else -> SectionTitle(title, modifier)
+    }
+}
+
+@Composable
 internal fun DownloadGroupRow(
     group: DownloadListItem.Group,
     onToggleExpand: () -> Unit,
+    onOpenEpisode: (Long) -> Unit,
     onCancelAll: () -> Unit,
-    onRetryFailed: () -> Unit,
+    onRetry: (List<Long>) -> Unit,
     onDeleteAll: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
-    val showProgress = group.totalCount > 0 && (group.isActive || group.doneCount < group.totalCount)
 
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
-    ) {
+    Column(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -101,7 +118,9 @@ internal fun DownloadGroupRow(
                     role = Role.Button,
                     onClickLabel = if (group.expanded) "Tutup daftar episode" else "Buka daftar episode",
                     onClick = onToggleExpand,
-                ),
+                )
+                .semantics { stateDescription = if (group.expanded) "Terbuka" else "Tertutup" }
+                .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             MediaThumbnail(
@@ -124,14 +143,15 @@ internal fun DownloadGroupRow(
                     append(group.platform.label)
                     append(" · ")
                     append("${group.doneCount} dari ${group.totalCount} selesai")
-                    if (group.failedCount > 0) append(" · ${group.failedCount} gagal")
+                    if (group.failedCount > 0) append(" · ${group.failedCount}\u00A0gagal")
+                    if (!group.isActive) append(" · ${dayLabel(group.newestAt)}")
                 }
                 Text(
                     text = summary,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                if (showProgress) {
+                if (group.isActive) {
                     Spacer(Modifier.height(8.dp))
                     if (group.isIndeterminate) {
                         LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
@@ -146,7 +166,7 @@ internal fun DownloadGroupRow(
             Spacer(Modifier.width(4.dp))
             Icon(
                 imageVector = if (group.expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                contentDescription = if (group.expanded) "Tutup episode" else "Buka episode",
+                contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Box {
@@ -165,18 +185,22 @@ internal fun DownloadGroupRow(
                 }
             }
         }
-        if (group.activeIds.isNotEmpty() || group.failedIds.isNotEmpty()) {
+        if (group.expanded) EpisodeGrid(group.episodes, onOpenEpisode)
+        val canContinue = !group.isActive && group.canceledIds.isNotEmpty()
+        if (group.isActive || group.retryIds.isNotEmpty() || canContinue) {
             FlowRow(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 68.dp, end = 12.dp, top = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    .padding(start = 4.dp, end = 4.dp, bottom = 4.dp),
             ) {
-                if (group.activeIds.isNotEmpty()) {
+                if (group.isActive) {
                     TextButton(onClick = onCancelAll) { Text("Batalkan semua") }
                 }
-                if (group.failedIds.isNotEmpty()) {
-                    TextButton(onClick = onRetryFailed) { Text("Coba lagi yang gagal") }
+                if (group.retryIds.isNotEmpty()) {
+                    TextButton(onClick = { onRetry(group.retryIds) }) { Text("Coba lagi yang gagal") }
+                }
+                if (canContinue) {
+                    TextButton(onClick = { onRetry(group.canceledIds) }) { Text("Unduh yang dibatalkan") }
                 }
             }
         }
@@ -196,6 +220,7 @@ internal fun DownloadRecordRow(
     onRequestDelete: () -> Unit,
     onDeleteFromHistory: () -> Unit,
     modifier: Modifier = Modifier,
+    showDay: Boolean = false,
 ) {
     val media = record.media
     val canOpen = record.status == DownloadStatus.DONE && media != null && !isMoving
@@ -205,13 +230,14 @@ internal fun DownloadRecordRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clickable(
-                enabled = canOpen,
-                onClickLabel = "Buka file",
-                role = Role.Button,
-            ) {
-                if (media != null) onOpen(media)
-            }
+            .then(
+                // A disabled button would make TalkBack call a running download unavailable.
+                if (canOpen) {
+                    Modifier.clickable(onClickLabel = "Buka file", role = Role.Button) { onOpen(media) }
+                } else {
+                    Modifier.semantics(mergeDescendants = true) {}
+                },
+            )
             .padding(start = startPadding, end = 4.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -232,7 +258,7 @@ internal fun DownloadRecordRow(
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                text = recordSubtitle(record, isMoving),
+                text = recordSubtitle(record, isMoving, showDay),
                 style = MaterialTheme.typography.bodySmall,
                 color = if (record.status == DownloadStatus.FAILED) {
                     MaterialTheme.colorScheme.error
@@ -288,8 +314,10 @@ internal fun RecordActions(
         }
         DownloadStatus.FAILED, DownloadStatus.CANCELED -> {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onRetry) {
-                    Icon(Icons.Default.Refresh, contentDescription = "Coba lagi")
+                if (record.canRetry()) {
+                    IconButton(onClick = onRetry) {
+                        Icon(Icons.Default.Refresh, contentDescription = "Coba lagi")
+                    }
                 }
                 Box {
                     IconButton(onClick = { menuExpanded = true }) {
@@ -364,10 +392,14 @@ internal fun RecordActions(
     }
 }
 
-private fun recordSubtitle(record: DownloadRecord, isMoving: Boolean): String {
-    val platform = record.spec.platform.label
-    if (isMoving) return "$platform · Memindahkan"
-    val detail = when (record.status) {
+private fun recordSubtitle(record: DownloadRecord, isMoving: Boolean, showDay: Boolean): String {
+    val day = if (showDay && !isMoving && record.status == DownloadStatus.DONE) " · ${dayLabel(record.createdAt)}" else ""
+    return "${record.spec.platform.label} · ${recordDetail(record, isMoving)}$day"
+}
+
+internal fun recordDetail(record: DownloadRecord, isMoving: Boolean): String {
+    if (isMoving) return "Memindahkan"
+    return when (record.status) {
         DownloadStatus.QUEUED -> "Menunggu"
         DownloadStatus.RUNNING -> {
             val progress = record.progress
@@ -385,7 +417,6 @@ private fun recordSubtitle(record: DownloadRecord, isMoving: Boolean): String {
         DownloadStatus.FAILED -> (record.error ?: DownloadError.UNKNOWN).message()
         DownloadStatus.CANCELED -> "Dibatalkan"
     }
-    return "$platform · $detail"
 }
 
 @Composable
@@ -417,6 +448,12 @@ internal fun DeleteConfirmDialog(
                     "$total unduhan \"${confirmation.title}\" akan dihapus dari riwayat."
             }
             confirmLabel = "Hapus semua"
+        }
+        is DeleteConfirmation.Section -> {
+            val state = if (confirmation.section == DownloadSection.CANCELED) "dibatalkan" else "gagal"
+            title = "Bersihkan yang $state?"
+            body = "${confirmation.ids.size} unduhan yang $state akan dihapus dari riwayat. File yang sudah selesai tetap ada."
+            confirmLabel = "Bersihkan"
         }
     }
 

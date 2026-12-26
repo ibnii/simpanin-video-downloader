@@ -1,16 +1,32 @@
 package com.downloader.app.ui.downloads
 
+import com.downloader.app.core.DownloadError
 import com.downloader.app.core.DownloadRecord
 import com.downloader.app.core.DownloadSpec
 import com.downloader.app.core.DownloadStatus
 import com.downloader.app.core.MediaKind
 import com.downloader.app.core.Platform
+import com.downloader.app.ui.common.canRetry
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 enum class DownloadSection(val title: String) {
     ACTIVE("Berjalan"),
-    ATTENTION("Perlu dicek"),
+    ATTENTION("Gagal"),
+    CANCELED("Dibatalkan"),
     FINISHED("Selesai"),
 }
+
+/** What a section holds, and what its header can do for all of it at once. */
+data class SectionSummary(
+    val count: Int,
+    val retryIds: List<Long> = emptyList(),
+    /** Failed or canceled downloads only, never the finished episodes of a drama listed with them. */
+    val clearIds: List<Long> = emptyList(),
+)
 
 sealed interface DownloadListItem {
     val key: String
@@ -37,17 +53,20 @@ sealed interface DownloadListItem {
         val expanded: Boolean,
         val activeIds: List<Long>,
         val failedIds: List<Long>,
+        /** The failed ones that may succeed when tried again. */
+        val retryIds: List<Long>,
+        val canceledIds: List<Long>,
         val allIds: List<Long>,
+        val newestAt: Long,
+        /** Filled only while [expanded]. */
+        val episodes: List<DownloadRecord>,
     ) : DownloadListItem {
         val isActive: Boolean get() = activeCount > 0
         override val key: String = "group:$groupKey"
         override val contentType: String = "group"
     }
 
-    data class Record(
-        val record: DownloadRecord,
-        val isEpisode: Boolean,
-    ) : DownloadListItem {
+    data class Record(val record: DownloadRecord) : DownloadListItem {
         override val key: String = "record:${record.id}"
         override val contentType: String = "record"
     }
@@ -57,10 +76,34 @@ data class DownloadsFeed(
     val availablePlatforms: List<Platform> = emptyList(),
     val activePlatform: Platform? = null,
     val items: List<DownloadListItem> = emptyList(),
+    val sections: Map<DownloadSection, SectionSummary> = emptyMap(),
+    /** Finished entries left out of [items] because of the limit. */
+    val hiddenFinished: Int = 0,
     val isEmpty: Boolean = true,
 )
 
 fun DownloadStatus.isActive(): Boolean = this == DownloadStatus.RUNNING || this == DownloadStatus.QUEUED
+
+/** False for finished ones, and for failures that would only repeat themselves. */
+fun DownloadRecord.canRetry(): Boolean = when (status) {
+    DownloadStatus.CANCELED -> true
+    DownloadStatus.FAILED -> (error ?: DownloadError.UNKNOWN).canRetry()
+    DownloadStatus.QUEUED, DownloadStatus.RUNNING, DownloadStatus.DONE -> false
+}
+
+private val INDONESIAN = Locale.forLanguageTag("id")
+private val DAY = DateTimeFormatter.ofPattern("d MMM", INDONESIAN)
+private val DAY_AND_YEAR = DateTimeFormatter.ofPattern("d MMM yyyy", INDONESIAN)
+
+fun dayLabel(time: Long, today: LocalDate = LocalDate.now(), zone: ZoneId = ZoneId.systemDefault()): String {
+    val day = Instant.ofEpochMilli(time).atZone(zone).toLocalDate()
+    return when {
+        day == today -> "Hari ini"
+        day == today.minusDays(1) -> "Kemarin"
+        day.year == today.year -> day.format(DAY)
+        else -> day.format(DAY_AND_YEAR)
+    }
+}
 
 private val EPISODE_MARKER_REGEX = Regex("""(?i)\b(?:episode|ep\.?|e)\s*0*(\d+)\b""")
 private val NUMBER_REGEX = Regex("""(\d+)""")
@@ -109,6 +152,7 @@ fun computeGroupProgress(records: List<DownloadRecord>): Pair<Float?, Boolean> {
 }
 
 private sealed class Entry {
+    abstract val all: List<DownloadRecord>
     abstract val hasRunning: Boolean
     abstract val isActive: Boolean
     abstract val hasFailed: Boolean
@@ -116,8 +160,10 @@ private sealed class Entry {
     abstract val oldestActiveId: Long
     abstract val newestAt: Long
     abstract val newestId: Long
+    val hasCanceled: Boolean get() = all.any { it.status == DownloadStatus.CANCELED }
 
     class Single(val record: DownloadRecord) : Entry() {
+        override val all: List<DownloadRecord> = listOf(record)
         override val hasRunning: Boolean = record.status == DownloadStatus.RUNNING
         override val isActive: Boolean = record.status.isActive()
         override val hasFailed: Boolean = record.status == DownloadStatus.FAILED
@@ -128,6 +174,7 @@ private sealed class Entry {
     }
 
     class Folder(val key: String, val records: List<DownloadRecord>) : Entry() {
+        override val all: List<DownloadRecord> get() = records
         private val active = records.filter { it.status.isActive() }
         override val hasRunning: Boolean = active.any { it.status == DownloadStatus.RUNNING }
         override val isActive: Boolean = active.isNotEmpty()
@@ -159,6 +206,7 @@ fun buildDownloadsFeed(
     selectedPlatform: Platform?,
     expandedGroups: Set<String>,
     query: String = "",
+    finishedLimit: Int = Int.MAX_VALUE,
 ): DownloadsFeed {
     if (records.isEmpty()) return DownloadsFeed()
 
@@ -188,22 +236,22 @@ fun buildDownloadsFeed(
         Entry.Folder(folder, groupRecords.sortedWith(EPISODE_ORDER))
     }
 
-    val activeEntries = entries.filter { it.isActive }.sortedWith(ACTIVE_ORDER)
-    val (attentionEntries, finishedEntries) = entries.filterNot { it.isActive }.sortedWith(FINISHED_ORDER)
-        .partition { it.hasFailed }
+    val sections = entries.groupBy {
+        when {
+            it.isActive -> DownloadSection.ACTIVE
+            it.hasFailed -> DownloadSection.ATTENTION
+            it.hasCanceled -> DownloadSection.CANCELED
+            else -> DownloadSection.FINISHED
+        }
+    }.mapValues { (section, found) ->
+        found.sortedWith(if (section == DownloadSection.ACTIVE) ACTIVE_ORDER else FINISHED_ORDER)
+    }
 
     val items = buildList {
-        if (activeEntries.isNotEmpty()) {
-            add(DownloadListItem.Header(DownloadSection.ACTIVE))
-            appendEntries(activeEntries, expandedGroups)
-        }
-        if (attentionEntries.isNotEmpty()) {
-            add(DownloadListItem.Header(DownloadSection.ATTENTION))
-            appendEntries(attentionEntries, expandedGroups)
-        }
-        if (finishedEntries.isNotEmpty()) {
-            add(DownloadListItem.Header(DownloadSection.FINISHED))
-            appendEntries(finishedEntries, expandedGroups)
+        for (section in DownloadSection.entries) {
+            val found = sections[section] ?: continue
+            add(DownloadListItem.Header(section))
+            appendEntries(if (section == DownloadSection.FINISHED) found.take(finishedLimit) else found, expandedGroups)
         }
     }
 
@@ -211,7 +259,23 @@ fun buildDownloadsFeed(
         availablePlatforms = availablePlatforms,
         activePlatform = activePlatform,
         items = items,
+        sections = sections.mapValues { (section, found) -> summarize(section, found) },
+        hiddenFinished = (sections[DownloadSection.FINISHED].orEmpty().size - finishedLimit).coerceAtLeast(0),
         isEmpty = false,
+    )
+}
+
+private fun summarize(section: DownloadSection, entries: List<Entry>): SectionSummary {
+    val clearable = when (section) {
+        DownloadSection.ATTENTION -> DownloadStatus.FAILED
+        DownloadSection.CANCELED -> DownloadStatus.CANCELED
+        DownloadSection.ACTIVE, DownloadSection.FINISHED -> return SectionSummary(entries.size)
+    }
+    val records = entries.flatMap { it.all }.filter { it.status == clearable }
+    return SectionSummary(
+        count = entries.size,
+        retryIds = if (section == DownloadSection.ATTENTION) records.filter { it.canRetry() }.map { it.id } else emptyList(),
+        clearIds = records.map { it.id },
     )
 }
 
@@ -221,48 +285,42 @@ private fun MutableList<DownloadListItem>.appendEntries(
 ) {
     for (entry in entries) {
         when (entry) {
-            is Entry.Single -> add(DownloadListItem.Record(entry.record, isEpisode = false))
-            is Entry.Folder -> {
-                val expanded = entry.key in expandedGroups
-                val group = toGroupItem(entry.key, entry.records, expanded)
-                add(group)
-                if (expanded) {
-                    entry.records.forEach { add(DownloadListItem.Record(it, isEpisode = true)) }
-                }
-            }
+            is Entry.Single -> add(DownloadListItem.Record(entry.record))
+            is Entry.Folder -> add(toGroupItem(entry, expanded = entry.key in expandedGroups))
         }
     }
 }
 
-private fun toGroupItem(
-    key: String,
-    sortedEpisodes: List<DownloadRecord>,
-    expanded: Boolean,
-): DownloadListItem.Group {
+private fun toGroupItem(entry: Entry.Folder, expanded: Boolean): DownloadListItem.Group {
+    val sortedEpisodes = entry.records
     val first = sortedEpisodes.first()
     val doneWithMedia = sortedEpisodes.firstOrNull { it.status == DownloadStatus.DONE && it.media != null }
     val thumbnailModel: Any? = doneWithMedia?.media?.uri
         ?: sortedEpisodes.firstNotNullOfOrNull { it.spec.thumbnailUrl }
     val (progress, isIndeterminate) = computeGroupProgress(sortedEpisodes)
     val activeIds = sortedEpisodes.filter { it.status.isActive() }.map { it.id }
-    val failedIds = sortedEpisodes.filter { it.status == DownloadStatus.FAILED }.map { it.id }
+    val failed = sortedEpisodes.filter { it.status == DownloadStatus.FAILED }
     val doneCount = sortedEpisodes.count { it.status == DownloadStatus.DONE }
 
     return DownloadListItem.Group(
-        groupKey = key,
-        title = key,
+        groupKey = entry.key,
+        title = entry.key,
         platform = first.spec.platform,
         thumbnailModel = thumbnailModel,
         thumbnailKind = doneWithMedia?.spec?.kind ?: first.spec.kind,
         totalCount = sortedEpisodes.size,
         doneCount = doneCount,
         activeCount = activeIds.size,
-        failedCount = failedIds.size,
+        failedCount = failed.size,
         progress = progress,
         isIndeterminate = isIndeterminate,
         expanded = expanded,
         activeIds = activeIds,
-        failedIds = failedIds,
+        failedIds = failed.map { it.id },
+        retryIds = failed.filter { it.canRetry() }.map { it.id },
+        canceledIds = sortedEpisodes.filter { it.status == DownloadStatus.CANCELED }.map { it.id },
         allIds = sortedEpisodes.map { it.id },
+        newestAt = entry.newestAt,
+        episodes = if (expanded) sortedEpisodes else emptyList(),
     )
 }

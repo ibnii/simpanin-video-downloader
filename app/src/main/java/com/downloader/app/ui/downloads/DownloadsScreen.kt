@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -21,10 +22,14 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.tooling.preview.Preview
@@ -47,7 +52,6 @@ import com.downloader.app.ui.common.EmptyState
 import com.downloader.app.ui.common.LocalBottomBarSpace
 import com.downloader.app.ui.common.ScreenTitle
 import com.downloader.app.ui.common.SearchField
-import com.downloader.app.ui.common.SectionTitle
 
 /** One instance serves Riwayat and Koleksi. Only the visible one collects its events. */
 @Composable
@@ -85,6 +89,7 @@ fun rememberDownloadsViewModel(container: AppContainer, showMessage: (String) ->
 @Composable
 fun DownloadsScreen(
     container: AppContainer,
+    onOpenHome: () -> Unit,
     showMessage: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -97,6 +102,8 @@ fun DownloadsScreen(
         onSelectPlatform = viewModel::selectPlatform,
         onSearch = viewModel::search,
         onToggleGroup = viewModel::toggleGroup,
+        onToggleShowAll = viewModel::toggleShowAllFinished,
+        onOpenHome = onOpenHome,
         onOpen = viewModel::openMedia,
         onShare = viewModel::shareMedia,
         onMove = viewModel::move,
@@ -104,6 +111,7 @@ fun DownloadsScreen(
         onRetry = viewModel::retry,
         onRequestDeleteRecord = viewModel::requestDeleteRecord,
         onRequestDeleteGroup = viewModel::requestDeleteGroup,
+        onRequestClearSection = viewModel::requestClearSection,
         onDeleteFromHistory = viewModel::deleteFromHistory,
         onConfirmDelete = viewModel::confirmDelete,
         onDismissDelete = viewModel::dismissDeleteDialog,
@@ -112,11 +120,13 @@ fun DownloadsScreen(
 }
 
 @Composable
-private fun DownloadsContent(
+internal fun DownloadsContent(
     state: DownloadsUiState,
     onSelectPlatform: (Platform?) -> Unit,
     onSearch: (String?) -> Unit,
     onToggleGroup: (String) -> Unit,
+    onToggleShowAll: () -> Unit,
+    onOpenHome: () -> Unit,
     onOpen: (StoredMedia) -> Unit,
     onShare: (StoredMedia) -> Unit,
     onMove: (Long, Boolean) -> Unit,
@@ -124,11 +134,14 @@ private fun DownloadsContent(
     onRetry: (List<Long>) -> Unit,
     onRequestDeleteRecord: (DownloadRecord) -> Unit,
     onRequestDeleteGroup: (DownloadListItem.Group) -> Unit,
+    onRequestClearSection: (DownloadSection, List<Long>) -> Unit,
     onDeleteFromHistory: (Long) -> Unit,
     onConfirmDelete: () -> Unit,
     onDismissDelete: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var openEpisodeId by rememberSaveable { mutableStateOf<Long?>(null) }
+
     Column(modifier = modifier.fillMaxSize()) {
         ScreenTitle("Riwayat") {
             if (!state.feed.isEmpty) {
@@ -150,6 +163,8 @@ private fun DownloadsContent(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
+                actionLabel = "Unduh sesuatu",
+                onAction = onOpenHome,
             )
             return@Column
         }
@@ -184,24 +199,33 @@ private fun DownloadsContent(
                 key = { it.key },
                 contentType = { it.contentType },
             ) { item ->
+                val rowModifier = Modifier.animateItem()
                 when (item) {
                     is DownloadListItem.Header -> {
-                        SectionTitle(item.section.title)
+                        DownloadSectionHeader(
+                            section = item.section,
+                            summary = state.feed.sections.getValue(item.section),
+                            onRetry = onRetry,
+                            onClear = { onRequestClearSection(item.section, it) },
+                            modifier = rowModifier,
+                        )
                     }
                     is DownloadListItem.Group -> {
                         DownloadGroupRow(
                             group = item,
                             onToggleExpand = { onToggleGroup(item.groupKey) },
+                            onOpenEpisode = { openEpisodeId = it },
                             onCancelAll = { onCancel(item.activeIds) },
-                            onRetryFailed = { onRetry(item.failedIds) },
+                            onRetry = onRetry,
                             onDeleteAll = { onRequestDeleteGroup(item) },
+                            modifier = rowModifier,
                         )
                     }
                     is DownloadListItem.Record -> {
                         val record = item.record
                         DownloadRecordRow(
                             record = record,
-                            isEpisode = item.isEpisode,
+                            isEpisode = false,
                             isMoving = record.id in state.movingIds,
                             onOpen = onOpen,
                             onShare = onShare,
@@ -210,11 +234,46 @@ private fun DownloadsContent(
                             onRetry = { onRetry(listOf(record.id)) },
                             onRequestDelete = { onRequestDeleteRecord(record) },
                             onDeleteFromHistory = { onDeleteFromHistory(record.id) },
+                            modifier = rowModifier,
+                            showDay = true,
+                        )
+                    }
+                }
+            }
+            if (state.feed.hiddenFinished > 0 || state.showAllFinished && state.query.isNullOrBlank()) {
+                item(key = "more", contentType = "more") {
+                    TextButton(onToggleShowAll, Modifier.padding(start = 4.dp).heightIn(min = 48.dp).animateItem()) {
+                        Text(
+                            if (state.feed.hiddenFinished > 0) {
+                                "Tampilkan ${state.feed.hiddenFinished} lainnya"
+                            } else {
+                                "Tampilkan lebih sedikit"
+                            },
                         )
                     }
                 }
             }
         }
+    }
+
+    val openEpisode = openEpisodeId?.let { id ->
+        state.feed.items.firstNotNullOfOrNull { item ->
+            (item as? DownloadListItem.Group)?.episodes?.firstOrNull { it.id == id }
+        }
+    }
+    if (openEpisode != null) {
+        EpisodeSheet(
+            record = openEpisode,
+            isMoving = openEpisode.id in state.movingIds,
+            onDismiss = { openEpisodeId = null },
+            onOpen = onOpen,
+            onShare = onShare,
+            onMove = { toGallery -> onMove(openEpisode.id, toGallery) },
+            onCancel = { onCancel(listOf(openEpisode.id)) },
+            onRetry = { onRetry(listOf(openEpisode.id)) },
+            onRequestDelete = { onRequestDeleteRecord(openEpisode) },
+            onDeleteFromHistory = { onDeleteFromHistory(openEpisode.id) },
+        )
     }
 
     state.confirmDelete?.let { confirmation ->
@@ -275,6 +334,8 @@ private fun DownloadsEmptyPreview() {
                 onSelectPlatform = {},
                 onSearch = {},
                 onToggleGroup = {},
+                onToggleShowAll = {},
+                onOpenHome = {},
                 onOpen = {},
                 onShare = {},
                 onMove = { _, _ -> },
@@ -282,6 +343,7 @@ private fun DownloadsEmptyPreview() {
                 onRetry = {},
                 onRequestDeleteRecord = {},
                 onRequestDeleteGroup = {},
+                onRequestClearSection = { _, _ -> },
                 onDeleteFromHistory = {},
                 onConfirmDelete = {},
                 onDismissDelete = {},
@@ -357,6 +419,8 @@ private fun DownloadsPopulatedPreview() {
                 onSelectPlatform = {},
                 onSearch = {},
                 onToggleGroup = {},
+                onToggleShowAll = {},
+                onOpenHome = {},
                 onOpen = {},
                 onShare = {},
                 onMove = { _, _ -> },
@@ -364,6 +428,7 @@ private fun DownloadsPopulatedPreview() {
                 onRetry = {},
                 onRequestDeleteRecord = {},
                 onRequestDeleteGroup = {},
+                onRequestClearSection = { _, _ -> },
                 onDeleteFromHistory = {},
                 onConfirmDelete = {},
                 onDismissDelete = {},
