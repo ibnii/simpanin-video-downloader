@@ -136,19 +136,21 @@ fun ActionButton(
     }
 }
 
-/** Chip whose border is strong enough to read as a control in both themes. */
+/** Chip that reads as a control in both themes: outlined in light, filled in dark. */
 @Composable
 fun ChoiceChip(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    val colors = LocalAppColors.current
     FilterChip(
         selected = selected,
         onClick = onClick,
         label = { Text(label) },
         modifier = modifier,
         enabled = enabled,
+        colors = FilterChipDefaults.filterChipColors(containerColor = colors.control),
         border = FilterChipDefaults.filterChipBorder(
             enabled = enabled,
             selected = selected,
-            borderColor = MaterialTheme.colorScheme.outline,
+            borderColor = colors.controlBorder,
         ),
     )
 }

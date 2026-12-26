@@ -17,17 +17,30 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.downloader.app.core.ThemeMode
 
-/** Colors that Material has no role for. */
-data class AppColors(val action: Color, val onAction: Color, val navigationBar: Color, val navigationBorder: Color)
+/**
+ * Colors that Material has no role for. [control] fills link fields, chips and tiles that are not selected.
+ * The light theme outlines them with [controlBorder]; the dark one relies on the fill alone.
+ */
+data class AppColors(
+    val action: Color,
+    val onAction: Color,
+    val navigationBar: Color,
+    val navigationBorder: Color,
+    val control: Color,
+    val controlBorder: Color,
+    val lockedControl: Color,
+)
 
 private val LightApp = AppColors(
     action = Color(0xFF1746D1), onAction = Color.White,
     navigationBar = Color.White, navigationBorder = Color.Transparent,
+    control = Color.White, controlBorder = Color(0xFF7A8596), lockedControl = Color(0xFFEEF1F7),
 )
 // A shadow does not show on a dark screen, so the bar gets an edge instead.
 private val DarkApp = AppColors(
-    action = Color(0xFF238636), onAction = Color.White,
-    navigationBar = Color(0xFF1C232C), navigationBorder = Color(0xFF3D444D),
+    action = Color(0xFF79B8FF), onAction = Color(0xFF04254A),
+    navigationBar = Color(0xFF212830), navigationBorder = Color(0xFF2D343D),
+    control = Color(0xFF1C232C), controlBorder = Color.Transparent, lockedControl = Color.Transparent,
 )
 
 val LocalAppColors = staticCompositionLocalOf { LightApp }
@@ -54,23 +67,24 @@ private val Light = lightColorScheme(
     inverseSurface = Color(0xFF12161D), inverseOnSurface = Color.White, inversePrimary = Color(0xFFA9BDFF),
 )
 
-/** GitHub's dark palette (Primer). */
+/** GitHub's dark background with a single light blue accent, from the same family as the light theme's blue. */
 private val Dark = darkColorScheme(
-    primary = Color(0xFF4493F8), onPrimary = Color(0xFF0D1117),
-    primaryContainer = Color(0xFF1B3254), onPrimaryContainer = Color(0xFFA5D0FF),
-    secondary = Color(0xFF9198A1), onSecondary = Color(0xFF0D1117),
-    secondaryContainer = Color(0xFF1B3254), onSecondaryContainer = Color(0xFFA5D0FF),
+    primary = Color(0xFF79B8FF), onPrimary = Color(0xFF04254A),
+    primaryContainer = Color(0xFF1F4A7D), onPrimaryContainer = Color(0xFFD6EAFF),
+    secondary = Color(0xFFA3ABB5), onSecondary = Color(0xFF0D1117),
+    secondaryContainer = Color(0xFF1F4A7D), onSecondaryContainer = Color(0xFFD6EAFF),
     tertiary = Color(0xFF3FB950), onTertiary = Color(0xFF0D1117),
     tertiaryContainer = Color(0xFF12361E), onTertiaryContainer = Color(0xFFAFF5B4),
-    error = Color(0xFFFF7B72), onError = Color(0xFF0D1117),
+    error = Color(0xFFFF8F85), onError = Color(0xFF0D1117),
     errorContainer = Color(0xFF5D1A1A), onErrorContainer = Color(0xFFFFDCD7),
     background = Color(0xFF0D1117), onBackground = Color(0xFFF0F6FC),
     surface = Color(0xFF0D1117), onSurface = Color(0xFFF0F6FC),
-    surfaceVariant = Color(0xFF212830), onSurfaceVariant = Color(0xFF9198A1),
+    // One step off surfaceContainer: Material picks text colors by value, so equal ones turn card titles gray.
+    surfaceVariant = Color(0xFF1D242D), onSurfaceVariant = Color(0xFFA3ABB5),
     surfaceContainerLowest = Color(0xFF010409), surfaceContainerLow = Color(0xFF151B23),
-    surfaceContainer = Color(0xFF151B23), surfaceContainerHigh = Color(0xFF1C232C),
-    surfaceContainerHighest = Color(0xFF212830),
-    outline = Color(0xFF656C76), outlineVariant = Color(0xFF3D444D),
+    surfaceContainer = Color(0xFF1C232C), surfaceContainerHigh = Color(0xFF212830),
+    surfaceContainerHighest = Color(0xFF2A313A),
+    outline = Color(0xFF6E7681), outlineVariant = Color(0xFF2D343D),
     inverseSurface = Color(0xFFF0F6FC), inverseOnSurface = Color(0xFF0D1117), inversePrimary = Color(0xFF0969DA),
 )
 

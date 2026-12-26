@@ -45,6 +45,7 @@ import com.downloader.app.core.MediaKind
 import com.downloader.app.core.QualityOption
 import com.downloader.app.core.ResolvedMedia
 import com.downloader.app.ui.common.DownloadBar
+import com.downloader.app.ui.common.LocalAppColors
 import com.downloader.app.ui.common.MediaThumbnail
 import com.downloader.app.ui.common.SelectionBadge
 import com.downloader.app.ui.common.VideoBadge
@@ -283,13 +284,14 @@ private fun QualityGroup(
 @Composable
 private fun QualityTile(option: QualityOption, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
+    val appColors = LocalAppColors.current
     val shape = MaterialTheme.shapes.small
     Column(
         modifier
             .heightIn(min = 56.dp)
             .clip(shape)
-            .background(if (selected) colors.primary else colors.surface)
-            .border(1.dp, if (selected) colors.primary else colors.outline, shape)
+            .background(if (selected) colors.primary else appColors.control)
+            .border(1.dp, if (selected) colors.primary else appColors.controlBorder, shape)
             .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.Center,

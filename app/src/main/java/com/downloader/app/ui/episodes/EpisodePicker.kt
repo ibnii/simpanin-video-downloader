@@ -64,6 +64,7 @@ import com.downloader.app.ui.common.ChoiceChip
 import com.downloader.app.ui.common.DownloadBar
 import com.downloader.app.ui.common.DownloaderTheme
 import com.downloader.app.ui.common.EmptyState
+import com.downloader.app.ui.common.LocalAppColors
 import com.downloader.app.ui.common.MediaThumbnail
 
 private val StringSetSaver = listSaver<Set<String>, String>(
@@ -300,11 +301,12 @@ private fun EpisodeTile(
     onClick: (String) -> Unit,
     onLongClick: (String) -> Unit,
 ) {
+    val appColors = LocalAppColors.current
     val background = when {
         selected -> MaterialTheme.colorScheme.primary
         saved || queued -> MaterialTheme.colorScheme.primaryContainer
-        locked -> MaterialTheme.colorScheme.surfaceVariant
-        else -> MaterialTheme.colorScheme.surface
+        locked -> appColors.lockedControl
+        else -> appColors.control
     }
     val contentColor = when {
         selected -> MaterialTheme.colorScheme.onPrimary
@@ -327,7 +329,7 @@ private fun EpisodeTile(
             .background(background)
             .then(
                 if (!locked && !selected && !saved && !queued) {
-                    Modifier.border(1.dp, MaterialTheme.colorScheme.outline, shape)
+                    Modifier.border(1.dp, appColors.controlBorder, shape)
                 } else {
                     Modifier
                 },

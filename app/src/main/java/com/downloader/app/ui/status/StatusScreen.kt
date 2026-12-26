@@ -53,6 +53,7 @@ import com.downloader.app.ui.common.BottomActions
 import com.downloader.app.ui.common.ChoiceChip
 import com.downloader.app.ui.common.DownloaderTheme
 import com.downloader.app.ui.common.EmptyState
+import com.downloader.app.ui.common.LocalAppColors
 import com.downloader.app.ui.common.ScreenTitle
 
 @Composable
@@ -251,12 +252,18 @@ private fun AccountSwitcher(
     onSelect: (WhatsAppAccount) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val colors = LocalAppColors.current
     SingleChoiceSegmentedButtonRow(modifier = modifier) {
         accounts.forEachIndexed { index, account ->
             SegmentedButton(
                 selected = account == selected,
                 onClick = { onSelect(account) },
                 shape = SegmentedButtonDefaults.itemShape(index = index, count = accounts.size),
+                colors = SegmentedButtonDefaults.colors(
+                    activeBorderColor = colors.controlBorder,
+                    inactiveContainerColor = colors.control,
+                    inactiveBorderColor = colors.controlBorder,
+                ),
                 label = {
                     Text(
                         text = if (account == WhatsAppAccount.PERSONAL) "WhatsApp" else "WA Business",

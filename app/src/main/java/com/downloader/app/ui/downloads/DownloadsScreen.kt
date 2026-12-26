@@ -21,6 +21,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -53,6 +54,7 @@ import com.downloader.app.core.MediaMeta
 import com.downloader.app.core.Platform
 import com.downloader.app.core.StoredMedia
 import com.downloader.app.ui.common.EmptyState
+import com.downloader.app.ui.common.LocalAppColors
 import com.downloader.app.ui.common.LocalBottomBarSpace
 import com.downloader.app.ui.common.ScreenTitle
 import com.downloader.app.ui.common.SectionTitle
@@ -239,6 +241,7 @@ private fun SearchField(query: String, onSearch: (String?) -> Unit) {
     // The view model answers through a flow, too late for a text field that is being typed in.
     var text by rememberSaveable { mutableStateOf(query) }
     val focus = remember { FocusRequester() }
+    val colors = LocalAppColors.current
     LaunchedEffect(Unit) { focus.requestFocus() }
     OutlinedTextField(
         value = text,
@@ -250,6 +253,11 @@ private fun SearchField(query: String, onSearch: (String?) -> Unit) {
         placeholder = { Text("Cari judul") },
         singleLine = true,
         shape = MaterialTheme.shapes.medium,
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedContainerColor = colors.control,
+            unfocusedContainerColor = colors.control,
+            unfocusedBorderColor = colors.controlBorder,
+        ),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
     )
 }

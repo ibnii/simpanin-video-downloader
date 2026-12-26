@@ -1,5 +1,6 @@
 package com.downloader.app.ui.home
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -46,6 +47,7 @@ import com.downloader.app.core.MediaKind
 import com.downloader.app.core.Platform
 import com.downloader.app.ui.collection.CollectionEntry
 import com.downloader.app.ui.common.ActionButton
+import com.downloader.app.ui.common.LocalAppColors
 import com.downloader.app.ui.common.LocalBottomBarSpace
 import com.downloader.app.ui.common.MediaThumbnail
 import com.downloader.app.ui.common.ScreenTitle
@@ -115,10 +117,17 @@ private fun LinkField(
     onSubmit: () -> Unit,
 ) {
     val shape = RoundedCornerShape(16.dp)
-    val borderColor = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outline
+    val colors = LocalAppColors.current
+    val borderColor = if (isError) MaterialTheme.colorScheme.error else colors.controlBorder
     val hasText = value.isNotBlank()
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp).border(1.5.dp, borderColor, shape).clip(shape).padding(end = 6.dp),
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .clip(shape)
+            .background(colors.control)
+            .border(1.5.dp, borderColor, shape)
+            .padding(end = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         TextField(

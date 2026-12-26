@@ -26,10 +26,11 @@ Lolos: 83 tes unit. 17 tes instrumentasi (Room, DataStore, penyimpanan) lolos di
 
 Untuk tampilan baru, yang sudah dicoba di HP dengan versi debug: Beranda, Koleksi, Riwayat dan pencariannya, Pengaturan, cek pembaruan, kualitas dengan perkiraan ukuran, serta unduh dua episode sampai episodenya bertanda sudah ada.
 
+Warna gelap baru (latar GitHub, satu aksen biru `#79B8FF`, kolom dan chip berupa isian tanpa garis) dan navbar "Kapsul" sudah dilihat di HP pada 27 Desember 2026: Beranda, kualitas, episode, Koleksi, Status, Riwayat kosong, Pengaturan, Pembaruan, dan mode terang. Belum dilihat: baris unduhan berjalan atau gagal, episode terkunci atau sudah diunduh, pencarian Riwayat, dan pemilih akun WhatsApp.
+
 ### Belum diuji
 
 - Pengaturan yang diringkas (`ui/settings/SettingsScreen.kt`): satu baris per pengaturan, rincian di lembar bawah, dan "Mesin unduh" pindah ke layar Pembaruan. Sudah dilihat lewat render Robolectric di Mac (terang, gelap, lanskap, huruf 200%), belum di HP.
-- Navbar "Kapsul" yang melayang (`ui/NavBar.kt`): lolos build dan tes unit, tetapi belum dilihat di HP.
 - Versi rilis dengan R8: MP3, TikTok, Instagram, PineDrama, dan APK 32-bit. Yang sudah lolos di HP (27 Desember 2026): pemasangan di atas 1.2.0, unduhan YouTube 480p utuh dengan gambar dan suara tergabung FFmpeg, serta membuka semua tab.
 - Link Shorts `2lAe1cqCOXo` di `SelfTest.kt` sekarang privat, jadi perlu diganti. yt-dlp memberi judul `youtube video #<id>` tanpa format untuk video seperti ini.
 - Mengunduh, membatalkan, dan memasang pembaruan dari layar Pembaruan, karena belum ada rilis yang lebih baru. Desain barunya (`ui/update/UpdatePanel.kt`: angka versi bergulir, panel terisi mengikuti unduhan) baru dilihat lewat render Robolectric di Mac, belum di HP.
@@ -97,6 +98,7 @@ Semua kode agy sudah dibaca, dan yang perlu sudah diperbaiki. Tugas aslinya ada 
 - Link Bagikan `shortdrama.tiktok.com/t/...` berujung ke halaman TikTok biasa. ID videonya bisa berupa cuplikan yang tidak ada di daftar episode, tetapi tetap memberi `collection_id`.
 
 **Lainnya**
+- Material memilih warna teks dari nilai warna latarnya. Di `Theme.kt`, `surfaceVariant` dan `surfaceContainer` harus berbeda; jika sama, judul di dalam kartu ikut menjadi abu-abu.
 - Kompilasi memakai `compileSdk` 37.2 dengan build-tools 36.1.0, dan Gradle 9.9.4 dengan JDK 21.
 - MIUI meminta persetujuan di HP saat memasang APK tes, dan `KEYCODE_SLEEP` tidak mematikan layarnya.
 - adb lewat Wi-Fi bisa macet saat HP tertidur. HP dipakai pemiliknya sehari-hari: jangan mengambil alih layar tanpa bertanya.
