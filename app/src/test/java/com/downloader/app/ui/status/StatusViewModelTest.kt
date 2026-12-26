@@ -1,0 +1,270 @@
+package com.downloader.app.ui.status
+
+import android.content.Intent
+import android.net.Uri
+import com.downloader.app.core.AppSettings
+import com.downloader.app.core.DownloadError
+import com.downloader.app.core.DownloadException
+import com.downloader.app.core.DownloadSpec
+import com.downloader.app.core.MediaKind
+import com.downloader.app.core.Platform
+import com.downloader.app.core.SettingsRepository
+import com.downloader.app.core.StatusItem
+import com.downloader.app.core.ThemeMode
+import com.downloader.app.core.WhatsAppAccount
+import com.downloader.app.core.WhatsAppStatusSource
+import com.downloader.app.ui.common.message
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class StatusViewModelTest {
+    private val dispatcher = StandardTestDispatcher()
+
+    private val photo1 = StatusItem("content://s/1", "1.jpg", MediaKind.IMAGE, 30L, 1000L)
+    private val video1 = StatusItem("content://s/2", "2.mp4", MediaKind.VIDEO, 20L, 2000L)
+    private val photo2 = StatusItem("content://s/3", "3.jpg", MediaKind.IMAGE, 10L, 3000L)
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(dispatcher)
+    }
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
+
+    @Test
+    fun selectsSingleInstalledAccountAndFiltersByKind() = runTest(dispatcher) {
+        val source = FakeWhatsAppStatusSource(
+            installed = setOf(WhatsAppAccount.BUSINESS),
+            access = setOf(WhatsAppAccount.BUSINESS),
+            items = mapOf(WhatsAppAccount.BUSINESS to listOf(photo1, video1, photo2)),
+        )
+        val viewModel = StatusViewModel(source, FakeSettingsRepository(), FakeEnqueuer(), dispatcher)
+
+        viewModel.refresh()
+        advanceUntilIdle()
+
+        assertEquals(listOf(WhatsAppAccount.BUSINESS), viewModel.state.value.installedAccounts)
+        assertEquals(WhatsAppAccount.BUSINESS, viewModel.state.value.selectedAccount)
+        assertEquals(listOf(photo1, video1, photo2), viewModel.state.value.visibleItems)
+
+        viewModel.selectFilter(StatusFilter.PHOTO)
+        assertEquals(listOf(photo1, photo2), viewModel.state.value.visibleItems)
+
+        viewModel.selectFilter(StatusFilter.VIDEO)
+        assertEquals(listOf(video1), viewModel.state.value.visibleItems)
+
+        viewModel.selectFilter(StatusFilter.ALL)
+        assertEquals(listOf(photo1, video1, photo2), viewModel.state.value.visibleItems)
+    }
+
+    @Test
+    fun longClickEntersSelectionModeAndTogglingLastItemExits() = runTest(dispatcher) {
+        val source = FakeWhatsAppStatusSource(
+            installed = setOf(WhatsAppAccount.PERSONAL),
+            access = setOf(WhatsAppAccount.PERSONAL),
+            items = mapOf(WhatsAppAccount.PERSONAL to listOf(photo1, video1)),
+        )
+        val viewModel = StatusViewModel(source, FakeSettingsRepository(), FakeEnqueuer(), dispatcher)
+        viewModel.refresh()
+        advanceUntilIdle()
+
+        viewModel.onItemLongClick(photo1)
+        assertTrue(viewModel.state.value.isSelectionMode)
+        assertEquals(setOf(photo1.uri), viewModel.state.value.selectedUris)
+
+        viewModel.onItemClick(video1)
+        assertEquals(setOf(photo1.uri, video1.uri), viewModel.state.value.selectedUris)
+
+        viewModel.onItemClick(photo1)
+        assertEquals(setOf(video1.uri), viewModel.state.value.selectedUris)
+        assertTrue(viewModel.state.value.isSelectionMode)
+
+        viewModel.onItemClick(video1)
+        assertTrue(viewModel.state.value.selectedUris.isEmpty())
+        assertFalse(viewModel.state.value.isSelectionMode)
+    }
+
+    @Test
+    fun selectAllRespectsCurrentFilterAndClearSelectionResets() = runTest(dispatcher) {
+        val source = FakeWhatsAppStatusSource(
+            installed = setOf(WhatsAppAccount.PERSONAL),
+            access = setOf(WhatsAppAccount.PERSONAL),
+            items = mapOf(WhatsAppAccount.PERSONAL to listOf(photo1, video1, photo2)),
+        )
+        val viewModel = StatusViewModel(source, FakeSettingsRepository(), FakeEnqueuer(), dispatcher)
+        viewModel.refresh()
+        advanceUntilIdle()
+
+        viewModel.selectFilter(StatusFilter.PHOTO)
+        viewModel.selectAll()
+        assertTrue(viewModel.state.value.isSelectionMode)
+        assertEquals(setOf(photo1.uri, photo2.uri), viewModel.state.value.selectedUris)
+
+        viewModel.clearSelection()
+        assertFalse(viewModel.state.value.isSelectionMode)
+        assertTrue(viewModel.state.value.selectedUris.isEmpty())
+    }
+
+    @Test
+    fun saveSelectedEnqueuesWithGallerySettingAndExitsSelectionMode() = runTest(dispatcher) {
+        val source = FakeWhatsAppStatusSource(
+            installed = setOf(WhatsAppAccount.PERSONAL),
+            access = setOf(WhatsAppAccount.PERSONAL),
+            items = mapOf(WhatsAppAccount.PERSONAL to listOf(photo1, video1)),
+        )
+        val settings = FakeSettingsRepository(AppSettings(galleryPlatforms = emptySet()))
+        val enqueuer = FakeEnqueuer()
+        val viewModel = StatusViewModel(source, settings, enqueuer, dispatcher)
+        viewModel.refresh()
+        advanceUntilIdle()
+
+        viewModel.onItemLongClick(photo1)
+        viewModel.onItemClick(video1)
+        viewModel.saveSelected()
+        advanceUntilIdle()
+
+        assertEquals(2, enqueuer.enqueued.size)
+        assertTrue(enqueuer.enqueued.all { it.platform == Platform.WHATSAPP && !it.toGallery })
+        assertEquals(listOf(photo1.uri, video1.uri), enqueuer.enqueued.map { it.sourceUrl })
+        assertFalse(viewModel.state.value.isSelectionMode)
+        assertTrue(viewModel.state.value.selectedUris.isEmpty())
+        assertEquals("Menyimpan 2 status", viewModel.state.value.message)
+    }
+
+    @Test
+    fun savePreviewEnqueuesSingleItemAndClosesPreview() = runTest(dispatcher) {
+        val source = FakeWhatsAppStatusSource(
+            installed = setOf(WhatsAppAccount.PERSONAL),
+            access = setOf(WhatsAppAccount.PERSONAL),
+            items = mapOf(WhatsAppAccount.PERSONAL to listOf(photo1)),
+        )
+        val enqueuer = FakeEnqueuer()
+        val viewModel = StatusViewModel(source, FakeSettingsRepository(), enqueuer, dispatcher)
+        viewModel.refresh()
+        advanceUntilIdle()
+
+        viewModel.onItemClick(photo1)
+        assertEquals(photo1, viewModel.state.value.previewItem)
+
+        viewModel.savePreview()
+        advanceUntilIdle()
+
+        assertEquals(1, enqueuer.enqueued.size)
+        assertTrue(enqueuer.enqueued.single().toGallery)
+        assertNull(viewModel.state.value.previewItem)
+        assertEquals("Menyimpan 1 status", viewModel.state.value.message)
+    }
+
+    @Test
+    fun switchingAccountClearsSelectionAndLoadsNewItems() = runTest(dispatcher) {
+        val source = FakeWhatsAppStatusSource(
+            installed = setOf(WhatsAppAccount.PERSONAL, WhatsAppAccount.BUSINESS),
+            access = setOf(WhatsAppAccount.PERSONAL, WhatsAppAccount.BUSINESS),
+            items = mapOf(
+                WhatsAppAccount.PERSONAL to listOf(photo1),
+                WhatsAppAccount.BUSINESS to listOf(video1),
+            ),
+        )
+        val viewModel = StatusViewModel(source, FakeSettingsRepository(), FakeEnqueuer(), dispatcher)
+        viewModel.refresh()
+        advanceUntilIdle()
+
+        viewModel.onItemLongClick(photo1)
+        viewModel.selectAccount(WhatsAppAccount.BUSINESS)
+        advanceUntilIdle()
+
+        assertEquals(WhatsAppAccount.BUSINESS, viewModel.state.value.selectedAccount)
+        assertFalse(viewModel.state.value.isSelectionMode)
+        assertTrue(viewModel.state.value.selectedUris.isEmpty())
+        assertEquals(listOf(video1), viewModel.state.value.items)
+    }
+
+    @Test
+    fun refreshPrunesRemovedItemsFromSelectionAndPreview() = runTest(dispatcher) {
+        val source = FakeWhatsAppStatusSource(
+            installed = setOf(WhatsAppAccount.PERSONAL),
+            access = setOf(WhatsAppAccount.PERSONAL),
+            items = mapOf(WhatsAppAccount.PERSONAL to listOf(photo1, video1)),
+        )
+        val viewModel = StatusViewModel(source, FakeSettingsRepository(), FakeEnqueuer(), dispatcher)
+        viewModel.refresh()
+        advanceUntilIdle()
+
+        viewModel.onItemLongClick(photo1)
+        viewModel.onItemClick(video1)
+
+        source.items = mapOf(WhatsAppAccount.PERSONAL to listOf(video1))
+        viewModel.refresh()
+        advanceUntilIdle()
+
+        assertEquals(setOf(video1.uri), viewModel.state.value.selectedUris)
+        assertTrue(viewModel.state.value.isSelectionMode)
+    }
+
+    @Test
+    fun saveErrorSurfacesDownloadErrorMessage() = runTest(dispatcher) {
+        val source = FakeWhatsAppStatusSource(
+            installed = setOf(WhatsAppAccount.PERSONAL),
+            access = setOf(WhatsAppAccount.PERSONAL),
+            items = mapOf(WhatsAppAccount.PERSONAL to listOf(photo1)),
+        )
+        val enqueuer = FakeEnqueuer(error = DownloadException(DownloadError.STORAGE_FULL, "full"))
+        val viewModel = StatusViewModel(source, FakeSettingsRepository(), enqueuer, dispatcher)
+        viewModel.refresh()
+        advanceUntilIdle()
+
+        viewModel.onItemLongClick(photo1)
+        viewModel.saveSelected()
+        advanceUntilIdle()
+
+        assertEquals(DownloadError.STORAGE_FULL.message(), viewModel.state.value.message)
+        assertFalse(viewModel.state.value.isSaving)
+    }
+
+    private class FakeWhatsAppStatusSource(
+        var installed: Set<WhatsAppAccount>,
+        var access: Set<WhatsAppAccount>,
+        var items: Map<WhatsAppAccount, List<StatusItem>>,
+    ) : WhatsAppStatusSource {
+        override fun isInstalled(account: WhatsAppAccount): Boolean = account in installed
+        override fun accessIntent(account: WhatsAppAccount): Intent = error("Unused in JVM test")
+        override fun grantAccess(account: WhatsAppAccount, folder: Uri): Boolean = false
+        override fun hasAccess(account: WhatsAppAccount): Boolean = account in access
+        override suspend fun list(account: WhatsAppAccount): List<StatusItem> = items[account].orEmpty()
+    }
+
+    private class FakeSettingsRepository(initial: AppSettings = AppSettings()) : SettingsRepository {
+        private val flow = MutableStateFlow(initial)
+        override val settings: Flow<AppSettings> = flow
+        override suspend fun setSaveToGallery(platform: Platform, enabled: Boolean) = Unit
+        override suspend fun setPreferredHeight(height: Int) = Unit
+        override suspend fun setWifiOnly(enabled: Boolean) = Unit
+        override suspend fun setTheme(theme: ThemeMode) = Unit
+    }
+
+    private class FakeEnqueuer(private val error: Throwable? = null) : StatusEnqueuer {
+        val enqueued = mutableListOf<DownloadSpec>()
+        override suspend fun enqueue(specs: List<DownloadSpec>) {
+            error?.let { throw it }
+            enqueued.addAll(specs)
+        }
+    }
+}

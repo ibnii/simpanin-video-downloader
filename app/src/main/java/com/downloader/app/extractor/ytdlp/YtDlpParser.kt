@@ -1,0 +1,118 @@
+package com.downloader.app.extractor.ytdlp
+
+import com.downloader.app.core.GalleryItem
+import com.downloader.app.core.MediaKind
+import com.downloader.app.core.ParsedLink
+import com.downloader.app.core.Platform
+import com.downloader.app.core.QualityOption
+import com.downloader.app.core.ResolvedMedia
+import com.downloader.app.extractor.array
+import com.downloader.app.extractor.int
+import com.downloader.app.extractor.string
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+
+/** Selectors written by [parseMedia] and read by [YtDlpExtractor.download]. */
+internal sealed interface Selector {
+    data class Video(val height: Int?) : Selector
+    data class Audio(val format: String) : Selector
+
+    /** Zero-based entry of a post, and zero-based picture inside that entry (null: its best picture). */
+    data class Image(val entry: Int, val picture: Int?) : Selector
+    data class EntryVideo(val entry: Int) : Selector
+
+    fun encode(): String = when (this) {
+        is Video -> "video:${height ?: "best"}"
+        is Audio -> "audio:$format"
+        is Image -> "image:$entry:${picture ?: "best"}"
+        is EntryVideo -> "entry:$entry"
+    }
+
+    companion object {
+        fun decode(text: String): Selector {
+            val parts = text.split(':')
+            return when (parts[0]) {
+                "video" -> Video(parts[1].toIntOrNull())
+                "audio" -> Audio(parts[1])
+                "image" -> Image(parts[1].toInt(), parts[2].toIntOrNull())
+                "entry" -> EntryVideo(parts[1].toInt())
+                else -> error("Unknown selector $text")
+            }
+        }
+    }
+}
+
+internal fun parseMedia(json: JsonObject, link: ParsedLink): ResolvedMedia? {
+    val isPost = json.string("_type") == "playlist"
+    val entries = if (isPost) json.array("entries") else listOf(json)
+    val title = listOfNotNull(json.string("description"), json.string("title"))
+        .let { if (link.platform == Platform.INSTAGRAM) it else it.reversed() }
+        .firstNotNullOfOrNull { text -> text.lineSequence().map(String::trim).firstOrNull(String::isNotEmpty) }
+        ?.take(120) ?: link.platform.label
+
+    if (!isPost && json.hasVideo()) {
+        return ResolvedMedia.Single(
+            platform = link.platform,
+            sourceUrl = link.url,
+            title = title,
+            thumbnailUrl = json.thumbnails().lastOrNull(),
+            author = json.string("uploader") ?: json.string("channel"),
+            durationSeconds = json.int("duration"),
+            options = qualityOptions(json),
+        )
+    }
+
+    val items = entries.flatMapIndexed { index, entry ->
+        val pictures = entry.photoPictures()
+        when {
+            entry.hasVideo() -> listOf(
+                GalleryItem(Selector.EntryVideo(index).encode(), MediaKind.VIDEO, entry.thumbnails().lastOrNull()),
+            )
+            pictures.isNotEmpty() -> pictures.mapIndexed { picture, url ->
+                GalleryItem(Selector.Image(index, picture).encode(), MediaKind.IMAGE, url)
+            }
+            else -> entry.thumbnails().takeLast(1).map { url ->
+                GalleryItem(Selector.Image(index, null).encode(), MediaKind.IMAGE, url)
+            }
+        }
+    }
+    if (items.isEmpty()) return null
+    return ResolvedMedia.Gallery(link.platform, link.url, title, items.first().thumbnailUrl, items)
+}
+
+internal fun imageUrl(json: JsonObject, selector: Selector.Image): String? {
+    val entry = if (json.string("_type") == "playlist") json.array("entries").getOrNull(selector.entry) else json
+    return if (selector.picture == null) entry.thumbnails().lastOrNull() else entry.photoPictures().getOrNull(selector.picture)
+}
+
+private fun qualityOptions(json: JsonObject): List<QualityOption> {
+    // The short side is what people call 1080p, also for vertical videos.
+    val heights = json.array("formats").filter(JsonElement::isVideoFormat)
+        .mapNotNull { format -> listOfNotNull(format.int("width"), format.int("height")).minOrNull() }
+        .filter { it >= 144 }.distinct().sortedDescending()
+    val videos = if (heights.isEmpty()) {
+        listOf(QualityOption(Selector.Video(null).encode(), "Terbaik", MediaKind.VIDEO, null))
+    } else {
+        heights.map { QualityOption(Selector.Video(it).encode(), "${it}p", MediaKind.VIDEO, it) }
+    }
+    val hasAudio = json.array("formats").any { it.string("acodec") != "none" }
+    return videos + if (!hasAudio) emptyList() else listOf(
+        QualityOption(Selector.Audio("m4a").encode(), "Audio M4A", MediaKind.AUDIO, null),
+        QualityOption(Selector.Audio("mp3").encode(), "Audio MP3", MediaKind.AUDIO, null),
+    )
+}
+
+private fun JsonElement.isVideoFormat(): Boolean = string("vcodec") != "none" && string("ext") != "mhtml"
+
+private fun JsonElement.hasVideo(): Boolean = array("formats").any(JsonElement::isVideoFormat)
+
+private fun JsonElement?.thumbnails(): List<String> = array("thumbnails").mapNotNull { it.string("url") }
+
+/** Pictures of a TikTok photo post, marked by our tiktokphoto.py plugin. yt-dlp reorders thumbnails, so sort by id. */
+private fun JsonElement?.photoPictures(): List<String> = array("thumbnails")
+    .mapNotNull { item ->
+        val number = item.string("id")?.removePrefix("photo-")?.takeIf { item.string("id")!!.startsWith("photo-") }?.toIntOrNull()
+        val url = item.string("url")
+        if (number == null || url == null) null else number to url
+    }
+    .sortedBy { it.first }.map { it.second }

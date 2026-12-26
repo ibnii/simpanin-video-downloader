@@ -1,0 +1,103 @@
+package com.downloader.app.data
+
+import androidx.room.withTransaction
+import com.downloader.app.core.DownloadError
+import com.downloader.app.core.DownloadRecord
+import com.downloader.app.core.DownloadRepository
+import com.downloader.app.core.DownloadSpec
+import com.downloader.app.core.Platform
+import com.downloader.app.core.StoredMedia
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+class RoomDownloadRepository(
+    private val database: AppDatabase,
+) : DownloadRepository {
+
+    private val dao = database.downloadDao()
+
+    override fun observeAll(): Flow<List<DownloadRecord>> =
+        dao.observeAll().map { entities -> entities.map(DownloadEntity::toRecord) }
+
+    override suspend fun get(id: Long): DownloadRecord? =
+        dao.getById(id)?.toRecord()
+
+    override suspend fun enqueue(specs: List<DownloadSpec>): List<Long> {
+        if (specs.isEmpty()) return emptyList()
+        val createdAt = System.currentTimeMillis()
+        return dao.insertAll(specs.map { it.toEntity(createdAt) })
+    }
+
+    override suspend fun claimNext(platforms: Set<Platform>): DownloadRecord? = database.withTransaction {
+        val next = dao.findOldestQueued(platforms.map(Platform::name)) ?: return@withTransaction null
+        if (dao.markRunning(next.id) != 1) return@withTransaction null
+        dao.getById(next.id)?.toRecord()
+    }
+
+    override suspend fun setProgress(id: Long, progress: Int?) {
+        dao.setProgress(id, progress?.coerceIn(0, 100))
+    }
+
+    override suspend fun markDone(id: Long, media: StoredMedia): Boolean =
+        dao.markDone(
+            id = id,
+            uri = media.uri,
+            inGallery = media.inGallery,
+            sizeBytes = media.sizeBytes,
+            mimeType = media.mimeType,
+            platform = media.meta.platform.name,
+            kind = media.meta.kind.name,
+            folder = media.meta.folder,
+            fileName = media.meta.fileName,
+            extension = media.meta.extension,
+        ) > 0
+
+    override suspend fun markFailed(id: Long, error: DownloadError): Boolean =
+        dao.markFailed(id, error.name) > 0
+
+    override suspend fun cancel(ids: List<Long>) {
+        if (ids.isEmpty()) return
+        database.withTransaction {
+            ids.distinct().chunked(MAX_SQL_IDS).forEach { chunk ->
+                dao.cancel(chunk)
+            }
+        }
+    }
+
+    override suspend fun retry(ids: List<Long>) {
+        if (ids.isEmpty()) return
+        database.withTransaction {
+            ids.distinct().chunked(MAX_SQL_IDS).forEach { chunk ->
+                dao.retry(chunk)
+            }
+        }
+    }
+
+    override suspend fun requeueInterrupted() {
+        dao.requeueInterrupted()
+    }
+
+    override suspend fun updateMedia(id: Long, media: StoredMedia) {
+        dao.updateMedia(
+            id = id,
+            uri = media.uri,
+            inGallery = media.inGallery,
+            sizeBytes = media.sizeBytes,
+            mimeType = media.mimeType,
+            platform = media.meta.platform.name,
+            kind = media.meta.kind.name,
+            folder = media.meta.folder,
+            fileName = media.meta.fileName,
+            extension = media.meta.extension,
+        )
+    }
+
+    override suspend fun delete(id: Long) {
+        dao.delete(id)
+    }
+
+    private companion object {
+        // Stay below SQLite's 999 bind parameter limit on older Android builds.
+        const val MAX_SQL_IDS = 900
+    }
+}

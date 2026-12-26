@@ -1,0 +1,60 @@
+package com.downloader.app.core
+
+enum class Platform(val label: String) {
+    YOUTUBE("YouTube"),
+    TIKTOK("TikTok"),
+    PINEDRAMA("PineDrama"),
+    INSTAGRAM("Instagram"),
+    WHATSAPP("WhatsApp"),
+}
+
+enum class MediaKind { VIDEO, IMAGE, AUDIO }
+
+/** What a pasted link turned out to contain. */
+sealed interface ResolvedMedia {
+    val platform: Platform
+    val sourceUrl: String
+    val title: String
+    val thumbnailUrl: String?
+
+    /** One video (or its audio) with a choice of qualities. */
+    data class Single(
+        override val platform: Platform,
+        override val sourceUrl: String,
+        override val title: String,
+        override val thumbnailUrl: String?,
+        val author: String?,
+        val durationSeconds: Int?,
+        val options: List<QualityOption>,
+    ) : ResolvedMedia
+
+    /** A post with one or more photos and videos. */
+    data class Gallery(
+        override val platform: Platform,
+        override val sourceUrl: String,
+        override val title: String,
+        override val thumbnailUrl: String?,
+        val items: List<GalleryItem>,
+    ) : ResolvedMedia
+
+    /** A drama with many episodes. */
+    data class Series(
+        override val platform: Platform,
+        override val sourceUrl: String,
+        override val title: String,
+        override val thumbnailUrl: String?,
+        val collectionId: String,
+        val episodes: List<Episode>,
+    ) : ResolvedMedia
+}
+
+/** [selector] is opaque to the UI: the extractor that produced it knows how to read it. */
+data class QualityOption(val selector: String, val label: String, val kind: MediaKind, val height: Int?)
+
+data class GalleryItem(val selector: String, val kind: MediaKind, val thumbnailUrl: String?)
+
+data class Episode(val videoId: String, val number: Int, val access: EpisodeAccess) {
+    val isDownloadable: Boolean get() = access != EpisodeAccess.LOCKED
+}
+
+enum class EpisodeAccess { FREE, LIMITED_FREE, PURCHASED, LOCKED }

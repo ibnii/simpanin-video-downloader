@@ -1,0 +1,76 @@
+package com.downloader.app
+
+import android.content.Context
+import android.util.Log
+import com.downloader.app.core.DownloadRepository
+import com.downloader.app.core.MediaExtractor
+import com.downloader.app.core.MediaStorage
+import com.downloader.app.core.ParsedLink
+import com.downloader.app.core.ResolvedMedia
+import com.downloader.app.core.SettingsRepository
+import com.downloader.app.core.WhatsAppStatusSource
+import com.downloader.app.data.AppDatabase
+import com.downloader.app.data.DataStoreSettingsRepository
+import com.downloader.app.data.RoomDownloadRepository
+import com.downloader.app.download.DownloadManager
+import com.downloader.app.download.DownloadRunner
+import com.downloader.app.extractor.LinkExpander
+import com.downloader.app.extractor.pinedrama.PineDramaExtractor
+import com.downloader.app.extractor.ytdlp.YtDlpEngine
+import com.downloader.app.extractor.ytdlp.YtDlpExtractor
+import com.downloader.app.storage.AndroidMediaStorage
+import com.downloader.app.whatsapp.SafWhatsAppStatusSource
+import com.downloader.app.whatsapp.WhatsAppExtractor
+import com.yausername.youtubedl_android.YoutubeDLException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import okhttp3.OkHttpClient
+import java.io.File
+import java.util.concurrent.TimeUnit
+
+class AppContainer(context: Context) {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    private val http = OkHttpClient.Builder()
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .build()
+
+    val settings: SettingsRepository = DataStoreSettingsRepository(context)
+    val downloads: DownloadRepository = RoomDownloadRepository(AppDatabase.create(context))
+    val storage: MediaStorage = AndroidMediaStorage(context)
+    val statuses: WhatsAppStatusSource = SafWhatsAppStatusSource(context)
+    val engine = YtDlpEngine(context)
+
+    private val extractors: List<MediaExtractor> = listOf(
+        YtDlpExtractor(engine, http),
+        PineDramaExtractor(http),
+        WhatsAppExtractor(context),
+    )
+
+    val runner = DownloadRunner(downloads, storage, extractors, File(context.cacheDir, "work"))
+    val manager = DownloadManager(context, downloads, storage, settings, runner)
+
+    /** Completes once leftovers of a previous process are queued again. Workers wait for it. */
+    val ready = scope.launch { downloads.requeueInterrupted() }
+
+    fun prepareEngine() {
+        scope.launch {
+            try {
+                engine.prepare()
+            } catch (e: YoutubeDLException) {
+                // The first download tries again and reports the problem to the user.
+                Log.w("AppContainer", "Engine is not ready yet", e)
+            }
+        }
+    }
+
+    private val expander = LinkExpander(http)
+
+    suspend fun resolve(link: ParsedLink): ResolvedMedia {
+        val target = expander.expand(link)
+        return extractors.first { target.platform in it.platforms }.resolve(target)
+    }
+}

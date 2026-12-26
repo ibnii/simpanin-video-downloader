@@ -1,0 +1,111 @@
+# Catatan serah terima
+
+Terakhir diperbarui: 27 Desember 2026, versi 1.0.0.
+
+## Keadaan sekarang
+
+Semua fase di `PLAN.md` selesai. APK rilis dibuat di `dist/` (tidak masuk git) dan versi arm64 terpasang di HP pemilik (Xiaomi 23049PCD8G, Android 15).
+
+Lolos: 68 tes unit. 17 tes instrumentasi (Room, DataStore, penyimpanan) lolos di HP sebelum layar dibuat, dan belum diulang sejak paket debug menjadi `com.downloader.app.debug`.
+
+### Terbukti di HP
+
+| Bagian | Bukti |
+|---|---|
+| PineDrama | Link Bagikan asli → 48 episode → unduh → simpan → pindah galeri/pribadi → hapus. Sampai 1080p |
+| YouTube | 480p utuh dan audio MP3 lewat antrean; potongan 1080p tergabung di Fase 0 |
+| TikTok | Video, dan postingan 1 foto |
+| Instagram | Reel, 7 foto carousel, 3 video carousel |
+| Batal | Tanpa sisa file maupun proses |
+| Latar belakang | Unduhan tetap berjalan dengan aplikasi ditutup dan layar mati |
+| Layar | Beranda, pemilih episode, Riwayat, Status (belum berizin), Pengaturan |
+
+### Belum diuji
+
+- Menyimpan status WhatsApp dari folder asli. Pemilih folder sudah terbuka di `.Statuses`, tetapi izinnya harus ditekan pemilik HP.
+- Video YouTube 1080p utuh lewat aplikasi. Opsi yang sama lolos di Mac.
+- `EndToEndTest` (dibuat terakhir, belum pernah dijalankan; pemasangan APK tesnya ditolak di HP).
+- TikTok slideshow berisi banyak foto, mode "Hanya lewat Wi-Fi", APK 32-bit, versi rilis lewat layar.
+
+## Cara kerja
+
+```
+link → parseLink → AppContainer.resolve (LinkExpander → extractor) → ResolvedMedia
+     → layar memilih → DownloadSpecs → DownloadManager.enqueue → Room (antrean)
+     → DownloadWorker → DownloadRunner → extractor.download → MediaStorage.save
+```
+
+| Folder di `app/src/main/java/com/downloader/app/` | Isi | Dibuat oleh |
+|---|---|---|
+| `core/` | Kontrak, model, `DownloadSpecs` | Claude |
+| `core/link/` | Pengenal link, pembersih nama file | agy A4 |
+| `data/` | Room dan DataStore | agy A1 |
+| `storage/` | MediaStore dan folder pribadi | agy A2 |
+| `whatsapp/` | Folder status lewat SAF | agy A3 |
+| `extractor/` | yt-dlp dan PineDrama | Claude |
+| `download/` | Antrean, worker, notifikasi | Claude |
+| `ui/home`, `ui/settings` | Beranda dan Pengaturan | agy B1 |
+| `ui/episodes` | Pemilih episode | agy B2 |
+| `ui/status` | Status WhatsApp | agy B3 |
+| `ui/downloads` | Riwayat | agy B4 |
+| `ui/common`, `ui/MainScreen.kt` | Tema, komponen, navigasi | Claude |
+
+Semua kode agy sudah dibaca, dan yang perlu sudah diperbaiki. Tugas aslinya ada di `docs/tasks/`.
+
+## Keputusan
+
+- Android saja. KMP dan Flutter sudah dibahas dan ditolak untuk versi 1. `core/link` dan logika PineDrama sengaja tanpa ketergantungan Android supaya bisa dipindah.
+- Dependensi dirangkai manual di `AppContainer`, tanpa Hilt dan tanpa pustaka navigasi.
+- Galeri mati berarti file di folder pribadi aplikasi, yang ikut terhapus saat uninstall. Perubahan tombol hanya berlaku untuk unduhan berikutnya.
+- Episode PineDrama hanya bisa diunduh jika `is_limited_free`, sudah dibeli, atau `is_paid` jelas false. Tanda yang tidak lengkap dianggap terkunci, dan aksesnya dicek ulang tepat sebelum diunduh. Jangan dilonggarkan untuk membuka episode berbayar.
+- Status WhatsApp memakai pekerjaan WorkManager terpisah (`downloads-local`) yang tidak menunggu internet.
+- R8 dimatikan: hampir semua ukuran APK adalah Python dan FFmpeg.
+- Build debug memakai akhiran paket `.debug`, jadi bisa berdampingan dengan versi rilis.
+
+## Jebakan yang sudah ditemukan
+
+**yt-dlp di Android**
+- `youtubedl-android` 0.18.1 membawa Python 3.12, QuickJS, dan yt-dlp 2025.11.12 yang terlalu tua. `YtDlpEngine` memperbaruinya saat aplikasi dibuka, lalu mengecek tiap 2 hari.
+- `curl_cffi` tidak ada di Android. Uji link di Mac harus tanpa pustaka itu supaya mewakili HP.
+- Bug FFmpeg `libc++_shared.so` (issue 369) tidak muncul jika FFmpeg dijalankan lewat yt-dlp, karena file itu ada di paket Python.
+- Membaca link YouTube butuh sekitar 30 detik di HP karena QuickJS. `ytplayercache.py` menyalakan cache bawaan yt-dlp yang nonaktif, hasilnya sekitar 11 detik. Plugin ini hanya dimuat untuk YouTube.
+- Unduhan memakai ulang data pratinjau lewat `--load-info-json`, supaya link tidak dibaca dua kali.
+- yt-dlp tidak mengenal link TikTok `/photo/`. `tiktokphoto.py` menaruh fotonya di `thumbnails` dengan id `photo-N`.
+- `--plugin-dirs` menunjuk ke folder induk: `<dir>/<nama>/yt_dlp_plugins/extractor/`.
+- YouTube ("not a bot") dan Instagram ("empty media response") kadang menolak sesaat. `retryWhenRefused` mencoba ulang.
+
+**PineDrama** (`api.tiktokv.com`, tidak resmi, bisa berubah kapan saja)
+- Wajib `aid=845221` dan `app_name=tiktok_drama`. Dengan identitas TikTok, URL video ditolak.
+- `video_ids` harus angka di JSON, maksimal 5 per permintaan. ID 64-bit jangan pernah lewat `Double`.
+- Link Bagikan `shortdrama.tiktok.com/t/...` berujung ke halaman TikTok biasa. ID videonya bisa berupa cuplikan yang tidak ada di daftar episode, tetapi tetap memberi `collection_id`.
+
+**Lainnya**
+- Kompilasi memakai `compileSdk` 37.2 dengan build-tools 36.1.0, dan Gradle 9.9.4 dengan JDK 21.
+- MIUI meminta persetujuan di HP saat memasang APK tes, dan `KEYCODE_SLEEP` tidak mematikan layarnya.
+- adb lewat Wi-Fi bisa macet saat HP tertidur. HP dipakai pemiliknya sehari-hari: jangan mengambil alih layar tanpa bertanya.
+
+## Menguji di HP
+
+Uji alur lengkap tanpa mengambil alih layar. Pilihan: `pinedrama, youtube, 1080, audio, resolve, tiktokfoto, tiktok, instagram, carousel, batal`. Semua file uji dihapus lagi.
+
+```bash
+adb shell am instrument -w -e links tiktok,instagram com.downloader.app.debug.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+Cara lain adalah membuka ikon "Uji Downloader" dari versi debug.
+
+## Rilis
+
+- `downloader-release.keystore` dan `keystore.properties` hanya ada di mesin pemilik dan diabaikan git. Tanpa keduanya, APK baru tidak bisa dipasang sebagai pembaruan. Jangan dibuat ulang jika sudah ada.
+- Naikkan `versionCode` dan `versionName` di `app/build.gradle.kts` sebelum membuat rilis baru.
+- `youtubedl-android` berlisensi GPL-3.0: jika APK dibagikan ke orang lain, kode sumbernya harus ikut disediakan.
+
+## Bekerja dengan agy
+
+Pemilik proyek ingin pekerjaan ringan dikerjakan `agy` dengan Gemini Helium High, boleh beberapa sekaligus, lalu diperiksa Claude:
+
+```bash
+agy -p "Baca AGENTS.md dan docs/tasks/<tugas>.md, lalu kerjakan." --model gemini-helium-high --mode accept-edits --output-format json
+```
+
+Beri tiap agen folder sendiri, bekukan kontrak di `core/` lebih dulu, dan jalankan Gradle hanya dari satu tempat.

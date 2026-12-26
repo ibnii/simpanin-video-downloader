@@ -1,0 +1,114 @@
+package com.downloader.app.ui.settings
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.downloader.app.core.AppSettings
+import com.downloader.app.core.Platform
+import com.downloader.app.core.SettingsRepository
+import com.downloader.app.core.ThemeMode
+import com.downloader.app.extractor.ytdlp.YtDlpEngine
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+data class SettingsUiState(
+    val settings: AppSettings = AppSettings(),
+    val engineVersion: String? = null,
+    val isUpdatingEngine: Boolean = false,
+    val pendingMessage: String? = null,
+)
+
+class SettingsViewModel(
+    private val settingsRepository: SettingsRepository,
+    private val applyNetworkSetting: suspend () -> Unit,
+    private val readEngineVersion: suspend () -> String?,
+    private val updateEngine: suspend () -> YtDlpEngine.UpdateResult,
+) : ViewModel() {
+    private val _state = MutableStateFlow(SettingsUiState())
+    val state: StateFlow<SettingsUiState> = _state.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            settingsRepository.settings.collect { settings ->
+                _state.update { it.copy(settings = settings) }
+            }
+        }
+        viewModelScope.launch {
+            val version = loadVersion()
+            _state.update { it.copy(engineVersion = version) }
+        }
+    }
+
+    fun setSaveToGallery(platform: Platform, enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setSaveToGallery(platform, enabled)
+        }
+    }
+
+    fun setPreferredHeight(height: Int) {
+        viewModelScope.launch {
+            settingsRepository.setPreferredHeight(height)
+        }
+    }
+
+    fun setWifiOnly(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setWifiOnly(enabled)
+            applyNetworkSetting()
+        }
+    }
+
+    fun setTheme(theme: ThemeMode) {
+        viewModelScope.launch {
+            settingsRepository.setTheme(theme)
+        }
+    }
+
+    fun onUpdateEngineClick() {
+        if (_state.value.isUpdatingEngine) return
+        viewModelScope.launch {
+            _state.update { it.copy(isUpdatingEngine = true) }
+            val result = try {
+                updateEngine()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                YtDlpEngine.UpdateResult.FAILED
+            }
+            val version = if (result == YtDlpEngine.UpdateResult.UPDATED || result == YtDlpEngine.UpdateResult.ALREADY_LATEST) {
+                loadVersion() ?: _state.value.engineVersion
+            } else {
+                _state.value.engineVersion
+            }
+            _state.update {
+                it.copy(
+                    engineVersion = version,
+                    isUpdatingEngine = false,
+                    pendingMessage = result.message(),
+                )
+            }
+        }
+    }
+
+    fun onMessageConsumed() {
+        _state.update { it.copy(pendingMessage = null) }
+    }
+
+    private suspend fun loadVersion(): String? = try {
+        readEngineVersion()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun YtDlpEngine.UpdateResult.message(): String = when (this) {
+        YtDlpEngine.UpdateResult.UPDATED -> "Mesin unduh sudah diperbarui"
+        YtDlpEngine.UpdateResult.ALREADY_LATEST -> "Mesin unduh sudah versi terbaru"
+        YtDlpEngine.UpdateResult.BUSY -> "Tunggu unduhan selesai dulu"
+        YtDlpEngine.UpdateResult.FAILED -> "Gagal memperbarui. Periksa internet, lalu coba lagi"
+    }
+}

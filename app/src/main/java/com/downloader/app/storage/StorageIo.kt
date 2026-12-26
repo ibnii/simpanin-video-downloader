@@ -1,0 +1,33 @@
+package com.downloader.app.storage
+
+import com.downloader.app.core.link.sanitizeFileName
+import java.io.InputStream
+import java.io.OutputStream
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+
+private const val COPY_BUFFER_BYTES = 64 * 1024
+
+internal fun sanitizeFolder(folder: String?): String? {
+    val raw = folder?.takeIf { it.isNotBlank() } ?: return null
+    return sanitizeFileName(raw).takeIf { it.isNotBlank() }
+}
+
+internal fun formatFileName(baseName: String, extension: String, suffix: Int = 0): String {
+    val indexedBase = if (suffix > 0) "$baseName ($suffix)" else baseName
+    return if (extension.isNotEmpty()) "$indexedBase.$extension" else indexedBase
+}
+
+internal suspend fun copyCancellable(input: InputStream, output: OutputStream): Long {
+    val buffer = ByteArray(COPY_BUFFER_BYTES)
+    var totalBytes = 0L
+    while (true) {
+        currentCoroutineContext().ensureActive()
+        val read = input.read(buffer)
+        if (read < 0) break
+        output.write(buffer, 0, read)
+        totalBytes += read
+    }
+    output.flush()
+    return totalBytes
+}
