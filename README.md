@@ -32,7 +32,9 @@ The app itself is in Indonesian.
 ## Features
 
 - **You decide what reaches the gallery.** One switch per platform. When it is off, files stay inside the app. You can move a file in or out later.
-- **Share to download.** Use the Share button in another app, or copy a link and tap *Tempel link*.
+- **Share to download.** Use the Share button in another app, or copy a link and tap *Tempel*.
+- **Easy to continue a drama.** Episodes you already have are marked, and one tap selects the next six.
+- **A collection by platform.** Everything you saved is sorted by where it came from, with dramas grouped by title.
 - **Downloads continue in the background**, also with the screen off. Two run at a time and the rest wait in line.
 - **One failed episode does not stop the others.** Retry only the ones that failed.
 - **The download engine updates itself**, so many site changes do not need a new APK.
@@ -46,7 +48,7 @@ Requires Android 10 or newer. There is no Play Store version.
 2. Download the `arm64-v8a` APK for almost any recent phone, or `armeabi-v7a` for older ones.
 3. Open the file and allow installs from that source if Android asks.
 
-To update, install the newer APK over the old one. Do not uninstall first, because that deletes files kept outside the gallery. The app does not announce new versions, so check the releases page from time to time.
+From version 1.2.0, you can check for and install updates in **Pengaturan > Pembaruan Simpanin**. It checks when you open that page and does not send notifications. From an older version, install the newer APK over the old one. Do not uninstall first, because that deletes files kept outside the gallery.
 
 The APK is close to 90 MB because it carries its own Python and FFmpeg.
 
