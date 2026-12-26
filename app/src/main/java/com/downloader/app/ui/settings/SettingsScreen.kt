@@ -3,41 +3,46 @@ package com.downloader.app.ui.settings
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -56,6 +61,7 @@ import com.downloader.app.ui.update.UpdateScreen
 import com.downloader.app.ui.update.UpdateStatus
 import com.downloader.app.ui.update.rememberUpdateViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
@@ -98,6 +104,14 @@ fun SettingsScreen(
             onBack = { onUpdateOpenChange(false) },
             showMessage = showMessage,
             modifier = modifier,
+            footer = {
+                EngineSection(
+                    version = state.engineVersion,
+                    isUpdating = state.isUpdatingEngine,
+                    onUpdate = viewModel::onUpdateEngineClick,
+                    modifier = Modifier.padding(top = 24.dp),
+                )
+            },
         )
         return
     }
@@ -111,10 +125,11 @@ fun SettingsScreen(
         onPreferredHeightChange = viewModel::setPreferredHeight,
         onWifiOnlyChange = viewModel::setWifiOnly,
         onThemeChange = viewModel::setTheme,
-        onUpdateEngineClick = viewModel::onUpdateEngineClick,
         modifier = modifier,
     )
 }
+
+private enum class SettingsSheet { GALLERY, QUALITY, THEME }
 
 @Composable
 private fun SettingsContent(
@@ -126,10 +141,10 @@ private fun SettingsContent(
     onPreferredHeightChange: (Int) -> Unit,
     onWifiOnlyChange: (Boolean) -> Unit,
     onThemeChange: (ThemeMode) -> Unit,
-    onUpdateEngineClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var showQualityDialog by remember { mutableStateOf(false) }
+    var sheet by rememberSaveable { mutableStateOf<SettingsSheet?>(null) }
+    val settings = state.settings
 
     Column(
         modifier = modifier
@@ -137,129 +152,99 @@ private fun SettingsContent(
             .padding(bottom = 24.dp + LocalBottomBarSpace.current),
     ) {
         ScreenTitle("Pengaturan")
+        if (settings == null) return@Column
 
-        SectionTitle("Simpan ke galeri")
-        Platform.entries.forEach { platform ->
+        SettingsGroup("Unduhan") {
+            LinkRow("Simpan ke galeri", gallerySummary(settings.galleryPlatforms), { sheet = SettingsSheet.GALLERY })
+            HorizontalDivider()
+            LinkRow("Kualitas video utama", "${settings.preferredHeight}p", { sheet = SettingsSheet.QUALITY })
+            HorizontalDivider()
             SwitchRow(
-                label = platform.label,
-                checked = platform in state.settings.galleryPlatforms,
-                onCheckedChange = { enabled -> onSaveToGalleryChange(platform, enabled) },
+                label = "Hanya lewat Wi-Fi",
+                detail = "Unduhan menunggu sampai ada Wi-Fi",
+                checked = settings.wifiOnly,
+                onCheckedChange = onWifiOnlyChange,
             )
         }
-        Text(
-            text = "Jika dimatikan, file hanya terlihat di Riwayat dan ikut terhapus saat aplikasi dihapus. Berlaku untuk unduhan berikutnya.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-        )
-
-        HorizontalDivider(Modifier.padding(top = 8.dp))
-        SectionTitle("Unduhan")
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 56.dp)
-                .clickable { showQualityDialog = true }
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(
-                text = "Kualitas video utama",
-                style = MaterialTheme.typography.bodyLarge,
-                modifier = Modifier.weight(1f).padding(end = 12.dp),
-            )
-            Text(
-                text = "${state.settings.preferredHeight}p",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        SettingsGroup("Tampilan") {
+            LinkRow("Tema", settings.theme.label, { sheet = SettingsSheet.THEME })
         }
-        SwitchRow(
-            label = "Hanya lewat Wi-Fi",
-            checked = state.settings.wifiOnly,
-            onCheckedChange = onWifiOnlyChange,
-        )
-
-        HorizontalDivider(Modifier.padding(top = 8.dp))
-        SectionTitle("Tampilan")
-        ThemeSelector(
-            selected = state.settings.theme,
-            onSelect = onThemeChange,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-        )
-
-        HorizontalDivider(Modifier.padding(top = 8.dp))
-        SectionTitle("Aplikasi")
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 56.dp)
-                .clickable(role = Role.Button, onClick = onOpenUpdate)
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("Pembaruan Simpanin", style = MaterialTheme.typography.bodyLarge)
-                Text(
-                    text = if (updateAvailable) "Versi baru tersedia" else "Versi $appVersion",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (updateAvailable) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Icon(
-                Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        SettingsGroup("Aplikasi") {
+            LinkRow(
+                label = "Pembaruan",
+                detail = if (updateAvailable) "Versi baru tersedia" else "Simpanin $appVersion dan mesin unduh",
+                onClick = onOpenUpdate,
+                highlighted = updateAvailable,
             )
-        }
-
-        HorizontalDivider(Modifier.padding(top = 8.dp))
-        SectionTitle("Mesin unduh")
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 56.dp)
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Column(
-                modifier = Modifier.weight(1f).padding(end = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Text("Versi", style = MaterialTheme.typography.bodyLarge)
-                Text(
-                    text = state.engineVersion ?: "Bawaan aplikasi",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            if (state.isUpdatingEngine) {
-                CircularProgressIndicator(
-                    modifier = Modifier.padding(end = 12.dp).size(24.dp),
-                    strokeWidth = 2.dp,
-                )
-            } else {
-                OutlinedButton(
-                    onClick = onUpdateEngineClick,
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) {
-                    Text("Perbarui")
-                }
-            }
         }
     }
 
-    if (showQualityDialog) {
-        QualityDialog(
-            selectedHeight = state.settings.preferredHeight,
-            onSelect = { height ->
-                onPreferredHeightChange(height)
-                showQualityDialog = false
-            },
-            onDismiss = { showQualityDialog = false },
+    if (settings == null) return
+    val close = { sheet = null }
+    when (sheet) {
+        SettingsSheet.GALLERY -> GallerySheet(settings.galleryPlatforms, onSaveToGalleryChange, close)
+        SettingsSheet.QUALITY -> OptionSheet(
+            title = "Kualitas video utama",
+            options = QUALITY_OPTIONS,
+            selected = settings.preferredHeight,
+            label = { "${it}p" },
+            detail = ::qualityDetail,
+            onSelect = onPreferredHeightChange,
+            onDismiss = close,
+        )
+        SettingsSheet.THEME -> OptionSheet(
+            title = "Tema",
+            options = ThemeMode.entries,
+            selected = settings.theme,
+            label = { it.label },
+            detail = { if (it == ThemeMode.SYSTEM) "Mengikuti HP" else null },
+            onSelect = onThemeChange,
+            onDismiss = close,
+        )
+        null -> Unit
+    }
+}
+
+@Composable
+private fun SettingsGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
+    SectionTitle(title, Modifier.padding(start = 4.dp, top = 8.dp))
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+    ) {
+        Column(content = content)
+    }
+}
+
+@Composable
+private fun RowText(label: String, detail: String, modifier: Modifier = Modifier, highlighted: Boolean = false) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(label, style = MaterialTheme.typography.bodyLarge)
+        Text(
+            detail,
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (highlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun LinkRow(label: String, detail: String, onClick: () -> Unit, highlighted: Boolean = false) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 64.dp)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        RowText(label, detail, Modifier.weight(1f), highlighted)
+        Icon(
+            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
@@ -269,123 +254,201 @@ private fun SwitchRow(
     label: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
+    detail: String? = null,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .toggleable(
-                value = checked,
-                role = Role.Switch,
-                onValueChange = onCheckedChange,
-            )
-            .padding(horizontal = 16.dp, vertical = 4.dp),
+            .heightIn(min = if (detail == null) 56.dp else 64.dp)
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
+            .padding(horizontal = 16.dp, vertical = if (detail == null) 4.dp else 10.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyLarge,
-            modifier = Modifier.weight(1f).padding(end = 12.dp),
-        )
+        if (detail == null) {
+            Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+        } else {
+            RowText(label, detail, Modifier.weight(1f))
+        }
         Switch(checked = checked, onCheckedChange = null)
     }
 }
 
+/** Scrolls, so every choice stays reachable in landscape and with large fonts. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ThemeSelector(
-    selected: ThemeMode,
-    onSelect: (ThemeMode) -> Unit,
-    modifier: Modifier = Modifier,
+private fun SettingsBottomSheet(
+    title: String,
+    onDismiss: () -> Unit,
+    content: @Composable ColumnScope.(close: () -> Unit) -> Unit,
 ) {
-    val options = listOf(
-        ThemeMode.SYSTEM to "Ikuti sistem",
-        ThemeMode.LIGHT to "Terang",
-        ThemeMode.DARK to "Gelap",
-    )
-    SingleChoiceSegmentedButtonRow(modifier = modifier) {
-        options.forEachIndexed { index, (mode, label) ->
-            SegmentedButton(
-                selected = selected == mode,
-                onClick = { onSelect(mode) },
-                shape = SegmentedButtonDefaults.itemShape(index = index, count = options.size),
-                label = {
-                    Text(
-                        text = label,
-                        maxLines = 2,
-                        textAlign = TextAlign.Center,
-                    )
-                },
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    val close: () -> Unit = {
+        scope.launch { sheetState.hide() }.invokeOnCompletion { onDismiss() }
+    }
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
+            Text(
+                title,
+                Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp).semantics { heading() },
+                style = MaterialTheme.typography.titleLarge,
             )
+            content(close)
         }
     }
 }
 
 @Composable
-private fun QualityDialog(
-    selectedHeight: Int,
-    onSelect: (Int) -> Unit,
+private fun GallerySheet(selected: Set<Platform>, onChange: (Platform, Boolean) -> Unit, onDismiss: () -> Unit) {
+    SettingsBottomSheet("Simpan ke galeri", onDismiss) {
+        Text(
+            "Jika dimatikan, file hanya terlihat di Riwayat dan ikut terhapus saat aplikasi dihapus. Berlaku untuk unduhan berikutnya.",
+            Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Platform.entries.forEach { platform ->
+            SwitchRow(platform.label, platform in selected, { onChange(platform, it) })
+        }
+    }
+}
+
+@Composable
+private fun <T> OptionSheet(
+    title: String,
+    options: List<T>,
+    selected: T,
+    label: (T) -> String,
+    detail: (T) -> String?,
+    onSelect: (T) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Kualitas video utama") },
-        text = {
-            Column {
-                QUALITY_OPTIONS.forEach { height ->
-                    val selected = height == selectedHeight
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .selectable(
-                                selected = selected,
-                                role = Role.RadioButton,
-                                onClick = { onSelect(height) },
-                            )
-                            .padding(horizontal = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        RadioButton(selected = selected, onClick = null)
-                        Text("${height}p", style = MaterialTheme.typography.bodyLarge)
+    SettingsBottomSheet(title, onDismiss) { close ->
+        Column(Modifier.selectableGroup()) {
+            options.forEach { option ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .selectable(
+                            selected = option == selected,
+                            role = Role.RadioButton,
+                            onClick = {
+                                onSelect(option)
+                                close()
+                            },
+                        )
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    RadioButton(selected = option == selected, onClick = null)
+                    Text(label(option), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                    detail(option)?.let {
+                        Text(
+                            it,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Batal")
-            }
-        },
-    )
+        }
+    }
 }
+
+/** The part that reads links. It is updated apart from the app, so it sits below the app's own update. */
+@Composable
+private fun EngineSection(version: String?, isUpdating: Boolean, onUpdate: () -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(
+            "Mesin unduh",
+            Modifier.padding(horizontal = 4.dp).semantics { heading() },
+            style = MaterialTheme.typography.titleMedium,
+        )
+        Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                RowText(
+                    label = "Pembaca link",
+                    detail = listOfNotNull(
+                        version?.let { "Versi $it." },
+                        "Dicek otomatis tiap 2 hari. Perbarui jika link gagal dibaca.",
+                    ).joinToString(" "),
+                    modifier = Modifier.weight(1f),
+                )
+                // Stays in place while it works, so a screen reader keeps its position.
+                OutlinedButton(
+                    onClick = onUpdate,
+                    enabled = !isUpdating,
+                    modifier = Modifier.heightIn(min = 48.dp).semantics {
+                        contentDescription = if (isUpdating) "Mengecek mesin unduh" else "Perbarui mesin unduh"
+                        liveRegion = LiveRegionMode.Polite
+                    },
+                ) {
+                    Text(if (isUpdating) "Mengecek" else "Perbarui", Modifier.clearAndSetSemantics {})
+                }
+            }
+        }
+    }
+}
+
+internal fun gallerySummary(selected: Set<Platform>): String {
+    val (on, off) = Platform.entries.partition { it in selected }
+    fun List<Platform>.names() = joinToString(" dan ") { it.label }
+    return when {
+        off.isEmpty() -> "Semua platform"
+        on.isEmpty() -> "Tidak ada, hanya di Riwayat"
+        off.size <= 2 -> "Semua kecuali ${off.names()}"
+        else -> "Hanya ${on.names()}"
+    }
+}
+
+private val ThemeMode.label: String
+    get() = when (this) {
+        ThemeMode.SYSTEM -> "Ikuti sistem"
+        ThemeMode.LIGHT -> "Terang"
+        ThemeMode.DARK -> "Gelap"
+    }
 
 private val QUALITY_OPTIONS = listOf(2160, 1440, 1080, 720, 480, 360)
 
-@Preview(showBackground = true)
+private fun qualityDetail(height: Int): String? = when (height) {
+    2160 -> "4K"
+    1440 -> "Sangat tajam"
+    1080 -> "Tajam"
+    720 -> "Cukup untuk HP"
+    480 -> "Hemat kuota"
+    360 -> "Paling kecil"
+    else -> null
+}
+
 @Composable
-private fun SettingsScreenPreview() {
-    DownloaderTheme(ThemeMode.LIGHT) {
+private fun PreviewSettings(mode: ThemeMode) = DownloaderTheme(mode) {
+    Surface {
         SettingsContent(
+            state = SettingsUiState(settings = AppSettings(galleryPlatforms = Platform.entries.toSet() - Platform.PINEDRAMA)),
             appVersion = "1.2.0",
             updateAvailable = false,
             onOpenUpdate = {},
-            state = SettingsUiState(
-                settings = AppSettings(
-                    galleryPlatforms = setOf(Platform.YOUTUBE, Platform.TIKTOK),
-                    preferredHeight = 1080,
-                    wifiOnly = true,
-                    theme = ThemeMode.SYSTEM,
-                ),
-                engineVersion = "2026.12.12",
-            ),
             onSaveToGalleryChange = { _, _ -> },
             onPreferredHeightChange = {},
             onWifiOnlyChange = {},
             onThemeChange = {},
-            onUpdateEngineClick = {},
             modifier = Modifier.fillMaxSize(),
         )
     }
 }
+
+@Preview(widthDp = 360, heightDp = 720)
+@Preview(widthDp = 320, heightDp = 720, fontScale = 2f)
+@Composable
+private fun LightPreview() = PreviewSettings(ThemeMode.LIGHT)
+
+@Preview(widthDp = 360, heightDp = 720)
+@Composable
+private fun DarkPreview() = PreviewSettings(ThemeMode.DARK)

@@ -15,7 +15,9 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class SettingsUiState(
-    val settings: AppSettings = AppSettings(),
+    /** Null until the saved settings are read, so the defaults never show in their place. */
+    val settings: AppSettings? = null,
+    /** Null while it is being read. */
     val engineVersion: String? = null,
     val isUpdatingEngine: Boolean = false,
     val pendingMessage: String? = null,
@@ -37,7 +39,7 @@ class SettingsViewModel(
             }
         }
         viewModelScope.launch {
-            val version = loadVersion()
+            val version = loadVersion() ?: BUNDLED_VERSION
             _state.update { it.copy(engineVersion = version) }
         }
     }
@@ -95,6 +97,10 @@ class SettingsViewModel(
 
     fun onMessageConsumed() {
         _state.update { it.copy(pendingMessage = null) }
+    }
+
+    private companion object {
+        const val BUNDLED_VERSION = "bawaan aplikasi"
     }
 
     private suspend fun loadVersion(): String? = try {

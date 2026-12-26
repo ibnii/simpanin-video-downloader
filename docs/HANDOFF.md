@@ -10,7 +10,7 @@ Versi 1.2.0: tampilan memakai arah "Rapi", dengan mode gelap berpalet GitHub, ta
 
 Semua fase di `PLAN.md` selesai. APK rilis dibuat di `dist/` (tidak masuk git). HP uji pemilik adalah Xiaomi 23049PCD8G dengan Android 15; versi rilis dengan R8 (belum dirilis, masih bernomor 1.2.0) terpasang di sana sejak 27 Desember 2026.
 
-Lolos: 82 tes unit. 17 tes instrumentasi (Room, DataStore, penyimpanan) lolos di HP sebelum layar dibuat, dan belum diulang sejak paket debug menjadi `com.downloader.app.debug`.
+Lolos: 83 tes unit. 17 tes instrumentasi (Room, DataStore, penyimpanan) lolos di HP sebelum layar dibuat, dan belum diulang sejak paket debug menjadi `com.downloader.app.debug`.
 
 ### Terbukti di HP
 
@@ -28,6 +28,7 @@ Untuk tampilan baru, yang sudah dicoba di HP dengan versi debug: Beranda, Koleks
 
 ### Belum diuji
 
+- Pengaturan yang diringkas (`ui/settings/SettingsScreen.kt`): satu baris per pengaturan, rincian di lembar bawah, dan "Mesin unduh" pindah ke layar Pembaruan. Sudah dilihat lewat render Robolectric di Mac (terang, gelap, lanskap, huruf 200%), belum di HP.
 - Navbar "Kapsul" yang melayang (`ui/NavBar.kt`): lolos build dan tes unit, tetapi belum dilihat di HP.
 - Versi rilis dengan R8: MP3, TikTok, Instagram, PineDrama, dan APK 32-bit. Yang sudah lolos di HP (27 Desember 2026): pemasangan di atas 1.2.0, unduhan YouTube 480p utuh dengan gambar dan suara tergabung FFmpeg, serta membuka semua tab.
 - Link Shorts `2lAe1cqCOXo` di `SelfTest.kt` sekarang privat, jadi perlu diganti. yt-dlp memberi judul `youtube video #<id>` tanpa format untuk video seperti ini.

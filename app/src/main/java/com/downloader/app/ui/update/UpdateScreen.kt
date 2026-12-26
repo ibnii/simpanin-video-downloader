@@ -76,6 +76,7 @@ fun UpdateScreen(
     onBack: () -> Unit,
     showMessage: (String) -> Unit,
     modifier: Modifier = Modifier,
+    footer: @Composable () -> Unit = {},
 ) {
     val context = LocalContext.current
     BackHandler(onBack = onBack)
@@ -102,6 +103,7 @@ fun UpdateScreen(
             state.release?.let {
                 Notes(it, isNew = state.status == UpdateStatus.AVAILABLE, openPage, Modifier.padding(top = 16.dp))
             }
+            footer()
         }
     }
 }
