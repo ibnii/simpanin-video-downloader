@@ -28,7 +28,7 @@ Untuk tampilan baru, yang sudah dicoba di HP dengan versi debug: Beranda, Koleks
 
 ### Belum diuji
 
-- Navbar "Kapsul" yang melayang (`ui/NavBar.kt`): lolos build dan tes unit, tetapi belum dilihat di HP. Contohnya di `docs/desain/navbar.html`.
+- Navbar "Kapsul" yang melayang (`ui/NavBar.kt`): lolos build dan tes unit, tetapi belum dilihat di HP.
 - Versi rilis dengan R8: MP3, TikTok, Instagram, PineDrama, dan APK 32-bit. Yang sudah lolos di HP (27 Desember 2026): pemasangan di atas 1.2.0, unduhan YouTube 480p utuh dengan gambar dan suara tergabung FFmpeg, serta membuka semua tab.
 - Link Shorts `2lAe1cqCOXo` di `SelfTest.kt` sekarang privat, jadi perlu diganti. yt-dlp memberi judul `youtube video #<id>` tanpa format untuk video seperti ini.
 - Mengunduh dan memasang pembaruan dari layar Pembaruan, karena belum ada rilis yang lebih baru.

@@ -24,3 +24,7 @@ export JAVA_HOME=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home
 ```
 
 JDK 27 bawaan mesin tidak dipakai. `local.properties` harus berisi `sdk.dir`.
+
+## File contoh
+
+File contoh (halaman mockup, pilihan desain, prototipe, tangkapan layar percobaan) tidak boleh di-commit atau di-push ke GitHub. Simpan di luar repo atau biarkan tidak di-stage, jangan dirujuk dari dokumen proyek, dan hapus setelah pilihannya diterapkan. Saat commit, stage file satu per satu, bukan `git add .` atau `git add -A`.
