@@ -1,6 +1,6 @@
 # Catatan serah terima
 
-Terakhir diperbarui: 27 Desember 2026, versi 1.4.1.
+Terakhir diperbarui: 27 Desember 2026, versi 1.4.2.
 
 Versi 1.1.0 hanya mengganti nama aplikasi dari Downloader menjadi **Simpanin**. ID paket, kode, dan kunci rilis tetap sama, jadi bisa dipasang sebagai pembaruan. Folder galeri baru adalah `Movies/Simpanin`, `Pictures/Simpanin`, dan `Music/Simpanin`; file lama tetap di folder `Downloader` dan masih terbaca di Riwayat.
 
@@ -12,11 +12,13 @@ Versi 1.4.0: pemutar video di dalam aplikasi (`ui/player/`), dan semua unduhan y
 
 Versi 1.4.1: halaman drama baru di Koleksi, folder `Simpanin` otomatis di memori utama, mode fokus di pemutar drama, dan pemberitahuan saat kualitas unduhan lebih rendah dari setelan. Semuanya belum dicoba di HP; lihat "Belum diuji".
 
+Versi 1.4.2: volume otomatis untuk video pelan di pemutar (terbukti di HP dengan versi debug), dan membuka video dari file manager dengan pemutar Simpanin.
+
 ## Keadaan sekarang
 
 Semua fase di `PLAN.md` selesai. APK rilis dibuat di `dist/` (tidak masuk git). HP uji pemilik adalah Xiaomi 23049PCD8G dengan Android 15; versi rilis dengan R8 (dari sebelum 1.3.0, masih bernomor 1.2.0) terpasang di sana sejak 27 Desember 2026.
 
-Lolos: 139 tes unit. 17 tes instrumentasi (Room, DataStore, penyimpanan) lolos di HP sebelum layar dibuat, dan belum diulang sejak paket debug menjadi `com.downloader.app.debug`.
+Lolos: 147 tes unit. 17 tes instrumentasi (Room, DataStore, penyimpanan) lolos di HP sebelum layar dibuat, dan belum diulang sejak paket debug menjadi `com.downloader.app.debug`.
 
 ### Terbukti di HP
 
