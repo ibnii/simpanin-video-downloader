@@ -55,6 +55,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun readSharedText(intent: Intent) {
-        if (intent.action == Intent.ACTION_SEND) intent.getStringExtra(Intent.EXTRA_TEXT)?.let { sharedText = it }
+        sharedTextIn(intent.action, intent.flags, intent.getStringExtra(Intent.EXTRA_TEXT))?.let { sharedText = it }
     }
 }
+
+/** Reopening the finished app from the list of recent apps delivers its last share again, but that link was already used. */
+internal fun sharedTextIn(action: String?, flags: Int, text: String?): String? =
+    text.takeIf { action == Intent.ACTION_SEND && (flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0 }
