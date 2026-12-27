@@ -8,10 +8,10 @@ import com.downloader.app.extractor.downloadTo
 import com.downloader.app.extractor.errorForStatus
 import com.downloader.app.extractor.long
 import com.downloader.app.extractor.parseObject
+import com.downloader.app.extractor.sha256
 import com.downloader.app.extractor.string
 import java.io.File
 import java.io.IOException
-import java.security.MessageDigest
 import java.time.Instant
 import java.time.format.DateTimeParseException
 import kotlinx.coroutines.Dispatchers
@@ -109,17 +109,4 @@ internal fun isNewer(candidate: String, installed: String): Boolean {
         if (difference != 0) return difference > 0
     }
     return false
-}
-
-private fun File.sha256(): String {
-    val digest = MessageDigest.getInstance("SHA-256")
-    inputStream().use { input ->
-        val buffer = ByteArray(64 * 1024)
-        while (true) {
-            val read = input.read(buffer)
-            if (read < 0) break
-            digest.update(buffer, 0, read)
-        }
-    }
-    return digest.digest().joinToString("") { "%02x".format(it) }
 }
