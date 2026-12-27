@@ -30,47 +30,41 @@ import com.downloader.app.ui.common.BackTitle
 import com.downloader.app.ui.common.DownloaderTheme
 import com.downloader.app.ui.common.LocalBottomBarSpace
 
-/** What can be saved from a platform. [hosts] is empty when it does not work with links. */
-internal class PlatformInfo(@param:DrawableRes val logo: Int, val saves: String, val hosts: List<String>)
+/** What can be saved from a platform. */
+internal class PlatformInfo(@param:DrawableRes val logo: Int, val saves: String)
 
 internal val Platform.info: PlatformInfo
     get() = when (this) {
         Platform.YOUTUBE -> PlatformInfo(
             R.drawable.logo_youtube,
             "Video, Shorts, dan audio",
-            listOf("youtube.com", "youtu.be"),
         )
         Platform.TIKTOK -> PlatformInfo(
             R.drawable.logo_tiktok,
             "Video dan postingan foto",
-            listOf("tiktok.com", "vt.tiktok.com", "vm.tiktok.com"),
         )
         Platform.PINEDRAMA -> PlatformInfo(
             R.drawable.logo_pinedrama,
             "Episode drama yang tidak terkunci",
-            listOf("shortdrama.tiktok.com"),
         )
         Platform.FREEREELS -> PlatformInfo(
             R.drawable.logo_freereels,
             "Episode drama yang tidak terkunci, dengan dubbing atau subtitle Indonesia",
-            listOf("apiv2.free-reels.com", "m.mydramawave.com"),
         )
         Platform.INSTAGRAM -> PlatformInfo(
             R.drawable.logo_instagram,
             "Reel, foto, dan postingan berisi beberapa foto atau video",
-            listOf("instagram.com"),
         )
         Platform.WHATSAPP -> PlatformInfo(
             R.drawable.logo_whatsapp,
             "Status foto dan video yang sudah Anda lihat. Buka lewat tab Status.",
-            emptyList(),
         )
     }
 
 @Composable
 internal fun PlatformsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     BackHandler(onBack = onBack)
-    val (withLink, withoutLink) = Platform.entries.partition { it.info.hosts.isNotEmpty() }
+    val (withLink, withoutLink) = Platform.entries.partition { it != Platform.WHATSAPP }
     Column(modifier.fillMaxSize()) {
         BackTitle("Platform yang didukung", onBack)
         Column(
@@ -121,9 +115,6 @@ private fun PlatformRow(platform: Platform) {
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            if (info.hosts.isNotEmpty()) {
-                Text(info.hosts.joinToString(", "), style = MaterialTheme.typography.bodyMedium)
-            }
         }
     }
 }

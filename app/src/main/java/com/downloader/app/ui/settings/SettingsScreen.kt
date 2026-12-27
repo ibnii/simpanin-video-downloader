@@ -201,7 +201,7 @@ private fun SettingsContent(
             LinkRow("Subtitle", "Posisi, ukuran, warna, dan font untuk drama FreeReels", onOpenSubtitles)
         }
         SettingsGroup("Aplikasi") {
-            LinkRow("Platform yang didukung", "Link apa saja yang bisa diunduh", onOpenPlatforms)
+            LinkRow("Platform yang didukung", "Apa saja yang bisa diunduh", onOpenPlatforms)
             HorizontalDivider()
             LinkRow(
                 label = "Pembaruan",
