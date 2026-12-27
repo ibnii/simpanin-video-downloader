@@ -209,7 +209,9 @@ class DownloadsGroupingTest {
         )
 
         val feed = buildDownloadsFeed(records, null, emptySet())
-        assertEquals(listOf(5L, 3L, 2L), feed.sections.getValue(DownloadSection.ATTENTION).retryIds)
+        val failed = feed.sections.getValue(DownloadSection.ATTENTION)
+        assertEquals(listOf(5L, 3L, 2L), failed.retryIds)
+        assertEquals(setOf(1L, 2L, 3L, 4L, 5L), failed.clearIds.toSet())
         val group = feed.items.filterIsInstance<DownloadListItem.Group>().single()
         assertEquals(listOf(5L), group.retryIds)
         assertEquals(2, group.failedCount)

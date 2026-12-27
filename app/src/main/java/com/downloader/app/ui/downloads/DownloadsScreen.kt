@@ -367,6 +367,7 @@ private fun DownloadsEmptyPreview() {
 }
 
 @Preview(showBackground = true, widthDp = 360)
+@Preview(showBackground = true, widthDp = 360, fontScale = 2f)
 @Composable
 private fun DownloadsPopulatedPreview() {
     val records = listOf(
@@ -421,6 +422,14 @@ private fun DownloadsPopulatedPreview() {
                 mimeType = "image/jpeg",
                 meta = MediaMeta(Platform.INSTAGRAM, MediaKind.IMAGE, null, "bandung", "jpg"),
             ),
+        ),
+        previewRecord(
+            id = 7,
+            platform = Platform.YOUTUBE,
+            title = "Resep sambal matah",
+            status = DownloadStatus.FAILED,
+            progress = null,
+            error = DownloadError.NO_INTERNET,
         ),
     )
     MaterialTheme {

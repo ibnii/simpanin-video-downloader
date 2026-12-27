@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -43,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
@@ -90,11 +92,36 @@ internal fun DownloadSectionHeader(
 ) {
     val title = if (section == DownloadSection.ACTIVE) section.title else "${section.title} · ${summary.count}"
     when {
+        // Whatever can be retried can also be cleared.
         summary.retryIds.isNotEmpty() ->
-            SectionTitle(title, modifier, actionLabel = "Coba lagi semua", onAction = { onRetry(summary.retryIds) })
+            TwoActionTitle(title, { onRetry(summary.retryIds) }, { onClear(summary.clearIds) }, modifier)
         summary.clearIds.isNotEmpty() ->
             SectionTitle(title, modifier, actionLabel = "Bersihkan", onAction = { onClear(summary.clearIds) })
         else -> SectionTitle(title, modifier)
+    }
+}
+
+/** A [SectionTitle] whose buttons move below the title, and then below each other, when large text needs the room. */
+@Composable
+private fun TwoActionTitle(title: String, onRetry: () -> Unit, onClear: () -> Unit, modifier: Modifier = Modifier) {
+    FlowRow(
+        modifier = modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            text = title,
+            modifier = Modifier.align(Alignment.CenterVertically).padding(vertical = 12.dp).semantics { heading() },
+            style = MaterialTheme.typography.titleMedium,
+        )
+        FlowRow(horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = onRetry) { Text("Coba lagi semua") }
+            TextButton(
+                onClick = onClear,
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant),
+            ) {
+                Text("Bersihkan")
+            }
+        }
     }
 }
 
