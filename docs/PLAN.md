@@ -1,6 +1,6 @@
 # Rencana: aplikasi Android Simpanin (dulu Downloader)
 
-Status: **semua fase selesai, versi 1.0.0**. APK rilis ada di `dist/`.
+Status: **semua fase selesai, versi pertama (1.0.0) sudah dirilis**. APK rilis ada di `dist/`.
 
 Yang belum diuji di HP: menyimpan status WhatsApp dengan folder asli (izin harus ditekan pengguna), TikTok slideshow banyak foto, mode "Hanya lewat Wi-Fi", APK 32-bit, dan pemakaian lewat layar pada versi rilis.
 

@@ -28,13 +28,15 @@ Versi 1.6.3: jarak subtitle dihitung dari tepi bawah gambar video dan contoh di 
 
 Versi 1.6.4: popup resolusi setelah link video dibaca, saklar "Tanya setiap kali unduh" di Pengaturan, kualitas per platform, bagian Drama dengan halaman FreeReels, dan tombol kualitas di samping "Tempel link" dihapus. Dicoba di emulator Android 16 dengan video YouTube asli: popup, unduh 144p, dua link sekaligus, dan saklar mati, serta popup di mode gelap, layar mendatar, dan huruf 200%. Belum di HP, dengan TalkBack, atau dengan link TikTok dan Instagram.
 
-**Pekerjaan berikutnya:** mencoba daftar "Belum diuji" di HP (tanya pemilik dulu), dan memastikan pemilik punya cadangan `downloader-release.keystore` dan `keystore.properties` di luar mesinnya.
+Setelah 1.6.4 (belum dirilis): semua temuan di [AUDIT.md](AUDIT.md) diperbaiki. Yang terasa oleh pengguna: unduhan yang terputus dilanjutkan, dua unduhan benar-benar berjalan bersamaan, siaran langsung YouTube ditolak dengan pesan yang jelas, dan "Bersihkan" muncul juga di bagian Gagal. Dicoba di emulator Android 16 dengan link asli dari semua platform kecuali WhatsApp, belum di HP.
+
+**Pekerjaan berikutnya:** mencoba daftar "Belum diuji" di HP (tanya pemilik dulu), merilis versi berikutnya, dan memastikan pemilik punya cadangan `downloader-release.keystore` dan `keystore.properties` di luar mesinnya.
 
 ## Keadaan sekarang
 
 Semua fase di `PLAN.md` selesai. APK rilis dibuat di `dist/` (tidak masuk git). HP uji pemilik adalah Xiaomi 23049PCD8G dengan Android 15; versi rilis dengan R8 (dari sebelum 1.3.0, masih bernomor 1.2.0) terpasang di sana sejak 27 Desember 2026.
 
-Lolos: 225 tes unit dan lint tanpa error. 17 tes instrumentasi (Room, DataStore, penyimpanan) dan `SubtitleTrackTest` lolos di emulator Android 16. Di HP, tes itu lolos sebelum layar dibuat dan belum diulang sejak paket debug menjadi `com.downloader.app.debug`.
+Lolos: 280 tes unit dan lint tanpa error. 20 tes instrumentasi (Room, DataStore, penyimpanan), `SubtitleTrackTest`, dan `EndToEndTest` dengan semua link lolos di emulator Android 16. Di HP, tes itu lolos sebelum layar dibuat dan belum diulang sejak paket debug menjadi `com.downloader.app.debug`.
 
 ### Terbukti di HP
 
@@ -54,6 +56,7 @@ Warna gelap baru (latar GitHub, satu aksen biru `#79B8FF`, kolom dan chip berupa
 
 ### Belum diuji
 
+- Perbaikan audit setelah 1.6.4. Yang perlu dicoba di HP: unduhan besar yang internetnya putus di tengah jalan (harus lanjut, bukan dari nol), notifikasi "Mengunduh" yang hilang setelah unduhan selesai di latar, membuka lagi aplikasi dari daftar aplikasi terbaru setelah berbagi link (link lama tidak boleh terbaca lagi), dan memasang pembaruan setelah izin "pasang aplikasi tidak dikenal" diberikan.
 - FreeReels (`extractor/freereels/`) di 1.6.0. Terbukti di emulator Android 16: link pendek dan panjang, dubbing (suaranya sama persis dengan trek `id-ID` di server), subtitle di dalam MP4, semua popup bahasa kecuali "Tidak ada bahasa Indonesia", antrean dengan aplikasi ditutup, internet putus di tengah jalan, pembatalan, saklar subtitle, dan satu unduhan lewat versi rilis R8. Yang perlu dicoba di HP: berbagi langsung dari aplikasi FreeReels, galeri MIUI, dan kelancaran video. Yang belum pernah ditemui: episode terkunci, drama tanpa suara dan subtitle Indonesia, dan link yang dibagikan dari episode selain yang pertama.
 - Pembaruan mesin, kualitas, pembatalan, dan Wi-Fi di 1.5.0. Yang perlu dicoba di HP: pembaruan mesin unduh (dari Pengaturan, dan otomatis di pemasangan baru), episode drama dan carousel dengan kualitas 480p, membatalkan episode drama saat jaringan macet, serta "Hanya lewat Wi-Fi" dengan data seluler untuk unduhan dan APK pembaruan.
 - Hapus, pindah, dan koneksi putus di 1.5.0. Lolos tes unit, dan penghapusan yang gagal dicoba lewat Robolectric di Mac. Yang perlu dicoba di HP: menghapus file setelah izin folder dicabut (harus muncul pesan dan catatannya tetap ada), mematikan internet di tengah unduhan lalu menyalakannya lagi (harus lanjut sendiri), beberapa link YouTube sekaligus, dan pindah galeri/pribadi.
@@ -74,8 +77,8 @@ Warna gelap baru (latar GitHub, satu aksen biru `#79B8FF`, kolom dan chip berupa
 - Versi rilis dengan R8: MP3, TikTok, Instagram, PineDrama, dan APK 32-bit. Yang sudah lolos di HP (27 Desember 2026): pemasangan di atas 1.2.0, unduhan YouTube 480p utuh dengan gambar dan suara tergabung FFmpeg, serta membuka semua tab.
 - Mengunduh, membatalkan, dan memasang pembaruan dari layar Pembaruan, karena belum ada rilis yang lebih baru. Desain barunya (`ui/update/UpdatePanel.kt`: angka versi bergulir, panel terisi mengikuti unduhan) baru dilihat lewat render Robolectric di Mac, belum di HP.
 - Menyimpan status WhatsApp dari folder asli. Pemilih folder sudah terbuka di `.Statuses`, tetapi izinnya harus ditekan pemilik HP.
-- Video YouTube 1080p utuh lewat aplikasi. Opsi yang sama lolos di Mac.
-- `EndToEndTest` (dibuat terakhir, belum pernah dijalankan; pemasangan APK tesnya ditolak di HP).
+- Video YouTube 1080p utuh lewat aplikasi di HP. Di emulator lolos (313 MB, diputus dua kali di tengah jalan).
+- `EndToEndTest` di HP (pemasangan APK tesnya ditolak di sana). Di emulator lolos.
 - TikTok slideshow berisi banyak foto, mode "Hanya lewat Wi-Fi", APK 32-bit, versi rilis lewat layar.
 
 ## Cara kerja
@@ -151,6 +154,13 @@ Semua kode agy sudah dibaca, dan yang perlu sudah diperbaiki. Tugas aslinya ada 
 - Episode yang belum ada di HP digabung menjadi satu halaman. Jumlah episode drama tidak disimpan, jadi halaman terakhir membaca ulang link dramanya untuk tahu apakah sudah tamat.
 - Catatan hanya dihapus jika filenya benar-benar hilang. Jika izin folder dicabut atau kartu SD dilepas, catatannya tetap ada sampai file bisa dijangkau lagi.
 - Koneksi putus dicoba ulang di dalam unduhan yang sama (5 kali, sekitar 2 menit) sambil menahan satu slot unduhan, supaya antrean berikutnya tidak ikut gagal.
+- Unduhan yang terputus dilanjutkan, tidak mulai dari nol (setelah 1.6.4). Folder kerjanya (`cache/work/<id>`) tetap ada selama unduhan masih akan berjalan lagi: koneksi putus, dihentikan Android, proses mati, atau gagal karena `NO_INTERNET`. Folder itu dihapus jika unduhannya selesai, dibatalkan, dihapus, atau gagal karena hal lain. Yang dilanjutkan hanya unduhan lewat yt-dlp dan FreeReels; PineDrama dan foto tetap diulang dari awal. Untuk video yang datang dalam potongan (HLS: semua FreeReels, sebagian YouTube), gambar atau suara yang sudah utuh dipakai lagi dan yang belum utuh diulang.
+- `DownloadRunner` memakai satu kunci per kelompok platform, jadi pekerja baru menunggu yang lama benar-benar berhenti. "Coba lagi" setelah batal juga menunggu percobaan lama selesai dibersihkan, lalu mulai dari nol.
+- Persen unduhan hanya disimpan di memori (`RunningProgress`), karena menulisnya ke Room membuat semua layar membaca ulang seluruh riwayat. Kolom `progress` di tabel dibiarkan supaya tidak perlu migrasi.
+- Siaran YouTube yang masih berlangsung atau belum mulai ditolak (`LIVE_STREAM`). Yang sudah selesai (`was_live`, `post_live`) boleh.
+- Saat aplikasi dimulai, folder kerja yang tidak akan dilanjutkan dan APK pembaruan yang lebih tua dari satu jam dihapus. APK yang lebih baru dibiarkan, karena pemasang Android bisa masih membacanya.
+- Jika file asli gagal dihapus saat dipindah dan tidak bisa dipastikan masih ada, salinannya disimpan dan pemindahannya dianggap berhasil. Paling buruk ada dua file, tidak pernah nol.
+- Judul bagian "Gagal" di Riwayat menampilkan "Coba lagi semua" dan "Bersihkan" sekaligus.
 - Kualitas disimpan per platform (`preferredHeights`). Kunci lama `preferred_height` tetap dibaca untuk platform yang belum punya nilai sendiri, jadi jangan dihapus. Untuk episode drama dan video di carousel, nilainya dibaca saat unduhan dimulai.
 - Popup resolusi (`askQuality`, bawaannya menyala) hanya untuk satu video. Drama dan album memakai pemilihnya sendiri, jadi kualitas drama selalu tampil di Pengaturan. Popup terbuka sendiri hanya jika tidak ada link lain yang menunggu; selain itu link menunggu dengan tombol "Pilih".
 - Resolusi yang dipilih di popup disimpan sebagai kualitas platformnya, kecuali jika itu usulan awalnya. Tanpa pengecualian itu, satu video yang mentok di 480p akan menurunkan kualitas video berikutnya.
@@ -174,6 +184,13 @@ Semua kode agy sudah dibaca, dan yang perlu sudah diperbaiki. Tugas aslinya ada 
 - Membaca link YouTube butuh sekitar 30 detik di HP karena QuickJS. `ytplayercache.py` menyalakan cache bawaan yt-dlp yang nonaktif, hasilnya sekitar 11 detik. Plugin ini hanya dimuat untuk YouTube.
 - Unduhan memakai ulang data pratinjau lewat `--load-info-json`, supaya link tidak dibaca dua kali.
 - yt-dlp tidak mengenal link TikTok `/photo/`. `tiktokphoto.py` menaruh fotonya di `thumbnails` dengan id `photo-N`.
+- `--ignore-no-formats-error` hanya untuk TikTok dan Instagram. Di YouTube opsi itu mengubah error menjadi peringatan, lalu sampul videonya tersimpan sebagai foto.
+- yt-dlp melanjutkan file `.part` apa pun yang namanya cocok. Karena itu id format ada di jalur filenya (`%(format_id)s/media.%(ext)s`), supaya dua format tidak pernah tercampur.
+- `--abort-on-unavailable-fragments` wajib ada. Tanpa itu yt-dlp melewati potongan HLS yang gagal diambil, lalu percobaan berikutnya menganggap gambar yang lebih pendek itu sudah utuh. Contohnya, video 120 detik tersimpan 42 detik tanpa error.
+- Jika yt-dlp dimatikan paksa, catatan potongannya (`.ytdl`) bisa lebih maju daripada isi filenya. Karena itu `dropStaleResults` menghapus aliran potongan yang belum utuh.
+- Menghentikan yt-dlp tidak menghentikan ffmpeg, dan pustakanya mencari proses yang salah. `YtDlpEngine.stopOrphans` mematikannya sendiri lewat `/proc`.
+- Konversi MP3 yang terpotong meninggalkan `media.mp3` setengah jadi yang dianggap yt-dlp sudah selesai. `dropStaleResults` menghapusnya selama file sumbernya masih ada.
+- stderr yt-dlp bisa memuat peringatan "sign in" atau "--cookies" sebelum error yang sebenarnya, jadi `classifyYtDlpError` hanya membaca teks setelah `ERROR:`.
 - `--plugin-dirs` menunjuk ke folder induk: `<dir>/<nama>/yt_dlp_plugins/extractor/`.
 - YouTube ("not a bot") dan Instagram ("empty media response") kadang menolak sesaat. `retryWhenRefused` mencoba ulang.
 
