@@ -36,7 +36,7 @@ class SelfTest(private val context: Context, private val report: (String) -> Uni
                 "${media.options.map { it.label }}; " + verify(download(listOf(DownloadSpecs.single(media, option, true))))
             },
             "1080" to suspend {
-                val media = resolve("https://www.youtube.com/shorts/2lAe1cqCOXo") as ResolvedMedia.Single
+                val media = resolve("https://www.youtube.com/shorts/VV_JW4iCni0") as ResolvedMedia.Single
                 val option = checkNotNull(media.options.preferred(1080))
                 "${option.label}; " + verify(download(listOf(DownloadSpecs.single(media, option, true))))
             },
