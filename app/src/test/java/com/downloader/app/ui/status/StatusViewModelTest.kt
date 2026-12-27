@@ -258,7 +258,7 @@ class StatusViewModelTest {
         override suspend fun setPreferredHeight(height: Int) = Unit
         override suspend fun setWifiOnly(enabled: Boolean) = Unit
         override suspend fun setTheme(theme: ThemeMode) = Unit
-        override suspend fun setDownloadFolder(uri: String?) = Unit
+        override suspend fun setDownloadFolder(folder: String?) = Unit
     }
 
     private class FakeEnqueuer(private val error: Throwable? = null) : StatusEnqueuer {

@@ -68,9 +68,9 @@ class DataStoreSettingsRepository internal constructor(
         }
     }
 
-    override suspend fun setDownloadFolder(uri: String?) {
+    override suspend fun setDownloadFolder(folder: String?) {
         dataStore.edit { preferences ->
-            preferences[Keys.DOWNLOAD_FOLDER] = uri.orEmpty()
+            preferences[Keys.DOWNLOAD_FOLDER] = folder.orEmpty()
         }
     }
 

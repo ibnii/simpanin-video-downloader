@@ -13,7 +13,7 @@ data class MediaMeta(
     val extension: String,
 )
 
-/** [uri] is a content:// URI: MediaStore or the picked folder when [inGallery], otherwise the app's own FileProvider. */
+/** [uri] is a content:// URI: MediaStore, the picked folder, or the app's FileProvider. [inGallery] means other apps see it too. */
 data class StoredMedia(
     val uri: String,
     val inGallery: Boolean,

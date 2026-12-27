@@ -20,7 +20,7 @@ class FakeSettings(initial: AppSettings = AppSettings()) : SettingsRepository {
     override suspend fun setPreferredHeight(height: Int) = settings.update { it.copy(preferredHeight = height) }
     override suspend fun setWifiOnly(enabled: Boolean) = settings.update { it.copy(wifiOnly = enabled) }
     override suspend fun setTheme(theme: ThemeMode) = settings.update { it.copy(theme = theme) }
-    override suspend fun setDownloadFolder(uri: String?) = settings.update { it.copy(downloadFolder = uri, isFolderAsked = true) }
+    override suspend fun setDownloadFolder(folder: String?) = settings.update { it.copy(downloadFolder = folder, isFolderAsked = true) }
 }
 
 fun sampleVideo(link: ParsedLink) = ResolvedMedia.Single(

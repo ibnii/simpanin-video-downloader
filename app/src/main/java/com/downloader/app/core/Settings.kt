@@ -4,6 +4,9 @@ import kotlinx.coroutines.flow.Flow
 
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
+/** Stands for the Simpanin folder at the top of the phone's storage, which the app creates itself. */
+const val HOME_FOLDER = "home"
+
 data class AppSettings(
     /** Platforms whose downloads go to the phone gallery. Default: all of them. */
     val galleryPlatforms: Set<Platform> = Platform.entries.toSet(),
@@ -11,7 +14,7 @@ data class AppSettings(
     val preferredHeight: Int = 1080,
     val wifiOnly: Boolean = false,
     val theme: ThemeMode = ThemeMode.SYSTEM,
-    /** Tree URI of the folder the user picked for shared files, or null for Download/Simpanin. */
+    /** [HOME_FOLDER], the tree URI of a folder the user picked for shared files, or null for Download/Simpanin. */
     val downloadFolder: String? = null,
     /** Whether the user already picked a folder or turned the question down. */
     val isFolderAsked: Boolean = false,
@@ -25,5 +28,5 @@ interface SettingsRepository {
     suspend fun setTheme(theme: ThemeMode)
 
     /** Null chooses Download/Simpanin. Either way the user is not asked again. */
-    suspend fun setDownloadFolder(uri: String?)
+    suspend fun setDownloadFolder(folder: String?)
 }

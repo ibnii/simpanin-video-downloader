@@ -1,0 +1,61 @@
+package com.downloader.app.storage
+
+import android.content.Context
+import android.content.Intent
+import android.media.MediaScannerConnection
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.Settings
+import com.downloader.app.core.MediaMeta
+import com.downloader.app.core.StoredMedia
+import java.io.File
+import java.io.OutputStream
+
+/**
+ * Shared files in Simpanin next to DCIM and Download. The app creates that folder itself, which Android only
+ * allows with access to all files.
+ */
+internal class HomeFolder(private val context: Context) : FileFolder(context) {
+
+    suspend fun write(
+        meta: MediaMeta,
+        mimeType: String,
+        writer: suspend (OutputStream) -> Long,
+    ): StoredMedia {
+        val saved = saveFile(root(), meta, writer)
+        MediaScannerConnection.scanFile(context, arrayOf(saved.file.path), arrayOf(mimeType), null)
+        return StoredMedia(uriOf(saved.file).toString(), inGallery = true, saved.sizeBytes, mimeType, meta)
+    }
+
+    override fun rootNamed(pathName: String): File? = if (pathName == PATH_NAME) root() else null
+
+    companion object {
+        private const val NAME = "Simpanin"
+        private const val PATH_NAME = "home_folder"
+
+        /** How the folder picker names the same folder. */
+        const val DOCUMENT_ID = "primary:$NAME"
+
+        /** Android 10 has no such access, so there the folder picker is the only way. */
+        val isSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+
+        fun hasAccess(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && Environment.isExternalStorageManager()
+
+        /** False if Android does not let the app create it after all. */
+        fun create(): Boolean = root().run { isDirectory || mkdirs() || isDirectory }
+
+        /** The switch for this app first, then the list of all apps for phones without that screen. */
+        fun accessIntents(context: Context): List<Intent> = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            listOf(
+                Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.fromParts("package", context.packageName, null)),
+                Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION),
+            )
+        } else {
+            emptyList()
+        }
+
+        @Suppress("DEPRECATION")
+        private fun root() = File(Environment.getExternalStorageDirectory(), NAME)
+    }
+}

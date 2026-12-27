@@ -39,7 +39,7 @@ The app itself is in Indonesian.
 - **Downloads continue in the background**, also with the screen off. Two run at a time and the rest wait in line.
 - **One failed episode does not stop the others.** Retry only the ones that failed.
 - **The download engine updates itself**, so many site changes do not need a new APK.
-- **Few permissions.** No storage access. For WhatsApp you allow a single folder, once.
+- **Few permissions.** Access to all files is optional and only used to create a Simpanin folder at the top of your storage; without it, downloads go to Download/Simpanin. For WhatsApp you allow a single folder, once.
 
 ## Install
 

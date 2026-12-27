@@ -53,11 +53,6 @@ internal class PickedFolder(context: Context) : MediaPlace {
         return resolver.persistedUriPermissions.any { it.uri == uri && it.isWritePermission } && exists(rootOf(uri).toString())
     }
 
-    fun contains(tree: String, uriString: String): Boolean {
-        val uri = Uri.parse(uriString)
-        return isDocument(uri) && DocumentsContract.getTreeDocumentId(uri) == DocumentsContract.getTreeDocumentId(Uri.parse(tree))
-    }
-
     suspend fun write(
         tree: String,
         meta: MediaMeta,
@@ -133,7 +128,10 @@ internal class PickedFolder(context: Context) : MediaPlace {
 
         fun isDocument(uri: Uri) = uri.authority == EXTERNAL_STORAGE_AUTHORITY
 
-        fun label(tree: String?): String = folderLabel(tree?.let { DocumentsContract.getTreeDocumentId(Uri.parse(it)) })
+        /** Works for the folder itself and for any file in it. */
+        fun folderId(uriString: String): String = DocumentsContract.getTreeDocumentId(Uri.parse(uriString))
+
+        fun label(tree: String): String = folderLabel(folderId(tree))
     }
 }
 

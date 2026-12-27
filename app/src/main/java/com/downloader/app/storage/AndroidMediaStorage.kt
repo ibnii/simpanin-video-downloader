@@ -2,6 +2,8 @@ package com.downloader.app.storage
 
 import android.content.Context
 import android.net.Uri
+import android.provider.MediaStore
+import com.downloader.app.core.HOME_FOLDER
 import com.downloader.app.core.MediaMeta
 import com.downloader.app.core.MediaStorage
 import com.downloader.app.core.StoredMedia
@@ -13,14 +15,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 
-/** [pickedTree] gives the folder the user picked for shared files, or null for Download/Simpanin. */
+/** [folder] gives [AppSettings.downloadFolder][com.downloader.app.core.AppSettings.downloadFolder]. */
 class AndroidMediaStorage(
     context: Context,
-    private val pickedTree: suspend () -> String? = { null },
+    private val folder: suspend () -> String? = { null },
 ) : MediaStorage {
     private val appContext = context.applicationContext
     private val gallery = MediaStoreGallery(appContext)
     private val picked = PickedFolder(appContext)
+    private val home = HomeFolder(appContext)
     private val privateFiles = PrivateMediaFiles(appContext)
 
     override suspend fun save(temp: File, meta: MediaMeta, toGallery: Boolean): StoredMedia =
@@ -62,8 +65,12 @@ class AndroidMediaStorage(
 
     override suspend fun isInCurrentFolder(media: StoredMedia): Boolean = withContext(Dispatchers.IO) {
         if (!media.inGallery) return@withContext true
-        val tree = usableTree()
-        if (tree != null) picked.contains(tree, media.uri) else MediaStoreGallery.isInDownloads(media.uri)
+        val folder = usableFolder()
+        if (folder != null) {
+            folderIdOf(media)?.equals(folderId(folder), ignoreCase = true) == true
+        } else {
+            placeOf(media) == gallery && MediaStoreGallery.isInDownloads(media.uri)
+        }
     }
 
     override suspend fun copyToCurrentFolder(media: StoredMedia): StoredMedia = withContext(Dispatchers.IO) {
@@ -91,11 +98,22 @@ class AndroidMediaStorage(
     private fun placeOf(media: StoredMedia): MediaPlace = when {
         !media.inGallery -> privateFiles
         PickedFolder.isDocument(Uri.parse(media.uri)) -> picked
-        else -> gallery
+        Uri.parse(media.uri).authority == MediaStore.AUTHORITY -> gallery
+        else -> home
     }
 
-    /** A folder that was deleted in the meantime must not fail every download. */
-    private suspend fun usableTree(): String? = pickedTree()?.takeIf(picked::isUsable)
+    /** The user can pick by hand the same Simpanin folder the app creates, so both compare by the same id. */
+    private fun folderIdOf(media: StoredMedia): String? = when (placeOf(media)) {
+        picked -> PickedFolder.folderId(media.uri)
+        home -> HomeFolder.DOCUMENT_ID
+        else -> null
+    }
+
+    private fun folderId(folder: String) = if (folder == HOME_FOLDER) HomeFolder.DOCUMENT_ID else PickedFolder.folderId(folder)
+
+    /** A folder that was deleted or closed off in the meantime must not fail every download. */
+    private suspend fun usableFolder(): String? =
+        folder()?.takeIf { if (it == HOME_FOLDER) HomeFolder.hasAccess() else picked.isUsable(it) }
 
     private suspend fun copy(media: StoredMedia, toGallery: Boolean): StoredMedia {
         val mimeType = media.mimeType.ifBlank { MediaMimeTypes.fromExtension(media.meta.extension) }
@@ -111,8 +129,11 @@ class AndroidMediaStorage(
         writer: suspend (OutputStream) -> Long,
     ): StoredMedia {
         if (!toGallery) return privateFiles.write(meta, mimeType, writer)
-        val tree = usableTree() ?: return gallery.write(meta, mimeType, writer)
-        return picked.write(tree, meta, mimeType, writer)
+        return when (val folder = usableFolder()) {
+            null -> gallery.write(meta, mimeType, writer)
+            HOME_FOLDER -> home.write(meta, mimeType, writer)
+            else -> picked.write(folder, meta, mimeType, writer)
+        }
     }
 
     private fun deleteQuietly(media: StoredMedia) {

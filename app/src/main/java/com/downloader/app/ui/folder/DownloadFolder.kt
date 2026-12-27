@@ -19,8 +19,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -28,30 +31,49 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.downloader.app.AppContainer
 import com.downloader.app.core.AppSettings
+import com.downloader.app.core.HOME_FOLDER
 import com.downloader.app.download.MoveState
+import com.downloader.app.storage.HomeFolder
 import com.downloader.app.storage.PickedFolder
+import com.downloader.app.storage.folderLabel
 import com.downloader.app.ui.common.ActionButton
 import com.downloader.app.ui.common.TitledSheet
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** [isMissing] means the picked folder is gone, so files go to Download/Simpanin for now. */
-data class FolderInfo(val label: String, val isPicked: Boolean, val isMissing: Boolean)
+/**
+ * [isPicked] is false for Download/Simpanin, [isHome] true for the folder the app creates itself.
+ * [isMissing] means the folder cannot be used, so files go to Download/Simpanin for now.
+ */
+data class FolderInfo(val label: String, val isPicked: Boolean, val isMissing: Boolean, val isHome: Boolean = false)
 
 @Composable
 fun rememberFolderInfo(settings: AppSettings?): FolderInfo? {
     val context = LocalContext.current
-    val info by produceState<FolderInfo?>(null, settings?.downloadFolder, settings == null) {
-        val tree = settings?.downloadFolder
+    // Access is given and taken away in Android's own screens, so check again on the way back.
+    var visits by remember { mutableIntStateOf(0) }
+    LifecycleResumeEffect(Unit) {
+        visits++
+        onPauseOrDispose {}
+    }
+    val info by produceState<FolderInfo?>(null, settings?.downloadFolder, settings == null, visits) {
+        val folder = settings?.downloadFolder
         value = when {
             settings == null -> null
-            tree == null -> FolderInfo(PickedFolder.label(null), isPicked = false, isMissing = false)
+            folder == null -> FolderInfo(folderLabel(null), isPicked = false, isMissing = false)
+            folder == HOME_FOLDER -> FolderInfo(
+                folderLabel(HomeFolder.DOCUMENT_ID),
+                isPicked = true,
+                isMissing = !HomeFolder.hasAccess(),
+                isHome = true,
+            )
             else -> withContext(Dispatchers.IO) {
-                FolderInfo(PickedFolder.label(tree), isPicked = true, isMissing = !PickedFolder(context).isUsable(tree))
+                FolderInfo(PickedFolder.label(folder), isPicked = true, isMissing = !PickedFolder(context).isUsable(folder))
             }
         }
     }
@@ -85,6 +107,45 @@ private fun rememberFolderPicker(container: AppContainer, showMessage: (String) 
     }
 }
 
+/** Creates Simpanin at the top of the storage, after a visit to Android's settings if access is still off. */
+@Composable
+private fun rememberHomeFolder(container: AppContainer, showMessage: (String) -> Unit, onCancel: () -> Unit): () -> Unit {
+    val context = LocalContext.current
+    val useIt: () -> Unit = {
+        container.scope.launch(Dispatchers.Main) {
+            if (withContext(Dispatchers.IO) { HomeFolder.create() }) {
+                container.settings.setDownloadFolder(HOME_FOLDER)
+                showMessage("Folder Simpanin siap di memori HP. Unduhan sekarang disimpan di sana.")
+            } else {
+                showMessage("Folder Simpanin tidak bisa dibuat di HP ini")
+                onCancel()
+            }
+        }
+    }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        // The screen reports no result, whether the switch was turned on or not.
+        if (HomeFolder.hasAccess()) useIt() else onCancel()
+    }
+    return {
+        if (HomeFolder.hasAccess()) {
+            useIt()
+        } else {
+            val isOpened = HomeFolder.accessIntents(context).any { intent ->
+                try {
+                    launcher.launch(intent)
+                    true
+                } catch (_: ActivityNotFoundException) {
+                    false
+                }
+            }
+            if (!isOpened) {
+                showMessage("Layar izin tidak tersedia di HP ini")
+                onCancel()
+            }
+        }
+    }
+}
+
 /** Asked once. Without an answer, or with a no, everything goes to Download/Simpanin. */
 @Composable
 fun FolderQuestion(container: AppContainer, showMessage: (String) -> Unit) {
@@ -94,22 +155,29 @@ fun FolderQuestion(container: AppContainer, showMessage: (String) -> Unit) {
         showMessage("Unduhan disimpan di Download/Simpanin. Bisa diubah di Pengaturan.")
     }
     val pick = rememberFolderPicker(container, showMessage, onCancel = refuse)
-    if (settings?.isFolderAsked == false) FolderQuestionDialog(onPick = pick, onRefuse = refuse)
+    val useHome = rememberHomeFolder(container, showMessage, onCancel = refuse)
+    if (settings?.isFolderAsked == false) {
+        FolderQuestionDialog(HomeFolder.isSupported, onAccept = if (HomeFolder.isSupported) useHome else pick, onRefuse = refuse)
+    }
 }
 
 @Composable
-internal fun FolderQuestionDialog(onPick: () -> Unit, onRefuse: () -> Unit) {
+internal fun FolderQuestionDialog(canCreate: Boolean, onAccept: () -> Unit, onRefuse: () -> Unit) {
     AlertDialog(
         onDismissRequest = onRefuse,
         title = { Text("Simpan di satu folder") },
         text = {
             Text(
                 "Semua unduhan bisa masuk ke satu folder Simpanin di memori HP. " +
-                    "Di layar berikutnya, buat folder baru bernama Simpanin, buka, lalu tekan \"Gunakan folder ini\".\n\n" +
+                    if (canCreate) {
+                        "Foldernya dibuat otomatis setelah Anda menyalakan izin akses semua file di layar berikutnya, lalu kembali ke sini.\n\n"
+                    } else {
+                        "Di layar berikutnya, buat folder baru bernama Simpanin, buka, lalu tekan \"Gunakan folder ini\".\n\n"
+                    } +
                     "Jika tidak, unduhan masuk ke Download/Simpanin.",
             )
         },
-        confirmButton = { TextButton(onPick) { Text("Pilih folder") } },
+        confirmButton = { TextButton(onAccept) { Text(if (canCreate) "Buka izin" else "Pilih folder") } },
         dismissButton = { TextButton(onRefuse) { Text("Pakai Download") } },
     )
 }
@@ -124,6 +192,8 @@ fun FolderSheet(container: AppContainer, info: FolderInfo, showMessage: (String)
             info = info,
             waiting = waiting,
             move = move,
+            canCreate = HomeFolder.isSupported,
+            onUseHome = rememberHomeFolder(container, showMessage, onCancel = {}),
             onPick = rememberFolderPicker(container, showMessage, onCancel = {}),
             onUseDownload = { container.scope.launch { container.settings.setDownloadFolder(null) } },
             onMove = container.mover::start,
@@ -137,6 +207,8 @@ internal fun FolderSheetContent(
     info: FolderInfo,
     waiting: Int,
     move: MoveState,
+    canCreate: Boolean,
+    onUseHome: () -> Unit,
     onPick: () -> Unit,
     onUseDownload: () -> Unit,
     onMove: () -> Unit,
@@ -147,16 +219,21 @@ internal fun FolderSheetContent(
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(info.label, style = MaterialTheme.typography.titleMedium)
             Text(
-                if (info.isMissing) {
-                    "Folder ini tidak bisa dibuka lagi, jadi unduhan masuk ke Download/Simpanin. Pilih folder lagi untuk memperbaikinya."
-                } else {
-                    "Video, foto, dan audio masuk ke sini, dibagi per platform dan judul drama."
+                when {
+                    info.isMissing && info.isHome -> "Izin akses semua file sedang mati, jadi unduhan masuk ke Download/Simpanin."
+                    info.isMissing -> "Folder ini tidak bisa dibuka lagi, jadi unduhan masuk ke Download/Simpanin. Pilih folder lagi untuk memperbaikinya."
+                    else -> "Video, foto, dan audio masuk ke sini, dibagi per platform dan judul drama."
                 },
                 style = MaterialTheme.typography.bodyMedium,
                 color = if (info.isMissing) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        ActionButton(if (info.isPicked) "Ganti folder" else "Pilih folder", onPick, Modifier.fillMaxWidth(), enabled = !isMoving)
+        if (canCreate && (!info.isHome || info.isMissing)) {
+            ActionButton(if (info.isHome) "Nyalakan izin" else "Buat Simpanin di memori HP", onUseHome, Modifier.fillMaxWidth(), enabled = !isMoving)
+            OutlinedButton(onPick, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = !isMoving) { Text("Pilih folder lain") }
+        } else {
+            ActionButton(if (info.isPicked) "Ganti folder" else "Pilih folder", onPick, Modifier.fillMaxWidth(), enabled = !isMoving)
+        }
         if (info.isPicked) {
             OutlinedButton(onUseDownload, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = !isMoving) { Text("Pakai Download/Simpanin") }
         }
