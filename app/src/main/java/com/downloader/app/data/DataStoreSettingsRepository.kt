@@ -87,15 +87,15 @@ class DataStoreSettingsRepository internal constructor(
         dataStore.edit { preferences ->
             preferences[Keys.SUBTITLE_POSITION] = style.position
             preferences[Keys.SUBTITLE_SIZE] = style.textSize
-            preferences[Keys.SUBTITLE_COLOR] = style.textColor.name
-            preferences[Keys.SUBTITLE_BACKGROUND] = style.background?.name.orEmpty()
+            preferences[Keys.SUBTITLE_COLOR] = style.textColor.savedName
+            preferences[Keys.SUBTITLE_BACKGROUND] = style.background?.savedName.orEmpty()
             preferences[Keys.SUBTITLE_FONT] = style.font.name
         }
     }
 
     private fun Preferences.toSubtitleStyle(): SubtitleStyle {
         val default = SubtitleStyle()
-        fun color(name: String?) = SubtitleColor.entries.firstOrNull { it.name == name }
+        fun color(name: String?) = name?.let { COLOR_NAMES[it] ?: SubtitleColor.ofCode(it.removePrefix("#")) }
         val background = this[Keys.SUBTITLE_BACKGROUND]
         return SubtitleStyle(
             position = this[Keys.SUBTITLE_POSITION]?.coerceIn(SubtitleStyle.POSITIONS) ?: default.position,
@@ -152,5 +152,15 @@ class DataStoreSettingsRepository internal constructor(
 
     private companion object {
         val DEFAULT_SETTINGS = AppSettings()
+
+        /** Presets are saved by name, so their exact colour can still change. Others are saved as #RRGGBB. */
+        val COLOR_NAMES = with(SubtitleColor) {
+            mapOf(
+                "WHITE" to WHITE, "YELLOW" to YELLOW, "GREEN" to GREEN, "CYAN" to CYAN, "PINK" to PINK,
+                "RED" to RED, "BLUE" to BLUE, "GRAY" to GRAY, "BLACK" to BLACK,
+            )
+        }
+        val SubtitleColor.savedName: String
+            get() = COLOR_NAMES.entries.firstOrNull { it.value == this }?.key ?: "#$code"
     }
 }

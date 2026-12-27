@@ -27,11 +27,20 @@ class SubtitleStyleSettingTest {
     fun `every part of the style is kept, also having no background`() = runTest {
         val settings = DataStoreSettingsRepository(dataStore())
         assertEquals(SubtitleStyle(), settings.settings.first().subtitleStyle)
-        for (background in listOf(SubtitleColor.BLUE, null)) {
+        for (background in listOf(SubtitleColor.BLUE, SubtitleColor(0xFF0A1B2C), null)) {
             val style = SubtitleStyle(40, 24, SubtitleColor.YELLOW, background, SubtitleFont.SERIF)
             settings.setSubtitleStyle(style)
             assertEquals(style, settings.settings.first().subtitleStyle)
         }
+    }
+
+    @Test
+    fun `a preset is saved by the name earlier versions used`() = runTest {
+        val store = dataStore()
+        DataStoreSettingsRepository(store).setSubtitleStyle(SubtitleStyle(textColor = SubtitleColor.CYAN))
+        val saved = store.data.first()
+        assertEquals("CYAN", saved[stringPreferencesKey("subtitle_color")])
+        assertEquals("BLACK", saved[stringPreferencesKey("subtitle_background")])
     }
 
     @Test

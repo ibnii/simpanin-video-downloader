@@ -29,5 +29,6 @@ class SubtitlesTest {
         assertFalse(SubtitleStyle().needsShadow)
         assertTrue(SubtitleStyle(background = null).needsShadow)
         assertTrue(SubtitleStyle(textColor = SubtitleColor.BLACK, background = SubtitleColor.BLACK).needsShadow)
+        assertTrue(SubtitleStyle(textColor = SubtitleColor(0xFF101010)).needsShadow)
     }
 }
