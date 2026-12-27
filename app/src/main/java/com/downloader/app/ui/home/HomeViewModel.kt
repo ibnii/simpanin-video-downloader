@@ -15,6 +15,9 @@ import com.downloader.app.download.LinkQueue
 import com.downloader.app.download.LinkState
 import com.downloader.app.download.LowerQuality
 import com.downloader.app.ui.common.message
+import com.downloader.app.ui.episodes.LanguageQuestion
+import com.downloader.app.ui.episodes.languageQuestion
+import com.downloader.app.ui.episodes.wantsSubtitles
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -29,7 +32,11 @@ data class HomeChoice(
     val media: ResolvedMedia,
     val saveToGallery: Boolean,
     val selectedIndices: Set<Int> = emptySet(),
+    val language: LanguageChoice? = null,
 )
+
+/** [episodes] wait until the user answered [question]. */
+data class LanguageChoice(val question: LanguageQuestion, val episodes: List<Episode>)
 
 sealed interface HomeSheet {
     /** Quality and place for the links pasted from now on. */
@@ -146,8 +153,27 @@ class HomeViewModel(
     fun enqueueEpisodes(episodes: List<Episode>) {
         val choice = _state.value.choice ?: return
         val series = choice.media as? ResolvedMedia.Series ?: return
-        enqueueChosen(choice, DownloadSpecs.series(series, episodes, choice.saveToGallery))
+        launchReporting {
+            val remembered = settings.settings.first().subtitlesWithDub
+            val question = languageQuestion(series, episodes, remembered)
+            if (question != null) {
+                updateChoice { it.copy(language = LanguageChoice(question, episodes)) }
+            } else {
+                enqueueChosen(choice, DownloadSpecs.series(series, episodes, choice.saveToGallery, wantsSubtitles(series, remembered)))
+            }
+        }
     }
+
+    fun answerLanguage(withSubtitles: Boolean, remember: Boolean) {
+        val choice = _state.value.choice ?: return
+        val series = choice.media as? ResolvedMedia.Series ?: return
+        val episodes = choice.language?.episodes ?: return
+        dismissLanguage()
+        if (remember) launchReporting { settings.setSubtitlesWithDub(withSubtitles) }
+        enqueueChosen(choice, DownloadSpecs.series(series, episodes, choice.saveToGallery, withSubtitles))
+    }
+
+    fun dismissLanguage() = updateChoice { it.copy(language = null) }
 
     fun onMessageConsumed() = _state.update { it.copy(pendingMessage = null) }
 

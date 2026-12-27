@@ -57,6 +57,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -64,15 +65,20 @@ import coil3.compose.AsyncImage
 import com.downloader.app.R
 import com.downloader.app.core.MediaKind
 
-/** Picture for a URL or content URI over an icon that stays visible while it loads or when it fails. */
+/**
+ * Picture for a URL or content URI over an icon that stays visible while it loads or when it fails. [fallback] is tried
+ * when [model] cannot be loaded.
+ */
 @Composable
 fun MediaThumbnail(
     model: Any?,
     kind: MediaKind,
     modifier: Modifier = Modifier,
     contentDescription: String? = null,
+    fallback: Any? = null,
     onAspectRatio: (Float) -> Unit = {},
 ) {
+    var shown by remember(model) { mutableStateOf(model) }
     Box(modifier.background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
         Icon(
             painterResource(if (kind == MediaKind.AUDIO) R.drawable.ic_music else R.drawable.ic_photo),
@@ -80,11 +86,12 @@ fun MediaThumbnail(
             tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
             modifier = Modifier.size(24.dp),
         )
-        if (model != null && kind != MediaKind.AUDIO) {
+        if (shown != null && kind != MediaKind.AUDIO) {
             AsyncImage(
-                model = model,
+                model = shown,
                 contentDescription = contentDescription,
                 modifier = Modifier.fillMaxSize(),
+                onError = { if (fallback != null) shown = fallback },
                 onSuccess = {
                     val image = it.result.image
                     if (image.width > 0 && image.height > 0) onAspectRatio(image.width.toFloat() / image.height)
@@ -197,12 +204,19 @@ fun ActionButton(
 
 /** Chip that reads as a control in both themes: outlined in light, filled in dark. */
 @Composable
-fun ChoiceChip(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+fun ChoiceChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    fontFamily: FontFamily? = null,
+) {
     val colors = LocalAppColors.current
     FilterChip(
         selected = selected,
         onClick = onClick,
-        label = { Text(label) },
+        label = { Text(label, fontFamily = fontFamily) },
         modifier = modifier,
         enabled = enabled,
         colors = FilterChipDefaults.filterChipColors(containerColor = colors.control),

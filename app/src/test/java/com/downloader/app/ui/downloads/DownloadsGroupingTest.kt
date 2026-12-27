@@ -117,9 +117,20 @@ class DownloadsGroupingTest {
         assertFalse(group.isIndeterminate)
         assertEquals(1.5f / 4f, group.progress!!, 0.001f)
 
-        val expanded = buildDownloadsFeed(records, null, setOf("Drama A"))
+        val expanded = buildDownloadsFeed(records, null, setOf("PINEDRAMA:Drama A"))
         assertEquals(2, expanded.items.size)
         assertEquals(listOf(3L, 2L, 4L, 1L), (expanded.items[1] as DownloadListItem.Group).episodes.map { it.id })
+    }
+
+    @Test
+    fun dramasWithTheSameTitleOnTwoPlatformsAreTwoGroups() {
+        val records = listOf(Platform.PINEDRAMA, Platform.FREEREELS).mapIndexed { index, platform ->
+            record(id = index + 1L, platform = platform, status = DownloadStatus.DONE, createdAt = index + 1L, folder = "Drama")
+        }
+
+        val groups = buildDownloadsFeed(records, null, emptySet()).items.filterIsInstance<DownloadListItem.Group>()
+        assertEquals(listOf("group:FREEREELS:Drama", "group:PINEDRAMA:Drama"), groups.map { it.key })
+        assertEquals(listOf("Drama", "Drama"), groups.map { it.title })
     }
 
     @Test
@@ -134,7 +145,7 @@ class DownloadsGroupingTest {
         val feed = buildDownloadsFeed(records, null, emptySet())
         assertEquals(DownloadListItem.Header(DownloadSection.FINISHED), feed.items.first())
         val keys = feed.items.drop(1).map { it.key }
-        assertEquals(listOf("record:4", "group:Selesai", "record:3"), keys)
+        assertEquals(listOf("record:4", "group:PINEDRAMA:Selesai", "record:3"), keys)
     }
 
     @Test
@@ -147,7 +158,7 @@ class DownloadsGroupingTest {
         )
 
         val keys = buildDownloadsFeed(records, null, emptySet()).items.map { it.key }
-        assertEquals(listOf("section:ATTENTION", "group:Drama", "record:2", "section:FINISHED", "record:1"), keys)
+        assertEquals(listOf("section:ATTENTION", "group:PINEDRAMA:Drama", "record:2", "section:FINISHED", "record:1"), keys)
     }
 
     @Test
@@ -164,7 +175,7 @@ class DownloadsGroupingTest {
         assertEquals(
             listOf(
                 "section:ATTENTION", "record:3",
-                "section:CANCELED", "record:2", "group:Drama",
+                "section:CANCELED", "record:2", "group:YOUTUBE:Drama",
                 "section:FINISHED", "record:1",
             ),
             keys,
@@ -240,7 +251,7 @@ class DownloadsGroupingTest {
         )
 
         val keys = buildDownloadsFeed(records, null, emptySet(), query = " kopi ").items.drop(1).map { it.key }
-        assertEquals(listOf("group:Rahasia Kopi", "record:1"), keys)
+        assertEquals(listOf("group:YOUTUBE:Rahasia Kopi", "record:1"), keys)
         val nothing = buildDownloadsFeed(records, null, emptySet(), query = "zzz")
         assertTrue(nothing.items.isEmpty())
         assertFalse(nothing.isEmpty)

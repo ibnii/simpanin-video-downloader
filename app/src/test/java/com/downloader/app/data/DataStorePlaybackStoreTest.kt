@@ -32,4 +32,15 @@ class DataStorePlaybackStoreTest {
         assertEquals(mapOf("Cinta: Bagian 2" to 4), store.lastEpisodes.first())
         assertEquals(mapOf(2L to WatchProgress(7_000, 60_000)), store.progress.first())
     }
+
+    @Test
+    fun `subtitles stay hidden for the next video`() = runTest {
+        val store = DataStorePlaybackStore(
+            PreferenceDataStoreFactory.create(scope = backgroundScope) { File(folder.root, "test.preferences_pb") },
+        )
+        assertEquals(true, store.subtitlesOn.first())
+        store.setSubtitlesOn(false)
+        store.keepOnly(emptySet())
+        assertEquals(false, store.subtitlesOn.first())
+    }
 }

@@ -5,6 +5,8 @@ import com.downloader.app.core.AppSettings
 import com.downloader.app.core.DownloadError
 import com.downloader.app.core.DownloadException
 import com.downloader.app.core.DownloadSpec
+import com.downloader.app.core.Episode
+import com.downloader.app.core.EpisodeAccess
 import com.downloader.app.core.GalleryItem
 import com.downloader.app.core.MediaKind
 import com.downloader.app.core.ParsedLink
@@ -13,6 +15,7 @@ import com.downloader.app.core.ResolvedMedia
 import com.downloader.app.download.LinkQueue
 import com.downloader.app.sampleVideo
 import com.downloader.app.ui.common.message
+import com.downloader.app.ui.episodes.LanguageQuestion
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
@@ -147,6 +150,54 @@ class HomeViewModelTest {
         assertNotNull(viewModel.state.value.choice)
         assertFalse(viewModel.state.value.isEnqueuing)
     }
+
+    @Test
+    fun episodesWaitForTheAnswerAboutSubtitles() = runTest(dispatcher) {
+        val viewModel = openDrama()
+        assertEquals(LanguageQuestion.SubtitlesWithDub, viewModel.state.value.choice?.language?.question)
+        assertTrue(enqueued.isEmpty())
+
+        viewModel.answerLanguage(withSubtitles = false, remember = false)
+        settle()
+        assertEquals(listOf("d:e1:nosub", "d:e2:nosub"), enqueued.map { it.selector })
+        assertNull(viewModel.state.value.choice)
+        assertNull(settings.settings.value.subtitlesWithDub)
+    }
+
+    @Test
+    fun rememberedAnswerIsNotAskedAgain() = runTest(dispatcher) {
+        openDrama().answerLanguage(withSubtitles = false, remember = true)
+        settle()
+        assertEquals(false, settings.settings.value.subtitlesWithDub)
+
+        enqueued.clear()
+        assertNull(openDrama().state.value.choice)
+        assertEquals(listOf("d:e1:nosub", "d:e2:nosub"), enqueued.map { it.selector })
+    }
+
+    @Test
+    fun closingTheQuestionKeepsTheDramaOpen() = runTest(dispatcher) {
+        val viewModel = openDrama()
+        viewModel.dismissLanguage()
+        settle()
+        assertNotNull(viewModel.state.value.choice)
+        assertNull(viewModel.state.value.choice?.language)
+        assertTrue(enqueued.isEmpty())
+    }
+
+    private fun TestScope.openDrama(): HomeViewModel {
+        val viewModel = viewModel(resolve = ::drama)
+        viewModel.submit("https://m.mydramawave.com/free-app/share/episode/d")
+        settle()
+        viewModel.enqueueEpisodes((viewModel.state.value.choice!!.media as ResolvedMedia.Series).episodes)
+        settle()
+        return viewModel
+    }
+
+    private fun drama(link: ParsedLink) = ResolvedMedia.Series(
+        link.platform, link.url, "Drama", null, "d",
+        List(2) { Episode("e${it + 1}", it + 1, EpisodeAccess.FREE, hasSubtitle = true) }, hasDub = true,
+    )
 
     /** advanceUntilIdle skips background work, which is where the queue runs. */
     private fun TestScope.settle() = repeat(3) {

@@ -12,7 +12,8 @@ private const val TRAILING_PUNCTUATION = ".,;:!?)]}>'\"»”’…"
 // strings are rejected as a unit instead of being re-scanned for embedded bare domains.
 private val URL_REGEX = Regex(
     """(?i)(?:[a-z][a-z0-9+.-]*://$URL_CHAR+)""" +
-        """|(?<![A-Za-z0-9._/@:-])(?:(?:www|m|music|vm|vt|shortdrama)\.)?(?:youtube\.com|youtu\.be|tiktok\.com|instagram\.com)$URL_CHAR*"""
+        """|(?<![A-Za-z0-9._/@:-])(?:(?:www|m|music|vm|vt|shortdrama)\.)?(?:youtube\.com|youtu\.be|tiktok\.com|instagram\.com)$URL_CHAR*""" +
+        """|(?<![A-Za-z0-9._/@:-])(?:apiv2\.free-reels\.com|m\.mydramawave\.com)$URL_CHAR*"""
 )
 
 private val YOUTUBE_HOSTS = setOf("youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com")
@@ -62,6 +63,8 @@ private fun parseCandidate(rawUrl: String): ParsedLink? {
         host == "shortdrama.tiktok.com" -> parsePineDramaShortHost(host, path, uri.rawQuery, segments)
         host in TIKTOK_SHORT_HOSTS -> parseTikTokShortHost(host, path, uri.rawQuery, segments)
         host in TIKTOK_MAIN_HOSTS -> parseTikTokOrPineDrama(host, path, uri.rawQuery, segments)
+        host == "apiv2.free-reels.com" -> parseFreeReels(host, segments, listOf("frv2-api", "l"))
+        host == "m.mydramawave.com" -> parseFreeReels(host, segments, listOf("free-app", "share", "episode"))
         host in INSTAGRAM_HOSTS -> parseInstagram(host, segments)
         else -> null
     }
@@ -149,6 +152,12 @@ private fun parseTikTokOrPineDrama(
     }
 
     return null
+}
+
+/** The query is dropped because it names the user who shared the link. */
+private fun parseFreeReels(host: String, segments: List<String>, prefix: List<String>): ParsedLink? {
+    if (segments.dropLast(1) != prefix || !ID_REGEX.matches(segments.last())) return null
+    return ParsedLink(url = "https://$host/${segments.joinToString("/")}", platform = Platform.FREEREELS)
 }
 
 private fun parseInstagram(host: String, segments: List<String>): ParsedLink? {

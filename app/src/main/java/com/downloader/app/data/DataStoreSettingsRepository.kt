@@ -13,6 +13,9 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.downloader.app.core.AppSettings
 import com.downloader.app.core.Platform
 import com.downloader.app.core.SettingsRepository
+import com.downloader.app.core.SubtitleColor
+import com.downloader.app.core.SubtitleFont
+import com.downloader.app.core.SubtitleStyle
 import com.downloader.app.core.ThemeMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -74,6 +77,35 @@ class DataStoreSettingsRepository internal constructor(
         }
     }
 
+    override suspend fun setSubtitlesWithDub(value: Boolean?) {
+        dataStore.edit { preferences ->
+            if (value == null) preferences.remove(Keys.SUBTITLES_WITH_DUB) else preferences[Keys.SUBTITLES_WITH_DUB] = value
+        }
+    }
+
+    override suspend fun setSubtitleStyle(style: SubtitleStyle) {
+        dataStore.edit { preferences ->
+            preferences[Keys.SUBTITLE_POSITION] = style.position
+            preferences[Keys.SUBTITLE_SIZE] = style.textSize
+            preferences[Keys.SUBTITLE_COLOR] = style.textColor.name
+            preferences[Keys.SUBTITLE_BACKGROUND] = style.background?.name.orEmpty()
+            preferences[Keys.SUBTITLE_FONT] = style.font.name
+        }
+    }
+
+    private fun Preferences.toSubtitleStyle(): SubtitleStyle {
+        val default = SubtitleStyle()
+        fun color(name: String?) = SubtitleColor.entries.firstOrNull { it.name == name }
+        val background = this[Keys.SUBTITLE_BACKGROUND]
+        return SubtitleStyle(
+            position = this[Keys.SUBTITLE_POSITION]?.coerceIn(SubtitleStyle.POSITIONS) ?: default.position,
+            textSize = this[Keys.SUBTITLE_SIZE]?.coerceIn(SubtitleStyle.SIZES) ?: default.textSize,
+            textColor = color(this[Keys.SUBTITLE_COLOR]) ?: default.textColor,
+            background = if (background == "") null else color(background) ?: default.background,
+            font = SubtitleFont.entries.firstOrNull { it.name == this[Keys.SUBTITLE_FONT] } ?: default.font,
+        )
+    }
+
     private fun Preferences.toAppSettings(): AppSettings {
         // Store disabled platforms so newly added Platform entries default to enabled.
         val disabledPlatforms = this[Keys.DISABLED_GALLERY_PLATFORMS]
@@ -93,6 +125,8 @@ class DataStoreSettingsRepository internal constructor(
             theme = theme,
             downloadFolder = this[Keys.DOWNLOAD_FOLDER]?.ifEmpty { null },
             isFolderAsked = Keys.DOWNLOAD_FOLDER in this,
+            subtitlesWithDub = this[Keys.SUBTITLES_WITH_DUB],
+            subtitleStyle = toSubtitleStyle(),
         )
     }
 
@@ -104,6 +138,16 @@ class DataStoreSettingsRepository internal constructor(
 
         /** Empty when the user turned the folder question down. */
         val DOWNLOAD_FOLDER = stringPreferencesKey("download_folder")
+
+        /** Absent while the user wants to be asked. */
+        val SUBTITLES_WITH_DUB = booleanPreferencesKey("subtitles_with_dub")
+        val SUBTITLE_POSITION = intPreferencesKey("subtitle_position")
+        val SUBTITLE_SIZE = intPreferencesKey("subtitle_size")
+        val SUBTITLE_COLOR = stringPreferencesKey("subtitle_color")
+
+        /** Empty for text without a background. */
+        val SUBTITLE_BACKGROUND = stringPreferencesKey("subtitle_background")
+        val SUBTITLE_FONT = stringPreferencesKey("subtitle_font")
     }
 
     private companion object {

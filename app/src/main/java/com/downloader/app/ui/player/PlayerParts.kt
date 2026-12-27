@@ -129,8 +129,10 @@ internal fun Modifier.playerGestures(onTap: (PointerInputChange, IntSize) -> Uni
 @Composable
 internal fun PlayerTopBar(
     title: String?,
+    playback: Playback,
     onBack: () -> Unit,
     onOpenInOtherApp: () -> Unit,
+    onSubtitlesChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     actions: @Composable () -> Unit = {},
 ) {
@@ -149,6 +151,15 @@ internal fun PlayerTopBar(
         Box {
             IconButton({ menuOpen = true }) { Icon(Icons.Default.MoreVert, contentDescription = "Menu video", tint = Color.White) }
             DropdownMenu(menuOpen, onDismissRequest = { menuOpen = false }) {
+                if (playback.hasSubtitles) {
+                    DropdownMenuItem(
+                        text = { Text(if (playback.subtitlesOn) "Sembunyikan subtitle" else "Tampilkan subtitle") },
+                        onClick = {
+                            menuOpen = false
+                            onSubtitlesChange(!playback.subtitlesOn)
+                        },
+                    )
+                }
                 DropdownMenuItem(
                     text = { Text("Buka di aplikasi lain") },
                     onClick = {

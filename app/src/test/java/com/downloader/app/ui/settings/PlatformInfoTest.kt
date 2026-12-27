@@ -16,6 +16,8 @@ class PlatformInfoTest {
             "vt.tiktok.com" to "ZS123/",
             "vm.tiktok.com" to "ZM123/",
             "shortdrama.tiktok.com" to "t/ZSt8/",
+            "apiv2.free-reels.com" to "frv2-api/l/abc",
+            "m.mydramawave.com" to "free-app/share/episode/abc",
             "instagram.com" to "reel/abc/",
         )
         val listed = Platform.entries.flatMap { platform -> platform.info.hosts.map { it to platform } }

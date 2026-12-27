@@ -11,3 +11,7 @@ local.properties
 keystore.properties
 
 dist/
+
+# Rancangan dan catatan lokal
+docs/FREEREELS.md
+docs/MELOLO.md

@@ -1,5 +1,8 @@
 package com.downloader.app.core
 
+/** Ends the selector of an episode that should be saved without its subtitles. */
+const val NO_SUBTITLES = ":nosub"
+
 /** Turns what the user picked into downloads. File names are cleaned later by the storage layer. */
 object DownloadSpecs {
     fun single(media: ResolvedMedia.Single, option: QualityOption, toGallery: Boolean) =
@@ -11,10 +14,15 @@ object DownloadSpecs {
             spec(media, item.selector, item.kind, name, folder = null, name, item.thumbnailUrl, toGallery)
         }
 
-    fun series(media: ResolvedMedia.Series, episodes: List<Episode>, toGallery: Boolean): List<DownloadSpec> =
+    fun series(
+        media: ResolvedMedia.Series,
+        episodes: List<Episode>,
+        toGallery: Boolean,
+        withSubtitles: Boolean = true,
+    ): List<DownloadSpec> =
         episodes.filter(Episode::isDownloadable).map { episode ->
             spec(
-                media, "${media.collectionId}:${episode.videoId}", MediaKind.VIDEO,
+                media, "${media.collectionId}:${episode.videoId}${if (withSubtitles) "" else NO_SUBTITLES}", MediaKind.VIDEO,
                 title = "${media.title} - Episode ${episode.number}",
                 folder = media.title,
                 fileName = "${media.title.take(MAX_TITLE)} - E${episode.number.toString().padStart(3, '0')}",

@@ -9,14 +9,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -27,13 +25,13 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -56,8 +54,8 @@ import androidx.compose.ui.unit.dp
 import com.downloader.app.R
 import com.downloader.app.core.DownloadRecord
 import com.downloader.app.core.WatchProgress
+import com.downloader.app.ui.common.ActionButton
 import com.downloader.app.ui.common.BackTitle
-import com.downloader.app.ui.common.LocalAppColors
 import com.downloader.app.ui.common.LocalBottomBarSpace
 import com.downloader.app.ui.common.MediaThumbnail
 import com.downloader.app.ui.common.formatSize
@@ -89,43 +87,53 @@ internal fun DramaContent(
     val items = remember(drama, last) { dramaItems(drama.episodes, last) }
     val list = rememberLazyListState()
     val hasPoster = fitsPoster()
-    // The poster takes the title and the way back along when it scrolls away.
+    // The poster takes the way back along as soon as it scrolls, so the bar must not wait for the title.
     val isPastPoster by remember(list, hasPoster) {
         derivedStateOf {
             val poster = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == HEADER }
-            !hasPoster || list.firstVisibleItemIndex > 0 || poster != null && -poster.offset > poster.size / 2
+            !hasPoster || list.firstVisibleItemIndex > 0 || poster != null && -poster.offset > poster.size / 5
         }
     }
+    // From there on the bar covers the large play button.
+    val isPastButtons by remember(list) { derivedStateOf { list.firstVisibleItemIndex > 0 } }
     val menu = @Composable { DramaMenu(drama, items, movingIds, actions) }
+    val next = remember(drama, last) { episodeToContinue(drama.episodes, last)?.let { NextEpisode(it, last) } }
+    val play = { next?.record?.media?.let(actions.open); Unit }
+    var cover by remember(drama.thumbnail) { mutableStateOf(drama.thumbnail) }
 
     Box(modifier.fillMaxSize()) {
         Column {
             if (!hasPoster) BackTitle(drama.title, onBack, Modifier.statusBarsPadding(), menu)
             LazyColumn(
                 state = list,
-                // Leaves the menu of the last episode free of the play button.
-                contentPadding = PaddingValues(bottom = LocalBottomBarSpace.current + 80.dp),
+                contentPadding = PaddingValues(bottom = LocalBottomBarSpace.current + 16.dp),
             ) {
                 item(key = HEADER) {
                     if (hasPoster) {
                         PosterHeader(
                             title = drama.title,
-                            cover = drama.thumbnail,
+                            cover = cover,
                             summary = drama.placeSummary(),
                             onClose = onBack,
-                            modifier = Modifier.padding(bottom = 8.dp),
-                            coverWidth = 120.dp,
+                            coverWidth = 112.dp,
                             lightStatusBarIcons = !isPastPoster,
+                            textAlignment = Alignment.CenterVertically,
+                            onCoverMissing = { cover = drama.frame },
                             action = menu,
                         )
                     } else {
                         Text(
                             drama.placeSummary(),
-                            Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp),
+                            Modifier.padding(horizontal = 16.dp),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                }
+                item(key = "actions") {
+                    // How many episodes there are is only known after reading the link again.
+                    val canAdd = drama.episodes.any { extractEpisodeNumber(it.spec) != null }
+                    DramaButtons(next, play, onAdd = { actions.openLink(drama.link) }.takeIf { canAdd })
                 }
                 items(items, key = { it.key }) { item ->
                     when (item) {
@@ -139,65 +147,54 @@ internal fun DramaContent(
                         is DramaItem.Missing -> LinkRow(item.label(), "Unduh") { actions.openLink(drama.link) }
                     }
                 }
-                // How many episodes there are is only known after reading the link again.
-                if (drama.episodes.any { extractEpisodeNumber(it.spec) != null }) {
-                    item(key = "more") { LinkRow("Cari episode lainnya", "Lihat episode") { actions.openLink(drama.link) } }
-                }
             }
         }
         if (hasPoster) {
             AnimatedVisibility(isPastPoster, enter = fadeIn(), exit = fadeOut()) {
                 Surface {
                     Column {
-                        BackTitle(drama.title, onBack, Modifier.statusBarsPadding(), menu)
+                        BackTitle(drama.title, onBack, Modifier.statusBarsPadding()) {
+                            if (next != null && isPastButtons) {
+                                IconButton(play) { Icon(Icons.Default.PlayArrow, contentDescription = next.label) }
+                            }
+                            menu()
+                        }
                         HorizontalDivider()
                     }
                 }
             }
         }
-        episodeToContinue(drama.episodes, last)?.let { record ->
-            PlayButton(
-                record = record,
-                last = last,
-                onClick = { record.media?.let(actions.open) },
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    // The space of the bar includes the fade above it, which would darken a button placed any lower.
-                    .padding(end = 16.dp, bottom = (LocalBottomBarSpace.current - 4.dp).coerceAtLeast(16.dp)),
-            )
+    }
+}
+
+/** What the play button does. [last] is the episode the user was at. */
+private class NextEpisode(val record: DownloadRecord, last: Int?) {
+    val label: String = run {
+        val number = extractEpisodeNumber(record.spec)
+        when {
+            number == null -> "Putar"
+            last == null -> "Putar ${episodeLabel(record.spec)}"
+            // Only when everything here is watched does playing go back to an earlier episode.
+            number < last -> "Putar dari awal"
+            else -> "Lanjutkan ${episodeLabel(record.spec)}"
         }
     }
 }
 
 @Composable
-private fun PlayButton(record: DownloadRecord, last: Int?, onClick: () -> Unit, modifier: Modifier) {
-    val colors = LocalAppColors.current
-    val number = extractEpisodeNumber(record.spec)
-    val episode = episodeLabel(record.spec)
-    // Only when everything here is watched does playing go back to an earlier episode.
-    val startsOver = last != null && number != null && number < last
-    ExtendedFloatingActionButton(
-        onClick = onClick,
-        modifier = modifier.semantics {
-            contentDescription = when {
-                startsOver -> "Putar dari awal, $episode"
-                last != null -> "Lanjutkan $episode"
-                else -> "Putar $episode"
-            }
-        },
-        containerColor = colors.action,
-        contentColor = colors.onAction,
+private fun DramaButtons(next: NextEpisode?, onPlay: () -> Unit, onAdd: (() -> Unit)?) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(Icons.Default.PlayArrow, contentDescription = null)
-        Spacer(Modifier.width(8.dp))
-        Text(
-            when {
-                startsOver -> "Dari awal"
-                number != null -> episode
-                else -> "Putar"
-            },
-            Modifier.clearAndSetSemantics {},
-        )
+        if (next != null) ActionButton(next.label, onPlay, Modifier.weight(1f), icon = R.drawable.ic_play)
+        if (onAdd != null) {
+            OutlinedButton(
+                onAdd,
+                Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Cari dan unduh episode lainnya" },
+            ) { Text("Tambah", Modifier.clearAndSetSemantics {}) }
+        }
     }
 }
 

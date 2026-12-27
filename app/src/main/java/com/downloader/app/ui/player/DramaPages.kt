@@ -2,6 +2,7 @@ package com.downloader.app.ui.player
 
 import com.downloader.app.core.DownloadRecord
 import com.downloader.app.core.DownloadStatus
+import com.downloader.app.core.Platform
 import com.downloader.app.ui.downloads.extractEpisodeNumber
 
 /** One full screen in the drama player. */
@@ -22,10 +23,10 @@ sealed interface DramaPage {
     }
 }
 
-/** Every episode of [folder] in order, with neighbouring missing episodes joined into one page. */
-fun buildDramaPages(records: List<DownloadRecord>, folder: String): List<DramaPage> {
+/** Every episode of the drama [folder] on [platform] in order, with neighbouring missing episodes joined into one page. */
+fun buildDramaPages(records: List<DownloadRecord>, platform: Platform, folder: String): List<DramaPage> {
     val (numbered, unnumbered) = records
-        .filter { it.spec.folder?.trim() == folder }
+        .filter { it.spec.platform == platform && it.spec.folder?.trim() == folder }
         .map { extractEpisodeNumber(it.spec) to it }
         .partition { it.first != null }
     val byNumber = numbered.groupBy({ checkNotNull(it.first) }, { it.second })

@@ -18,6 +18,9 @@ data class AppSettings(
     val downloadFolder: String? = null,
     /** Whether the user already picked a folder or turned the question down. */
     val isFolderAsked: Boolean = false,
+    /** Whether a dubbed drama is saved with subtitles as well, or null to ask every time. */
+    val subtitlesWithDub: Boolean? = null,
+    val subtitleStyle: SubtitleStyle = SubtitleStyle(),
 )
 
 interface SettingsRepository {
@@ -29,4 +32,6 @@ interface SettingsRepository {
 
     /** Null chooses Download/Simpanin. Either way the user is not asked again. */
     suspend fun setDownloadFolder(folder: String?)
+    suspend fun setSubtitlesWithDub(value: Boolean?)
+    suspend fun setSubtitleStyle(style: SubtitleStyle)
 }

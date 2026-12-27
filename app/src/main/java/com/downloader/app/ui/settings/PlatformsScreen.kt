@@ -50,6 +50,11 @@ internal val Platform.info: PlatformInfo
             "Episode drama yang tidak terkunci",
             listOf("shortdrama.tiktok.com"),
         )
+        Platform.FREEREELS -> PlatformInfo(
+            R.drawable.logo_freereels,
+            "Episode drama yang tidak terkunci, dengan dubbing atau subtitle Indonesia",
+            listOf("apiv2.free-reels.com", "m.mydramawave.com"),
+        )
         Platform.INSTAGRAM -> PlatformInfo(
             R.drawable.logo_instagram,
             "Reel, foto, dan postingan berisi beberapa foto atau video",

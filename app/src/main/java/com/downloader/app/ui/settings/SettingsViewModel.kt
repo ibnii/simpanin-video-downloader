@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.downloader.app.core.AppSettings
 import com.downloader.app.core.Platform
 import com.downloader.app.core.SettingsRepository
+import com.downloader.app.core.SubtitleStyle
 import com.downloader.app.core.ThemeMode
 import com.downloader.app.extractor.ytdlp.YtDlpEngine
 import com.downloader.app.ui.common.SAVE_FAILED
@@ -56,6 +57,10 @@ class SettingsViewModel(
     }
 
     fun setTheme(theme: ThemeMode) = save { settingsRepository.setTheme(theme) }
+
+    fun setSubtitlesWithDub(value: Boolean?) = save { settingsRepository.setSubtitlesWithDub(value) }
+
+    fun setSubtitleStyle(style: SubtitleStyle) = save { settingsRepository.setSubtitleStyle(style) }
 
     private fun save(change: suspend () -> Unit) {
         viewModelScope.launch {

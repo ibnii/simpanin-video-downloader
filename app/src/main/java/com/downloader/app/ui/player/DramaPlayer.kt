@@ -41,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
@@ -54,6 +55,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
 import com.downloader.app.core.DownloadError
 import com.downloader.app.core.DownloadStatus
+import com.downloader.app.core.SubtitleStyle
 import com.downloader.app.ui.common.TitledSheet
 import com.downloader.app.ui.common.message
 import com.downloader.app.ui.downloads.canRetry
@@ -69,6 +71,7 @@ internal class DramaActions(
     val download: (DramaPage.Gap) -> Unit,
     val back: () -> Unit,
     val openInOtherApp: () -> Unit,
+    val setSubtitlesOn: (Boolean) -> Unit,
 )
 
 @Composable
@@ -89,9 +92,11 @@ internal fun DramaPlayer(
             download = viewModel::download,
             back = onBack,
             openInOtherApp = onOpenInOtherApp,
+            setSubtitlesOn = viewModel::setSubtitlesOn,
         )
     }
-    DramaContent(drama, playback, series, viewModel.player, actions)
+    val subtitleStyle by viewModel.subtitleStyle.collectAsStateWithLifecycle()
+    DramaContent(drama, playback, subtitleStyle, series, viewModel.player, actions)
 }
 
 /** One episode per screen. Swiping up or down changes the episode, and so does reaching the end. */
@@ -99,6 +104,7 @@ internal fun DramaPlayer(
 internal fun DramaContent(
     drama: PlayerScreen.Drama,
     playback: Playback,
+    subtitleStyle: SubtitleStyle?,
     series: SeriesInfo,
     player: Player,
     actions: DramaActions,
@@ -126,7 +132,7 @@ internal fun DramaContent(
         VerticalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, key = { pages[it].key }) { index ->
             when (val page = pages[index]) {
                 is DramaPage.Watch -> WatchPage(
-                    drama.title, page, playback.takeIf { it.recordId == page.record.id }, player, actions,
+                    drama.title, page, playback.takeIf { it.recordId == page.record.id }, subtitleStyle, player, actions,
                     isFocused = isFocused,
                     onToggleFocus = { isFocused = !isFocused },
                     onOpenList = { listOpen = true },
@@ -139,6 +145,8 @@ internal fun DramaContent(
         AnimatedVisibility(!isFocused || !hasPicture, enter = fadeIn(), exit = fadeOut()) {
             PlayerTopBar(
                 title = null,
+                playback = playback,
+                onSubtitlesChange = actions.setSubtitlesOn,
                 onBack = actions.back,
                 onOpenInOtherApp = actions.openInOtherApp,
                 modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
@@ -160,6 +168,7 @@ private fun WatchPage(
     title: String,
     page: DramaPage.Watch,
     playback: Playback?,
+    subtitleStyle: SubtitleStyle?,
     player: Player,
     actions: DramaActions,
     isFocused: Boolean,
@@ -169,6 +178,7 @@ private fun WatchPage(
     val label = page.number?.let { "Episode $it" } ?: page.record.spec.title
     val isPaused = playback != null && !playback.wantsToPlay
     var draggedTo by remember { mutableStateOf<Long?>(null) }
+    var controlsHeight by remember { mutableStateOf(0) }
     Box(Modifier.fillMaxSize()) {
         Box(
             Modifier
@@ -199,10 +209,15 @@ private fun WatchPage(
                 tint = Color.White.copy(alpha = 0.8f),
             )
         }
+        val subtitle = playback?.subtitle
+        if (subtitle != null && subtitleStyle != null) {
+            SubtitleText(subtitle, subtitleStyle, controlsHeight = if (isFocused) 0 else controlsHeight)
+        }
         AnimatedVisibility(!isFocused, Modifier.align(Alignment.BottomStart), enter = fadeIn(), exit = fadeOut()) {
             Column(
                 Modifier
                     .fillMaxWidth()
+                    .onSizeChanged { controlsHeight = it.height }
                     .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.7f))))
                     .windowInsetsPadding(WindowInsets.safeDrawing)
                     .padding(top = 48.dp, bottom = 8.dp),

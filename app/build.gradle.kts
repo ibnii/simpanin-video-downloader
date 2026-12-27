@@ -14,6 +14,12 @@ val keystore = Properties().apply {
     if (file.exists()) file.inputStream().use(::load)
 }
 
+// Without this key the build still works, but refuses FreeReels links.
+val freeReelsSignKey: String = Properties().apply {
+    val file = rootProject.file("local.properties")
+    if (file.exists()) file.inputStream().use(::load)
+}.getProperty("freereels.signKey").orEmpty()
+
 android {
     namespace = "com.downloader.app"
     compileSdk { version = release(37) { minorApiLevel = 2 } }
@@ -26,6 +32,7 @@ android {
         versionCode = 9
         versionName = "1.5.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("String", "FREEREELS_SIGN_KEY", "\"$freeReelsSignKey\"")
     }
 
     signingConfigs {
@@ -61,7 +68,10 @@ android {
         }
     }
 
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
 
     // yt-dlp, Python and FFmpeg are executed from nativeLibraryDir, so they must be extracted on install.
     packaging { jniLibs { useLegacyPackaging = true } }

@@ -181,7 +181,7 @@ class DownloadsViewModel(
     /** Only what is saved on the phone; episodes still waiting or failed stay in Riwayat. */
     fun requestDeleteEpisodes(title: String, episodes: List<DownloadRecord>, onlyWatched: Boolean = false) {
         confirmDelete.value = DeleteConfirmation.Group(
-            groupKey = title,
+            groupKey = episodes.firstOrNull()?.let { dramaKey(it.spec.platform, title) } ?: title,
             title = title,
             allIds = episodes.map { it.id },
             doneCount = episodes.size,

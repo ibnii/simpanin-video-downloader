@@ -38,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalAccessibilityManager
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
@@ -48,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
 import com.downloader.app.R
+import com.downloader.app.core.SubtitleStyle
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -61,6 +63,7 @@ internal class VideoActions(
     val turn: (landscape: Boolean) -> Unit,
     val back: () -> Unit,
     val openInOtherApp: () -> Unit,
+    val setSubtitlesOn: (Boolean) -> Unit,
 )
 
 @Composable
@@ -83,15 +86,25 @@ internal fun VideoPlayer(
             turn = onTurn,
             back = onBack,
             openInOtherApp = onOpenInOtherApp,
+            setSubtitlesOn = viewModel::setSubtitlesOn,
         )
     }
-    VideoContent(title, poster, playback, viewModel.player, actions)
+    val subtitleStyle by viewModel.subtitleStyle.collectAsStateWithLifecycle()
+    VideoContent(title, poster, playback, subtitleStyle, viewModel.player, actions)
 }
 
 /** Double taps on the left or right half skip, and a single tap shows the controls. */
 @Composable
-internal fun VideoContent(title: String, poster: Any?, playback: Playback, player: Player, actions: VideoActions) {
+internal fun VideoContent(
+    title: String,
+    poster: Any?,
+    playback: Playback,
+    subtitleStyle: SubtitleStyle?,
+    player: Player,
+    actions: VideoActions,
+) {
     var controls by remember { mutableStateOf(true) }
+    var controlsHeight by remember { mutableStateOf(0) }
     // Counts touches on the controls, so they stay while in use.
     var uses by remember { mutableStateOf(0) }
     var skipped by remember { mutableStateOf<TapResult.Skip?>(null) }
@@ -156,6 +169,10 @@ internal fun VideoContent(title: String, poster: Any?, playback: Playback, playe
         ) {
             VideoPicture(player, playback, isActive = playback.recordId != null, poster, inPager = false)
         }
+        val subtitle = playback.subtitle
+        if (subtitle != null && subtitleStyle != null) {
+            SubtitleText(subtitle, subtitleStyle, controlsHeight = if (controls) controlsHeight else 0)
+        }
         skipped?.let { SkipLabel(it) }
         if (playback.failed) CannotPlay(actions.openInOtherApp, Modifier.align(Alignment.Center))
         AnimatedVisibility(controls || playback.failed, Modifier.fillMaxSize(), enter = fadeIn(), exit = fadeOut()) {
@@ -168,6 +185,7 @@ internal fun VideoContent(title: String, poster: Any?, playback: Playback, playe
                 actions = actions,
                 onTurn = { chosenLandscape = !(landscape ?: false) },
                 onUse = { uses++ },
+                onBottomHeight = { controlsHeight = it },
             )
         }
         if (playback.isFast) FastBadge(Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 12.dp))
@@ -202,13 +220,16 @@ private fun Controls(
     actions: VideoActions,
     onTurn: () -> Unit,
     onUse: () -> Unit,
+    onBottomHeight: (Int) -> Unit,
 ) {
     var draggedTo by remember { mutableStateOf<Long?>(null) }
     Box(Modifier.fillMaxSize()) {
         PlayerTopBar(
             title,
+            playback,
             actions.back,
             actions.openInOtherApp,
+            actions.setSubtitlesOn,
             Modifier.background(Color.Black.copy(alpha = 0.55f)).windowInsetsPadding(WindowInsets.safeDrawing),
         )
         if (showPlay) {
@@ -228,6 +249,7 @@ private fun Controls(
             Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
+                .onSizeChanged { onBottomHeight(it.height) }
                 .background(Color.Black.copy(alpha = 0.55f))
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),

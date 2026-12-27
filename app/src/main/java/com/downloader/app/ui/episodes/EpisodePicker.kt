@@ -156,7 +156,7 @@ fun EpisodePicker(
             EmptyState(
                 icon = R.drawable.ic_download,
                 title = "Semua episode terkunci",
-                body = "Semua episode sedang terkunci di PineDrama, jadi belum ada yang bisa diunduh.",
+                body = "Semua episode sedang terkunci di ${series.platform.label}, jadi belum ada yang bisa diunduh.",
                 modifier = Modifier.weight(1f).fillMaxWidth(),
             )
         } else if (episodes.isEmpty()) {

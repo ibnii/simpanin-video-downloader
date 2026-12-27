@@ -4,9 +4,13 @@ enum class Platform(val label: String) {
     YOUTUBE("YouTube"),
     TIKTOK("TikTok"),
     PINEDRAMA("PineDrama"),
+    FREEREELS("FreeReels"),
     INSTAGRAM("Instagram"),
     WHATSAPP("WhatsApp"),
 }
+
+/** Whether its links lead to dramas that are kept together by title. */
+val Platform.hasEpisodes: Boolean get() = this == Platform.PINEDRAMA || this == Platform.FREEREELS
 
 enum class MediaKind { VIDEO, IMAGE, AUDIO }
 
@@ -45,6 +49,8 @@ sealed interface ResolvedMedia {
         override val thumbnailUrl: String?,
         val collectionId: String,
         val episodes: List<Episode>,
+        /** Null when the platform does not say whether there is an Indonesian dub. */
+        val hasDub: Boolean? = null,
     ) : ResolvedMedia
 }
 
@@ -60,7 +66,13 @@ data class QualityOption(
 
 data class GalleryItem(val selector: String, val kind: MediaKind, val thumbnailUrl: String?)
 
-data class Episode(val videoId: String, val number: Int, val access: EpisodeAccess) {
+data class Episode(
+    val videoId: String,
+    val number: Int,
+    val access: EpisodeAccess,
+    /** Whether there are Indonesian subtitles. */
+    val hasSubtitle: Boolean = false,
+) {
     val isDownloadable: Boolean get() = access != EpisodeAccess.LOCKED
 }
 

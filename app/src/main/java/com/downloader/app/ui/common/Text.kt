@@ -10,7 +10,7 @@ fun DownloadError.message(): String = when (this) {
     DownloadError.PRIVATE -> "Konten ini privat, jadi tidak bisa diunduh."
     DownloadError.LOGIN_REQUIRED -> "Konten ini hanya terbuka untuk pengguna yang login."
     DownloadError.REGION_BLOCKED -> "Konten ini tidak tersedia di wilayah Anda."
-    DownloadError.EPISODE_LOCKED -> "Episode ini sedang terkunci di PineDrama."
+    DownloadError.EPISODE_LOCKED -> "Episode ini sedang terkunci di aplikasi asalnya."
     DownloadError.NOT_FOUND -> "Konten tidak ditemukan. Mungkin sudah dihapus."
     DownloadError.RATE_LIMITED -> "Server menolak untuk sementara. Coba lagi beberapa menit lagi."
     DownloadError.NO_INTERNET -> "Koneksi terputus. Periksa internet, lalu coba lagi."

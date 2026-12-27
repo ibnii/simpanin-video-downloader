@@ -27,4 +27,15 @@ class DownloadFolderSettingTest {
         settings.setDownloadFolder(null)
         assertEquals(AppSettings(downloadFolder = null, isFolderAsked = true), settings.settings.first())
     }
+
+    @Test
+    fun `the subtitle answer can be taken back`() = runTest {
+        val settings = DataStoreSettingsRepository(
+            PreferenceDataStoreFactory.create(scope = backgroundScope) { File(folder.root, "test.preferences_pb") },
+        )
+        for (answer in listOf(true, false, null)) {
+            settings.setSubtitlesWithDub(answer)
+            assertEquals(answer, settings.settings.first().subtitlesWithDub)
+        }
+    }
 }

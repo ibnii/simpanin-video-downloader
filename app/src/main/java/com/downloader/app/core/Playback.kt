@@ -15,10 +15,14 @@ interface PlaybackStore {
     /** By download id. Left out are videos that are not started, finished, or last watched before durations were kept. */
     val progress: Flow<Map<Long, WatchProgress>>
 
+    /** Whether to show the subtitles of videos that have them. */
+    val subtitlesOn: Flow<Boolean>
+
     /** Where to continue the download [id], or 0. */
     suspend fun position(id: Long): Long
     suspend fun setPosition(id: Long, positionMs: Long, durationMs: Long)
     suspend fun setLastEpisode(folder: String, number: Int)
+    suspend fun setSubtitlesOn(on: Boolean)
 
     /** Forgets the positions of every download that is not in [ids]. */
     suspend fun keepOnly(ids: Set<Long>)

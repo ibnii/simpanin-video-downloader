@@ -1,0 +1,78 @@
+package com.downloader.app.ui.player
+
+import androidx.annotation.OptIn
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.media3.common.C
+import androidx.media3.common.Format
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.common.util.Util
+import com.downloader.app.core.SubtitleStyle
+import kotlin.math.roundToInt
+
+internal const val SUBTITLE_LANGUAGE = "id"
+
+/** Whether the player would show this track: one in the user's language, or the one the file marks as its default. */
+@OptIn(UnstableApi::class)
+internal fun isOfferedSubtitle(format: Format): Boolean =
+    format.selectionFlags and C.SELECTION_FLAG_DEFAULT != 0 || format.language == Util.normalizeLanguageCode(SUBTITLE_LANGUAGE)
+
+/** Everything spoken at this moment, or null for silence. */
+internal fun subtitleText(cues: List<CharSequence?>): String? =
+    cues.mapNotNull { it?.trim()?.ifEmpty { null } }.joinToString("\n").ifEmpty { null }
+
+/**
+ * Free space below the subtitles, for [percent] of an upright screen. A wide one gets half of that, because it has less
+ * height to spare. The subtitles only leave their place for [controls] that reach higher.
+ */
+internal fun subtitleBottom(width: Int, height: Int, controls: Int, percent: Int): Int =
+    maxOf((height * percent / if (height > width) 100f else 200f).roundToInt(), controls)
+
+/**
+ * Fills the screen and puts [text] above [controlsHeight], in pixels. Takes no touches, so the picture below still
+ * gets them.
+ */
+@Composable
+internal fun SubtitleText(text: String, style: SubtitleStyle, controlsHeight: Int, modifier: Modifier = Modifier) {
+    val color = Color(style.textColor.argb)
+    val background = style.background?.let { Color(it.argb).copy(alpha = 0.6f) } ?: Color.Transparent
+    val outline = if (color.luminance() > 0.4f) Color.Black else Color.White
+    Box(
+        modifier.fillMaxSize().layout { measurable, constraints ->
+            val bottom = subtitleBottom(constraints.maxWidth, constraints.maxHeight, controlsHeight, style.position)
+            val placeable = measurable.measure(constraints.copy(minHeight = 0))
+            layout(constraints.maxWidth, constraints.maxHeight) {
+                placeable.place(0, (constraints.maxHeight - bottom - placeable.height).coerceAtLeast(0))
+            }
+        }.fillMaxWidth().padding(horizontal = 20.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text,
+            Modifier.background(background, MaterialTheme.shapes.extraSmall).padding(horizontal = 8.dp, vertical = 4.dp),
+            style = MaterialTheme.typography.titleMedium.copy(
+                color = color,
+                fontSize = style.textSize.sp,
+                lineHeight = (style.textSize * 1.4f).sp,
+                fontFamily = style.font.family,
+                shadow = if (style.needsShadow) Shadow(outline, blurRadius = 8f) else null,
+                textAlign = TextAlign.Center,
+            ),
+        )
+    }
+}

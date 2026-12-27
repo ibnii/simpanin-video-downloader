@@ -413,7 +413,13 @@ private fun EntryTile(
 @Composable
 private fun EntryPicture(entry: CollectionEntry, ratios: MutableMap<String, Float>, modifier: Modifier) {
     Box(modifier.clip(MaterialTheme.shapes.small)) {
-        MediaThumbnail(entry.thumbnail, entry.kind, Modifier.fillMaxSize(), onAspectRatio = { ratios[entry.key] = it })
+        MediaThumbnail(
+            entry.thumbnail,
+            entry.kind,
+            Modifier.fillMaxSize(),
+            fallback = entry.frame,
+            onAspectRatio = { ratios[entry.key] = it },
+        )
         val corner = Modifier.align(Alignment.BottomStart).padding(6.dp)
         when {
             entry is CollectionEntry.Drama -> Text(
@@ -458,7 +464,7 @@ private fun DramaRow(drama: CollectionEntry.Drama, onOpen: () -> Unit, onDelete:
             .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        MediaThumbnail(drama.thumbnail, drama.kind, Modifier.size(56.dp).clip(MaterialTheme.shapes.small))
+        MediaThumbnail(drama.thumbnail, drama.kind, Modifier.size(56.dp).clip(MaterialTheme.shapes.small), fallback = drama.frame)
         Column(Modifier.weight(1f).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(drama.title, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(

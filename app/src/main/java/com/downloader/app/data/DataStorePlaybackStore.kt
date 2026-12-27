@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
@@ -40,6 +41,8 @@ class DataStorePlaybackStore internal constructor(private val dataStore: DataSto
         }.toMap()
     }.distinctUntilChanged()
 
+    override val subtitlesOn: Flow<Boolean> = saved.map { it[SUBTITLES_ON] ?: true }.distinctUntilChanged()
+
     override suspend fun position(id: Long): Long = saved.first()[positionKey(id)] ?: 0L
 
     override suspend fun setPosition(id: Long, positionMs: Long, durationMs: Long) = write {
@@ -55,6 +58,8 @@ class DataStorePlaybackStore internal constructor(private val dataStore: DataSto
     override suspend fun setLastEpisode(folder: String, number: Int) = write {
         it[intPreferencesKey(EPISODE + folder)] = number
     }
+
+    override suspend fun setSubtitlesOn(on: Boolean) = write { it[SUBTITLES_ON] = on }
 
     override suspend fun keepOnly(ids: Set<Long>) = write { preferences ->
         preferences.asMap().keys
@@ -79,5 +84,6 @@ class DataStorePlaybackStore internal constructor(private val dataStore: DataSto
         const val POSITION = "position:"
         const val DURATION = "duration:"
         const val EPISODE = "episode:"
+        val SUBTITLES_ON = booleanPreferencesKey("subtitles_on")
     }
 }

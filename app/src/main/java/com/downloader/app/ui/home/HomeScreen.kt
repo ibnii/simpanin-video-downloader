@@ -31,6 +31,7 @@ import com.downloader.app.download.LinkState
 import com.downloader.app.ui.downloads.DownloadListItem
 import com.downloader.app.ui.episodes.EpisodePicker
 import com.downloader.app.ui.episodes.EpisodeProgress
+import com.downloader.app.ui.episodes.LanguageDialog
 import com.downloader.app.ui.episodes.episodeProgress
 import com.downloader.app.ui.folder.privateFilesHint
 import kotlinx.coroutines.CancellationException
@@ -92,9 +93,9 @@ fun HomeScreen(
 
     when (val media = choice?.media) {
         is ResolvedMedia.Series -> {
-            val progress by remember(media.collectionId) {
+            val progress by remember(media.platform, media.collectionId) {
                 container.downloads.observeAll()
-                    .map { episodeProgress(it, media.collectionId) }
+                    .map { episodeProgress(it, media.platform, media.collectionId) }
                     .distinctUntilChanged()
                     .flowOn(Dispatchers.Default)
             }.collectAsStateWithLifecycle(EpisodeProgress())
@@ -108,6 +109,7 @@ fun HomeScreen(
                 onClose = viewModel::closeChoice,
                 modifier = modifier,
             )
+            choice.language?.let { LanguageDialog(it.question, viewModel::answerLanguage, viewModel::dismissLanguage) }
         }
         is ResolvedMedia.Gallery -> GalleryPicker(
             media = media,

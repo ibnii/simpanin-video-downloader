@@ -7,6 +7,7 @@ import com.downloader.app.core.Platform
 import com.downloader.app.core.QualityOption
 import com.downloader.app.core.ResolvedMedia
 import com.downloader.app.core.SettingsRepository
+import com.downloader.app.core.SubtitleStyle
 import com.downloader.app.core.ThemeMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
@@ -21,6 +22,8 @@ class FakeSettings(initial: AppSettings = AppSettings()) : SettingsRepository {
     override suspend fun setWifiOnly(enabled: Boolean) = settings.update { it.copy(wifiOnly = enabled) }
     override suspend fun setTheme(theme: ThemeMode) = settings.update { it.copy(theme = theme) }
     override suspend fun setDownloadFolder(folder: String?) = settings.update { it.copy(downloadFolder = folder, isFolderAsked = true) }
+    override suspend fun setSubtitlesWithDub(value: Boolean?) = settings.update { it.copy(subtitlesWithDub = value) }
+    override suspend fun setSubtitleStyle(style: SubtitleStyle) = settings.update { it.copy(subtitleStyle = style) }
 }
 
 fun sampleVideo(link: ParsedLink) = ResolvedMedia.Single(

@@ -66,7 +66,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /** Screens opened from Pengaturan that take its place. */
-enum class SettingsPage { PLATFORMS, UPDATE }
+enum class SettingsPage { SUBTITLES, PLATFORMS, UPDATE }
 
 @Composable
 fun SettingsScreen(
@@ -98,6 +98,10 @@ fun SettingsScreen(
 
     val updates = rememberUpdateViewModel(container)
     val updateState by updates.state.collectAsStateWithLifecycle()
+    if (page == SettingsPage.SUBTITLES) {
+        state.settings?.let { SubtitleScreen(it.subtitleStyle, viewModel::setSubtitleStyle, { onPageChange(null) }, modifier) }
+        return
+    }
     if (page == SettingsPage.PLATFORMS) {
         PlatformsScreen({ onPageChange(null) }, modifier)
         return
@@ -133,17 +137,19 @@ fun SettingsScreen(
         onOpenFolder = { folderOpen = true },
         appVersion = container.versionName,
         updateAvailable = updateState.status == UpdateStatus.AVAILABLE,
+        onOpenSubtitles = { onPageChange(SettingsPage.SUBTITLES) },
         onOpenPlatforms = { onPageChange(SettingsPage.PLATFORMS) },
         onOpenUpdate = { onPageChange(SettingsPage.UPDATE) },
         onSaveToGalleryChange = viewModel::setSaveToGallery,
         onPreferredHeightChange = viewModel::setPreferredHeight,
         onWifiOnlyChange = viewModel::setWifiOnly,
         onThemeChange = viewModel::setTheme,
+        onSubtitlesWithDubChange = viewModel::setSubtitlesWithDub,
         modifier = modifier,
     )
 }
 
-private enum class SettingsSheet { GALLERY, QUALITY, THEME }
+private enum class SettingsSheet { GALLERY, QUALITY, SUBTITLES, THEME }
 
 @Composable
 private fun SettingsContent(
@@ -152,12 +158,14 @@ private fun SettingsContent(
     onOpenFolder: () -> Unit,
     appVersion: String,
     updateAvailable: Boolean,
+    onOpenSubtitles: () -> Unit,
     onOpenPlatforms: () -> Unit,
     onOpenUpdate: () -> Unit,
     onSaveToGalleryChange: (Platform, Boolean) -> Unit,
     onPreferredHeightChange: (Int) -> Unit,
     onWifiOnlyChange: (Boolean) -> Unit,
     onThemeChange: (ThemeMode) -> Unit,
+    onSubtitlesWithDubChange: (Boolean?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var sheet by rememberSaveable { mutableStateOf<SettingsSheet?>(null) }
@@ -178,6 +186,8 @@ private fun SettingsContent(
             HorizontalDivider()
             LinkRow("Kualitas video utama", "${settings.preferredHeight}p", { sheet = SettingsSheet.QUALITY })
             HorizontalDivider()
+            LinkRow("Subtitle saat ada dubbing", subtitleLabel(settings.subtitlesWithDub), { sheet = SettingsSheet.SUBTITLES })
+            HorizontalDivider()
             SwitchRow(
                 label = "Hanya lewat Wi-Fi",
                 detail = "Unduhan dan pembaruan menunggu Wi-Fi. Membaca link tetap bisa lewat data seluler.",
@@ -187,6 +197,8 @@ private fun SettingsContent(
         }
         SettingsGroup("Tampilan") {
             LinkRow("Tema", settings.theme.label, { sheet = SettingsSheet.THEME })
+            HorizontalDivider()
+            LinkRow("Subtitle", "Posisi, ukuran, warna, dan font di pemutar", onOpenSubtitles)
         }
         SettingsGroup("Aplikasi") {
             LinkRow("Platform yang didukung", "Link apa saja yang bisa diunduh", onOpenPlatforms)
@@ -211,6 +223,15 @@ private fun SettingsContent(
             label = { "${it}p" },
             detail = ::qualityDetail,
             onSelect = onPreferredHeightChange,
+            onDismiss = close,
+        )
+        SettingsSheet.SUBTITLES -> OptionSheet(
+            title = "Subtitle saat ada dubbing",
+            options = listOf(null, true, false),
+            selected = settings.subtitlesWithDub,
+            label = ::subtitleLabel,
+            detail = { null },
+            onSelect = onSubtitlesWithDubChange,
             onDismiss = close,
         )
         SettingsSheet.THEME -> OptionSheet(
@@ -414,6 +435,12 @@ private val ThemeMode.label: String
         ThemeMode.DARK -> "Gelap"
     }
 
+private fun subtitleLabel(withSubtitles: Boolean?): String = when (withSubtitles) {
+    null -> "Selalu tanya"
+    true -> "Dengan subtitle"
+    false -> "Tanpa subtitle"
+}
+
 private fun qualityDetail(height: Int): String? = when (height) {
     2160 -> "4K"
     1440 -> "Sangat tajam"
@@ -433,12 +460,14 @@ private fun PreviewSettings(mode: ThemeMode) = DownloaderTheme(mode) {
             onOpenFolder = {},
             appVersion = "1.2.0",
             updateAvailable = false,
+            onOpenSubtitles = {},
             onOpenPlatforms = {},
             onOpenUpdate = {},
             onSaveToGalleryChange = { _, _ -> },
             onPreferredHeightChange = {},
             onWifiOnlyChange = {},
             onThemeChange = {},
+            onSubtitlesWithDubChange = {},
             modifier = Modifier.fillMaxSize(),
         )
     }

@@ -69,6 +69,26 @@ class LinkParserTest {
     }
 
     @Test
+    fun parsesFreeReelsLinks() {
+        assertEquals(
+            ParsedLink("https://apiv2.free-reels.com/frv2-api/l/2xSgBLiTF2o", Platform.FREEREELS),
+            parseLink("https://apiv2.free-reels.com/frv2-api/l/2xSgBLiTF2o"),
+        )
+        assertEquals(
+            ParsedLink("https://m.mydramawave.com/free-app/share/episode/fJ5eFWdxcR", Platform.FREEREELS),
+            parseLink("Tonton https://m.mydramawave.com/free-app/share/episode/fJ5eFWdxcR?language=id&share_user_id=1"),
+        )
+    }
+
+    @Test
+    fun rejectsOtherFreeReelsAddresses() {
+        assertNull(parseLink("https://apiv2.free-reels.com/frv2-api/drama/info_v2"))
+        assertNull(parseLink("https://apiv2.free-reels.com/frv2-api/l/"))
+        assertNull(parseLink("https://m.mydramawave.com/share/episode/fJ5eFWdxcR"))
+        assertNull(parseLink("https://apiv2.free-reels.com.evil.com/frv2-api/l/abc"))
+    }
+
+    @Test
     fun parsesTikTokLinksAndStripsQueryOnVideoAndPhoto() {
         assertEquals(
             ParsedLink("https://vt.tiktok.com/ZS123abc/", Platform.TIKTOK),

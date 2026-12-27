@@ -10,6 +10,7 @@ import com.downloader.app.core.MediaKind
 import com.downloader.app.core.Platform
 import com.downloader.app.core.SettingsRepository
 import com.downloader.app.core.StatusItem
+import com.downloader.app.core.SubtitleStyle
 import com.downloader.app.core.ThemeMode
 import com.downloader.app.core.WhatsAppAccount
 import com.downloader.app.core.WhatsAppStatusSource
@@ -259,6 +260,8 @@ class StatusViewModelTest {
         override suspend fun setWifiOnly(enabled: Boolean) = Unit
         override suspend fun setTheme(theme: ThemeMode) = Unit
         override suspend fun setDownloadFolder(folder: String?) = Unit
+        override suspend fun setSubtitlesWithDub(value: Boolean?) = Unit
+        override suspend fun setSubtitleStyle(style: SubtitleStyle) = Unit
     }
 
     private class FakeEnqueuer(private val error: Throwable? = null) : StatusEnqueuer {

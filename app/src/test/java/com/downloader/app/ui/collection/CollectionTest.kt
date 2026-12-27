@@ -47,8 +47,8 @@ class CollectionTest {
     fun homeShowsRunningDownloadsAndNewestFinishedOnes() {
         val overview = homeOverview(records)
 
-        assertEquals(listOf("group:Drama"), overview.running.map { it.key })
-        assertEquals(listOf("drama:Drama", "file:3", "file:2", "file:1"), overview.recent.map { it.key })
+        assertEquals(listOf("group:PINEDRAMA:Drama"), overview.running.map { it.key })
+        assertEquals(listOf("drama:PINEDRAMA:Drama", "file:3", "file:2", "file:1"), overview.recent.map { it.key })
 
         val onlyFailed = homeOverview(records.filter { it.status == DownloadStatus.FAILED })
         assertTrue(onlyFailed.running.isEmpty())
@@ -59,10 +59,37 @@ class CollectionTest {
     fun searchMatchesTitleAndPlatformNewestFirst() {
         val collections = buildCollection(records)
 
-        assertEquals(listOf("drama:Drama"), searchCollection(collections, " drama ").map { it.key })
+        assertEquals(listOf("drama:PINEDRAMA:Drama"), searchCollection(collections, " drama ").map { it.key })
         assertEquals(listOf("file:3", "file:2"), searchCollection(collections, "youtube").map { it.key })
-        assertEquals(listOf("drama:Drama", "file:3", "file:2", "file:1"), searchCollection(collections, "").map { it.key })
+        assertEquals(listOf("drama:PINEDRAMA:Drama", "file:3", "file:2", "file:1"), searchCollection(collections, "").map { it.key })
         assertTrue(searchCollection(collections, "tidak ada").isEmpty())
+    }
+
+    @Test
+    fun dramasWithTheSameTitleOnTwoPlatformsStayApart() {
+        val collections = buildCollection(
+            listOf(record(1, Platform.PINEDRAMA, folder = "Drama"), record(2, Platform.FREEREELS, folder = "Drama")),
+        )
+
+        assertEquals(
+            listOf("drama:FREEREELS:Drama", "drama:PINEDRAMA:Drama"),
+            searchCollection(collections, "").map { it.key },
+        )
+    }
+
+    @Test
+    fun dramaShowsItsNewestPosterAndKeepsAFrameInReserve() {
+        fun drama(vararg posters: String?) = buildCollection(
+            posters.mapIndexed { index, poster ->
+                val episode = record(index + 1L, Platform.PINEDRAMA, folder = "Drama", fileName = "E${index + 1}")
+                episode.copy(spec = episode.spec.copy(thumbnailUrl = poster))
+            },
+        ).single().entries.single()
+
+        val withPosters = drama("https://old", "https://new", null)
+        assertEquals("https://new", withPosters.thumbnail)
+        assertEquals("content://1", withPosters.frame)
+        assertEquals("content://1", drama(null).thumbnail)
     }
 
     @Test

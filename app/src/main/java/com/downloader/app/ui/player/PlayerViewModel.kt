@@ -11,7 +11,9 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
+import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import com.downloader.app.AppContainer
@@ -22,15 +24,19 @@ import com.downloader.app.core.DownloadSpecs
 import com.downloader.app.core.ParsedLink
 import com.downloader.app.core.Platform
 import com.downloader.app.core.ResolvedMedia
+import com.downloader.app.core.SubtitleStyle
+import com.downloader.app.core.hasEpisodes
 import com.downloader.app.ui.common.message
 import com.downloader.app.ui.downloads.canRetry
 import com.downloader.app.ui.downloads.extractEpisodeNumber
+import com.downloader.app.ui.episodes.wantsSubtitles
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -38,6 +44,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -55,7 +62,12 @@ sealed interface PlayerScreen {
     data object Loading : PlayerScreen
     data object Missing : PlayerScreen
     data class Video(val title: String, val uri: String) : PlayerScreen
-    data class Drama(val title: String, val pages: List<DramaPage>, val startKey: String) : PlayerScreen
+    data class Drama(
+        val platform: Platform,
+        val title: String,
+        val pages: List<DramaPage>,
+        val startKey: String,
+    ) : PlayerScreen
 }
 
 data class Playback(
@@ -74,7 +86,16 @@ data class Playback(
     val speed: Float = 1f,
     /** While the screen is held down. */
     val isFast: Boolean = false,
-)
+    /** What is being said right now. */
+    val subtitle: String? = null,
+    /** Whether this video has subtitles that can be shown. */
+    val hasSubtitles: Boolean = false,
+    val subtitlesOn: Boolean = true,
+) {
+    /** The state for another video, or for a page without one. What the user chose for all videos stays. */
+    fun forNext(recordId: Long? = null) =
+        Playback(recordId, wantsToPlay = recordId != null, speed = speed, subtitlesOn = subtitlesOn)
+}
 
 /** What is known about the missing episodes of the open drama. */
 data class SeriesInfo(val isBusy: Boolean = false, val lastEpisode: Int? = null)
@@ -107,6 +128,10 @@ class PlayerViewModel(context: Context, private val container: AppContainer, sou
     private val _series = MutableStateFlow(SeriesInfo())
     val series: StateFlow<SeriesInfo> = _series.asStateFlow()
 
+    /** Null until the saved settings are read, so the subtitles never jump. */
+    val subtitleStyle: StateFlow<SubtitleStyle?> = container.settings.settings.map { it.subtitleStyle }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
     private val _messages = Channel<String>(Channel.BUFFERED)
     val messages = _messages.receiveAsFlow()
 
@@ -124,6 +149,9 @@ class PlayerViewModel(context: Context, private val container: AppContainer, sou
 
     init {
         player.addListener(this)
+        player.trackSelectionParameters =
+            player.trackSelectionParameters.buildUpon().setPreferredTextLanguage(SUBTITLE_LANGUAGE).build()
+        viewModelScope.launch { container.playback.subtitlesOn.collect(::showSubtitles) }
         viewModelScope.launch {
             when (source) {
                 is VideoSource.Download -> open(source.uri)
@@ -153,7 +181,7 @@ class PlayerViewModel(context: Context, private val container: AppContainer, sou
         val records = container.downloads.observeAll().first()
         container.scope.launch { container.playback.keepOnly(records.mapTo(mutableSetOf()) { it.id }) }
         val record = records.firstOrNull { it.media?.uri == uri }
-        val folder = record?.spec?.folder?.trim()?.takeIf { it.isNotEmpty() && record.spec.platform == Platform.PINEDRAMA }
+        val folder = record?.spec?.folder?.trim()?.takeIf { it.isNotEmpty() && record.spec.platform.hasEpisodes }
         when {
             record == null -> _screen.value = PlayerScreen.Missing
             folder == null -> {
@@ -164,12 +192,13 @@ class PlayerViewModel(context: Context, private val container: AppContainer, sou
                 // The opened file may be an older copy of an episode that was downloaded twice.
                 val number = extractEpisodeNumber(record.spec)
                 container.downloads.observeAll()
-                    .map { buildDramaPages(it, folder) }
+                    .map { buildDramaPages(it, record.spec.platform, folder) }
                     .distinctUntilChanged()
                     .flowOn(Dispatchers.Default)
                     .collect { pages ->
                         val start = pages.firstOrNull { it is DramaPage.Watch && (it.record.id == record.id || number != null && it.number == number) }
-                        _screen.value = PlayerScreen.Drama(folder, pages, start?.key ?: pages.firstOrNull()?.key.orEmpty())
+                        val startKey = start?.key ?: pages.firstOrNull()?.key.orEmpty()
+                        _screen.value = PlayerScreen.Drama(record.spec.platform, folder, pages, startKey)
                     }
             }
         }
@@ -188,7 +217,7 @@ class PlayerViewModel(context: Context, private val container: AppContainer, sou
                 leave()
                 player.stop()
                 player.clearMediaItems()
-                _playback.update { Playback(speed = it.speed) }
+                _playback.update { it.forNext() }
                 if (page.last == null) checkEnd(drama)
             }
             null -> Unit
@@ -206,7 +235,7 @@ class PlayerViewModel(context: Context, private val container: AppContainer, sou
         // Otherwise the previous video would report its own position for this one.
         player.stop()
         player.clearMediaItems()
-        _playback.update { Playback(recordId = clip.id, wantsToPlay = true, speed = it.speed) }
+        _playback.update { it.forNext(clip.id) }
         loading = viewModelScope.launch {
             volume.setBoost(boosts[clip.id] ?: 0f)
             val measuring = if (clip.id in boosts) null else launch { measureVolume(clip) }
@@ -294,6 +323,18 @@ class PlayerViewModel(context: Context, private val container: AppContainer, sou
         _playback.update { it.copy(isFast = fast) }
     }
 
+    /** Remembered for every video. */
+    fun setSubtitlesOn(on: Boolean) {
+        showSubtitles(on)
+        container.scope.launch { container.playback.setSubtitlesOn(on) }
+    }
+
+    private fun showSubtitles(on: Boolean) {
+        player.trackSelectionParameters =
+            player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !on).build()
+        _playback.update { it.copy(subtitlesOn = on, subtitle = if (on) it.subtitle else null) }
+    }
+
     fun onStart() {
         isStarted = true
         if (resumeOnStart) player.play()
@@ -332,9 +373,12 @@ class PlayerViewModel(context: Context, private val container: AppContainer, sou
                 episode == null -> _messages.send(DownloadError.NOT_FOUND.message())
                 !episode.isDownloadable -> _messages.send(DownloadError.EPISODE_LOCKED.message())
                 else -> {
-                    val toGallery = Platform.PINEDRAMA in container.settings.settings.first().galleryPlatforms
+                    val settings = container.settings.settings.first()
+                    val toGallery = drama.platform in settings.galleryPlatforms
+                    val withSubtitles = wantsSubtitles(series, settings.subtitlesWithDub)
                     // Keeps the episode in this drama even if its title changed since.
-                    container.manager.enqueue(DownloadSpecs.series(series.copy(title = drama.title), listOf(episode), toGallery))
+                    val titled = series.copy(title = drama.title)
+                    container.manager.enqueue(DownloadSpecs.series(titled, listOf(episode), toGallery, withSubtitles))
                 }
             }
         }
@@ -395,6 +439,18 @@ class PlayerViewModel(context: Context, private val container: AppContainer, sou
         if (videoSize.width == 0 || videoSize.height == 0) return
         val aspect = videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height
         _playback.update { it.copy(aspect = aspect) }
+    }
+
+    override fun onCues(cueGroup: CueGroup) =
+        _playback.update { it.copy(subtitle = subtitleText(cueGroup.cues.map { cue -> cue.text })) }
+
+    override fun onTracksChanged(tracks: Tracks) {
+        val hasSubtitles = tracks.groups.any { group ->
+            group.type == C.TRACK_TYPE_TEXT && (0 until group.length).any { index ->
+                group.isTrackSupported(index) && isOfferedSubtitle(group.getTrackFormat(index))
+            }
+        }
+        _playback.update { it.copy(hasSubtitles = hasSubtitles) }
     }
 
     override fun onRenderedFirstFrame() = _playback.update { it.copy(hasPicture = true) }

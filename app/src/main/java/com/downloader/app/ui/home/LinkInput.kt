@@ -188,7 +188,7 @@ internal fun GettingStarted(modifier: Modifier = Modifier) {
         Step(R.drawable.ic_share, "Dari aplikasi videonya", "Tekan Bagikan, lalu pilih Simpanin. Unduhannya langsung dimulai.")
         Step(R.drawable.ic_paste, "Dari link yang disalin", "Salin linknya, buka Simpanin, lalu tekan Tempel link.")
         Text(
-            "Bisa untuk YouTube, TikTok, PineDrama, dan Instagram.",
+            "Bisa untuk YouTube, TikTok, PineDrama, FreeReels, dan Instagram.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

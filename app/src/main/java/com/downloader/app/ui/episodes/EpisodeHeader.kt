@@ -70,6 +70,8 @@ internal fun PosterHeader(
     modifier: Modifier = Modifier,
     coverWidth: Dp = 156.dp,
     lightStatusBarIcons: Boolean = true,
+    textAlignment: Alignment.Vertical = Alignment.Bottom,
+    onCoverMissing: () -> Unit = {},
     action: @Composable () -> Unit = {},
 ) {
     if (lightStatusBarIcons) LightStatusBarIcons()
@@ -79,6 +81,7 @@ internal fun PosterHeader(
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = Modifier.matchParentSize().blur(24.dp),
+            onError = { onCoverMissing() },
         )
         // Before Android 12 there is no blur, so a darker cover keeps the sharp picture behind the text quiet.
         val shade = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) 0.5f to 0.8f else 0.7f to 0.88f
@@ -95,8 +98,8 @@ internal fun PosterHeader(
                 }
             }
             Row(
-                Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, bottom = 20.dp),
-                verticalAlignment = Alignment.Bottom,
+                Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 20.dp),
+                verticalAlignment = textAlignment,
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 MediaThumbnail(

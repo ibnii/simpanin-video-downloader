@@ -50,24 +50,31 @@ class EpisodeSelectionTest {
 
     @Test
     fun progressOnlyCountsEpisodesOfTheSameDrama() {
-        fun record(id: Long, selector: String, status: DownloadStatus) = DownloadRecord(
+        fun record(id: Long, selector: String, status: DownloadStatus, platform: Platform = Platform.PINEDRAMA) = DownloadRecord(
             id = id,
-            spec = DownloadSpec(Platform.PINEDRAMA, "u", selector, MediaKind.VIDEO, "t", "f", "n", null, true),
+            spec = DownloadSpec(platform, "u", selector, MediaKind.VIDEO, "t", "f", "n", null, true),
             status = status, progress = null, error = null, media = null, createdAt = id,
         )
 
-        val progress = episodeProgress(
-            listOf(
-                record(1, "7:a", DownloadStatus.DONE),
-                record(2, "7:b", DownloadStatus.RUNNING),
-                record(3, "7:c", DownloadStatus.FAILED),
-                record(4, "7:a", DownloadStatus.QUEUED),
-                record(5, "77:d", DownloadStatus.DONE),
-            ),
-            collectionId = "7",
+        val records = listOf(
+            record(1, "7:a", DownloadStatus.DONE),
+            record(2, "7:b", DownloadStatus.RUNNING),
+            record(3, "7:c", DownloadStatus.FAILED),
+            record(4, "7:a", DownloadStatus.QUEUED),
+            record(5, "77:d", DownloadStatus.DONE),
+            record(6, "7:e:nosub", DownloadStatus.DONE, Platform.FREEREELS),
+            record(7, "7:f", DownloadStatus.QUEUED, Platform.FREEREELS),
         )
 
-        assertEquals(EpisodeProgress(saved = setOf("a"), queued = setOf("b")), progress)
+        assertEquals(
+            EpisodeProgress(saved = setOf("a"), queued = setOf("b")),
+            episodeProgress(records, Platform.PINEDRAMA, collectionId = "7"),
+        )
+        assertEquals(
+            "without subtitles it is still the same episode",
+            EpisodeProgress(saved = setOf("e"), queued = setOf("f")),
+            episodeProgress(records, Platform.FREEREELS, collectionId = "7"),
+        )
     }
 
     @Test

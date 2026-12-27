@@ -5,6 +5,7 @@ import com.downloader.app.core.DownloadStatus
 import com.downloader.app.core.MediaKind
 import com.downloader.app.core.Platform
 import com.downloader.app.ui.common.formatSize
+import com.downloader.app.ui.downloads.dramaKey
 import com.downloader.app.ui.downloads.extractEpisodeNumber
 
 /** Something finished that is kept on this phone. */
@@ -14,6 +15,9 @@ sealed interface CollectionEntry {
     val platform: Platform
     val kind: MediaKind
     val thumbnail: Any?
+
+    /** A picture out of the file itself, for when [thumbnail] cannot be loaded, for example without internet. */
+    val frame: Any?
     val sizeBytes: Long
     val newestAt: Long
 
@@ -25,7 +29,8 @@ sealed interface CollectionEntry {
         override val title = record.spec.title
         override val platform = record.spec.platform
         override val kind = record.spec.kind
-        override val thumbnail = record.media?.uri
+        override val frame = record.media?.uri
+        override val thumbnail = frame
         override val sizeBytes = record.media?.sizeBytes ?: 0L
         override val newestAt = record.createdAt
         override val isPrivate = record.media?.inGallery == false
@@ -33,11 +38,14 @@ sealed interface CollectionEntry {
 
     /** [episodes] is in episode order and never empty. */
     data class Drama(val folder: String, val episodes: List<DownloadRecord>) : CollectionEntry {
-        override val key = "drama:$folder"
-        override val title = folder
         override val platform = episodes.first().spec.platform
+        override val key = "drama:${dramaKey(platform, folder)}"
+        override val title = folder
         override val kind = episodes.first().spec.kind
-        override val thumbnail = episodes.first().media?.uri
+        override val frame = episodes.first().media?.uri
+
+        /** The poster of the drama. The newest address is the most likely one to still work. */
+        override val thumbnail = episodes.sortedByDescending { it.createdAt }.firstNotNullOfOrNull { it.spec.thumbnailUrl } ?: frame
         override val sizeBytes = episodes.sumOf { it.media?.sizeBytes ?: 0L }
         override val newestAt = episodes.maxOf(DownloadRecord::createdAt)
         override val isPrivate = episodes.any { it.media?.inGallery == false }

@@ -151,6 +151,9 @@ fun computeGroupProgress(records: List<DownloadRecord>): Pair<Float?, Boolean> {
     return (completedUnits / total).coerceIn(0f, 1f) to false
 }
 
+/** Two platforms may have a drama with the same title. */
+fun dramaKey(platform: Platform, folder: String): String = "${platform.name}:$folder"
+
 private sealed class Entry {
     abstract val all: List<DownloadRecord>
     abstract val hasRunning: Boolean
@@ -173,7 +176,8 @@ private sealed class Entry {
         override val newestId: Long = record.id
     }
 
-    class Folder(val key: String, val records: List<DownloadRecord>) : Entry() {
+    class Folder(val title: String, val records: List<DownloadRecord>) : Entry() {
+        val key = dramaKey(records.first().spec.platform, title)
         override val all: List<DownloadRecord> get() = records
         private val active = records.filter { it.status.isActive() }
         override val hasRunning: Boolean = active.any { it.status == DownloadStatus.RUNNING }
@@ -220,7 +224,7 @@ fun buildDownloadsFeed(
                 record.spec.folder.orEmpty().contains(words, ignoreCase = true))
     }
 
-    val grouped = linkedMapOf<String, MutableList<DownloadRecord>>()
+    val grouped = linkedMapOf<Pair<Platform, String>, MutableList<DownloadRecord>>()
     val singles = mutableListOf<Entry.Single>()
 
     for (record in filtered) {
@@ -228,12 +232,12 @@ fun buildDownloadsFeed(
         if (folder == null) {
             singles += Entry.Single(record)
         } else {
-            grouped.getOrPut(folder) { mutableListOf() } += record
+            grouped.getOrPut(record.spec.platform to folder) { mutableListOf() } += record
         }
     }
 
-    val entries = singles + grouped.map { (folder, groupRecords) ->
-        Entry.Folder(folder, groupRecords.sortedWith(EPISODE_ORDER))
+    val entries = singles + grouped.map { (group, groupRecords) ->
+        Entry.Folder(group.second, groupRecords.sortedWith(EPISODE_ORDER))
     }
 
     val sections = entries.groupBy {
@@ -304,7 +308,7 @@ private fun toGroupItem(entry: Entry.Folder, expanded: Boolean): DownloadListIte
 
     return DownloadListItem.Group(
         groupKey = entry.key,
-        title = entry.key,
+        title = entry.title,
         platform = first.spec.platform,
         thumbnailModel = thumbnailModel,
         thumbnailKind = doneWithMedia?.spec?.kind ?: first.spec.kind,

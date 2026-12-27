@@ -3,6 +3,7 @@ package com.downloader.app.ui.episodes
 import com.downloader.app.core.DownloadRecord
 import com.downloader.app.core.DownloadStatus
 import com.downloader.app.core.Episode
+import com.downloader.app.core.NO_SUBTITLES
 import com.downloader.app.core.Platform
 
 sealed interface RangeSelectionResult {
@@ -85,11 +86,11 @@ data class EpisodeProgress(val saved: Set<String> = emptySet(), val queued: Set<
     val taken: Set<String> get() = saved + queued
 }
 
-fun episodeProgress(records: List<DownloadRecord>, collectionId: String): EpisodeProgress {
+fun episodeProgress(records: List<DownloadRecord>, platform: Platform, collectionId: String): EpisodeProgress {
     val prefix = "$collectionId:"
-    val own = records.filter { it.spec.platform == Platform.PINEDRAMA && it.spec.selector.startsWith(prefix) }
+    val own = records.filter { it.spec.platform == platform && it.spec.selector.startsWith(prefix) }
     fun ids(vararg statuses: DownloadStatus) =
-        own.filter { it.status in statuses }.mapTo(mutableSetOf()) { it.spec.selector.removePrefix(prefix) }
+        own.filter { it.status in statuses }.mapTo(mutableSetOf()) { it.spec.selector.removePrefix(prefix).removeSuffix(NO_SUBTITLES) }
     val saved = ids(DownloadStatus.DONE)
     return EpisodeProgress(saved, ids(DownloadStatus.QUEUED, DownloadStatus.RUNNING) - saved)
 }

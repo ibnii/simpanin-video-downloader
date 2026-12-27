@@ -17,22 +17,23 @@ class DramaPagesTest {
         status: DownloadStatus = DownloadStatus.DONE,
         id: Long = number.toLong(),
         folder: String = "Drama",
+        platform: Platform = Platform.PINEDRAMA,
         fileName: String = "$folder - E${number.toString().padStart(3, '0')}",
     ) = DownloadRecord(
         id = id,
-        spec = DownloadSpec(Platform.PINEDRAMA, "link", "1:$number", MediaKind.VIDEO, fileName, folder, fileName, null, true),
+        spec = DownloadSpec(platform, "link", "1:$number", MediaKind.VIDEO, fileName, folder, fileName, null, true),
         status = status,
         progress = null,
         error = null,
         media = if (status == DownloadStatus.DONE) {
-            StoredMedia("content://$id", true, 1, "video/mp4", MediaMeta(Platform.PINEDRAMA, MediaKind.VIDEO, folder, fileName, "mp4"))
+            StoredMedia("content://$id", true, 1, "video/mp4", MediaMeta(platform, MediaKind.VIDEO, folder, fileName, "mp4"))
         } else {
             null
         },
         createdAt = id,
     )
 
-    private fun keys(vararg records: DownloadRecord) = buildDramaPages(records.toList(), "Drama").map { it.key }
+    private fun keys(vararg records: DownloadRecord) = buildDramaPages(records.toList(), Platform.PINEDRAMA, "Drama").map { it.key }
 
     @Test
     fun `episodes are in order and end with the next missing one`() =
@@ -40,7 +41,7 @@ class DramaPagesTest {
 
     @Test
     fun `missing neighbours share one page`() {
-        val pages = buildDramaPages(listOf(episode(1), episode(5)), "Drama")
+        val pages = buildDramaPages(listOf(episode(1), episode(5)), Platform.PINEDRAMA, "Drama")
         assertEquals(listOf("watch:1", "gap:2", "watch:5", "gap:6"), pages.map { it.key })
         assertEquals(4, (pages[1] as DramaPage.Gap).last)
         assertNull((pages[3] as DramaPage.Gap).last)
@@ -51,7 +52,7 @@ class DramaPagesTest {
 
     @Test
     fun `a waiting download belongs to its gap`() {
-        val gap = buildDramaPages(listOf(episode(1), episode(2, DownloadStatus.RUNNING)), "Drama").last() as DramaPage.Gap
+        val gap = buildDramaPages(listOf(episode(1), episode(2, DownloadStatus.RUNNING)), Platform.PINEDRAMA, "Drama").last() as DramaPage.Gap
         assertEquals(DownloadStatus.RUNNING, gap.record?.status)
     }
 
@@ -65,6 +66,10 @@ class DramaPagesTest {
 
     @Test
     fun `other dramas are left out`() = assertEquals(listOf("watch:1", "gap:2"), keys(episode(1), episode(2, folder = "Lain")))
+
+    @Test
+    fun `a drama with the same title on another platform is left out`() =
+        assertEquals(listOf("watch:1", "gap:2"), keys(episode(1), episode(2, platform = Platform.FREEREELS)))
 
     @Test
     fun `continues with the first episode on the phone that is not watched yet`() {

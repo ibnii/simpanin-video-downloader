@@ -243,7 +243,12 @@ internal fun RecentTile(entry: CollectionEntry, onClick: () -> Unit, modifier: M
             .clickable(role = Role.Button, onClickLabel = "Buka di Koleksi", onClick = onClick),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        MediaThumbnail(entry.thumbnail, entry.kind, Modifier.fillMaxWidth().height(104.dp).clip(MaterialTheme.shapes.small))
+        MediaThumbnail(
+            entry.thumbnail,
+            entry.kind,
+            Modifier.fillMaxWidth().height(104.dp).clip(MaterialTheme.shapes.small),
+            fallback = entry.frame,
+        )
         Text(entry.title, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }

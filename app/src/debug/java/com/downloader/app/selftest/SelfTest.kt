@@ -30,6 +30,11 @@ class SelfTest(private val context: Context, private val report: (String) -> Uni
                 val records = download(DownloadSpecs.series(media, media.episodes.take(3), toGallery = false))
                 "${media.title}, ${media.episodes.size} episode; " + verify(records)
             },
+            "freereels" to suspend {
+                val subtitled = freeReels("fJ5eFWdxcR")
+                check("3gpp-tt" in subtitled) { "tanpa subtitle: $subtitled" }
+                "$subtitled; " + freeReels("TxCz3hQFxJ")
+            },
             "youtube" to suspend {
                 val media = resolve("https://youtu.be/aqz-KE-bpKQ") as ResolvedMedia.Single
                 val option = media.options.first { it.height == 480 }
@@ -80,6 +85,13 @@ class SelfTest(private val context: Context, private val report: (String) -> Uni
     }
 
     private suspend fun resolve(text: String): ResolvedMedia = app.resolve(checkNotNull(parseLink(text)) { "link ditolak" })
+
+    private suspend fun freeReels(id: String): String {
+        val media = resolve("https://m.mydramawave.com/free-app/share/episode/$id") as ResolvedMedia.Series
+        val summary = verify(download(DownloadSpecs.series(media, media.episodes.take(1), toGallery = false)))
+        check("avc" in summary && "mp4a" in summary) { "gambar atau suara hilang: $summary" }
+        return "${media.title}, ${media.episodes.size} episode, dubbing ${media.hasDub}: $summary"
+    }
 
     private suspend fun post(url: String): String {
         val media = resolve(url) as ResolvedMedia.Gallery

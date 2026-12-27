@@ -22,6 +22,7 @@ import com.downloader.app.download.DownloadWorker
 import com.downloader.app.download.LibraryMover
 import com.downloader.app.download.LinkQueue
 import com.downloader.app.extractor.LinkExpander
+import com.downloader.app.extractor.freereels.FreeReelsExtractor
 import com.downloader.app.extractor.pinedrama.PineDramaExtractor
 import com.downloader.app.extractor.ytdlp.YtDlpEngine
 import com.downloader.app.extractor.ytdlp.YtDlpExtractor
@@ -68,6 +69,7 @@ class AppContainer(context: Context) {
     private val extractors: List<MediaExtractor> = listOf(
         YtDlpExtractor(engine, http, ::preferredHeight),
         PineDramaExtractor(http, ::preferredHeight),
+        FreeReelsExtractor(engine, http, BuildConfig.FREEREELS_SIGN_KEY, ::preferredHeight),
         WhatsAppExtractor(context),
     )
 
