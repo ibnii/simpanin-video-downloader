@@ -18,7 +18,10 @@ class FakeSettings(initial: AppSettings = AppSettings()) : SettingsRepository {
     override suspend fun setSaveToGallery(platform: Platform, enabled: Boolean) = settings.update {
         it.copy(galleryPlatforms = if (enabled) it.galleryPlatforms + platform else it.galleryPlatforms - platform)
     }
-    override suspend fun setPreferredHeight(height: Int) = settings.update { it.copy(preferredHeight = height) }
+    override suspend fun setAskQuality(enabled: Boolean) = settings.update { it.copy(askQuality = enabled) }
+    override suspend fun setPreferredHeight(platforms: Set<Platform>, height: Int) = settings.update {
+        it.copy(preferredHeights = it.preferredHeights + platforms.associateWith { height })
+    }
     override suspend fun setWifiOnly(enabled: Boolean) = settings.update { it.copy(wifiOnly = enabled) }
     override suspend fun setTheme(theme: ThemeMode) = settings.update { it.copy(theme = theme) }
     override suspend fun setDownloadFolder(folder: String?) = settings.update { it.copy(downloadFolder = folder, isFolderAsked = true) }

@@ -142,7 +142,7 @@ internal fun PendingRow(
                 is ResolvedMedia.Gallery -> "${media.items.size} foto dan video"
                     .takeIf { media.items.distinctBy { it.kind }.size > 1 }
                     ?: "${media.items.size} ${if (media.items.first().kind == MediaKind.VIDEO) "video" else "foto"}"
-                is ResolvedMedia.Single -> ""
+                is ResolvedMedia.Single -> "Pilih resolusi dulu"
             }
             QueueRow(
                 title = media.title,

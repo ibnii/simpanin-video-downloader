@@ -8,6 +8,7 @@ import com.downloader.app.core.DownloadRepository
 import com.downloader.app.core.MediaExtractor
 import com.downloader.app.core.MediaStorage
 import com.downloader.app.core.ParsedLink
+import com.downloader.app.core.Platform
 import com.downloader.app.core.PlaybackStore
 import com.downloader.app.core.ResolvedMedia
 import com.downloader.app.core.SettingsRepository
@@ -68,8 +69,8 @@ class AppContainer(context: Context) {
 
     private val extractors: List<MediaExtractor> = listOf(
         YtDlpExtractor(engine, http, ::preferredHeight),
-        PineDramaExtractor(http, ::preferredHeight),
-        FreeReelsExtractor(engine, http, BuildConfig.FREEREELS_SIGN_KEY, ::preferredHeight),
+        PineDramaExtractor(http) { preferredHeight(Platform.PINEDRAMA) },
+        FreeReelsExtractor(engine, http, BuildConfig.FREEREELS_SIGN_KEY) { preferredHeight(Platform.FREEREELS) },
         WhatsAppExtractor(context),
     )
 
@@ -87,7 +88,7 @@ class AppContainer(context: Context) {
 
     val links = LinkQueue(scope, settings, ::resolve, manager::enqueue, manager::replace)
 
-    private suspend fun preferredHeight(): Int = settings.settings.first().preferredHeight
+    private suspend fun preferredHeight(platform: Platform): Int = settings.settings.first().preferredHeight(platform)
 
     /** False on mobile data while the user wants to download over Wi-Fi only. */
     suspend fun mayUseLargeDownloads(): Boolean =

@@ -56,7 +56,8 @@ class HomeViewModelTest {
     }
 
     @Test
-    fun pastedVideoGoesStraightToTheQueue() = runTest(dispatcher) {
+    fun pastedVideoGoesStraightToTheQueueWhenNothingIsAsked() = runTest(dispatcher) {
+        settings.setAskQuality(false)
         val viewModel = viewModel(resolve = ::sampleVideo)
         viewModel.paste("Lihat ini https://youtu.be/abc123")
         testScheduler.advanceUntilIdle()
@@ -67,11 +68,55 @@ class HomeViewModelTest {
 
     @Test
     fun lowerQualityThanPreferredIsReported() = runTest(dispatcher) {
-        settings.setPreferredHeight(2160)
+        settings.setAskQuality(false)
+        settings.setPreferredHeight(setOf(Platform.YOUTUBE), 2160)
         val viewModel = viewModel { sampleVideo(it).copy(title = "Kopi") }
         viewModel.submit("https://youtu.be/abc")
         settle()
         assertEquals("“Kopi” tidak tersedia dalam 2160p. Diunduh dalam 1080p.", viewModel.state.value.pendingMessage)
+    }
+
+    @Test
+    fun chosenQualityIsSuggestedNextTime() = runTest(dispatcher) {
+        val viewModel = viewModel(resolve = ::sampleVideo)
+        viewModel.submit("https://youtu.be/abc")
+        settle()
+        val choice = viewModel.state.value.choice!!
+        assertEquals("video:1080", choice.suggested?.selector)
+        assertTrue(enqueued.isEmpty())
+
+        viewModel.downloadVideo((choice.media as ResolvedMedia.Single).options.first { it.height == 720 })
+        settle()
+        viewModel.closeChoice()
+        assertEquals(listOf("video:720"), enqueued.map { it.selector })
+        assertEquals(720, settings.settings.value.preferredHeight(Platform.YOUTUBE))
+        assertEquals(1080, settings.settings.value.preferredHeight(Platform.TIKTOK))
+
+        viewModel.submit("https://youtu.be/def")
+        settle()
+        assertEquals("video:720", viewModel.state.value.choice?.suggested?.selector)
+    }
+
+    @Test
+    fun acceptingALowerSuggestionKeepsTheUsualQuality() = runTest(dispatcher) {
+        settings.setPreferredHeight(setOf(Platform.YOUTUBE), 2160)
+        val viewModel = viewModel(resolve = ::sampleVideo)
+        viewModel.submit("https://youtu.be/abc")
+        settle()
+        viewModel.downloadVideo(viewModel.state.value.choice!!.suggested!!)
+        settle()
+        assertEquals(listOf("video:1080"), enqueued.map { it.selector })
+        assertEquals(2160, settings.settings.value.preferredHeight(Platform.YOUTUBE))
+    }
+
+    @Test
+    fun severalVideosWaitInTheList() = runTest(dispatcher) {
+        val viewModel = viewModel(resolve = ::sampleVideo)
+        viewModel.submit("https://youtu.be/abc")
+        viewModel.submit("https://youtu.be/def")
+        settle()
+        assertNull(viewModel.state.value.choice)
+        assertEquals(2, links.pending.value.size)
     }
 
     @Test

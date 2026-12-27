@@ -5,11 +5,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -17,7 +14,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -43,7 +39,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.liveRegion
@@ -58,9 +53,9 @@ import com.downloader.app.ui.common.ActionButton
 import com.downloader.app.ui.common.LocalAppColors
 import com.downloader.app.ui.common.LocalBottomBarSpace
 
-/** The main action, right above the tabs: paste on the left, usual quality on the right. */
+/** The main action, right above the tabs. */
 @Composable
-internal fun PasteDock(height: Int, onPaste: () -> Unit, onOpenDefaults: () -> Unit, modifier: Modifier = Modifier) {
+internal fun PasteDock(onPaste: () -> Unit, modifier: Modifier = Modifier) {
     val background = MaterialTheme.colorScheme.background
     val colors = LocalAppColors.current
     Box(
@@ -70,38 +65,21 @@ internal fun PasteDock(height: Int, onPaste: () -> Unit, onOpenDefaults: () -> U
             .padding(top = 24.dp, bottom = LocalBottomBarSpace.current)
             .padding(horizontal = 16.dp),
     ) {
-        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-            Surface(
-                onClick = onPaste,
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-                shape = RoundedCornerShape(20.dp, 6.dp, 6.dp, 20.dp),
-                color = colors.action,
-                contentColor = colors.onAction,
+        Surface(
+            onClick = onPaste,
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            color = colors.action,
+            contentColor = colors.onAction,
+        ) {
+            Row(
+                Modifier.heightIn(min = 64.dp).padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
             ) {
-                Row(
-                    Modifier.heightIn(min = 64.dp).padding(horizontal = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
-                ) {
-                    // Large text needs the room more than the picture does.
-                    if (LocalDensity.current.fontScale <= 1.5f) Icon(painterResource(R.drawable.ic_paste), contentDescription = null)
-                    Text("Tempel link", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-                }
-            }
-            Surface(
-                onClick = onOpenDefaults,
-                modifier = Modifier.fillMaxHeight().semantics { contentDescription = "Kualitas unduhan ${height}p, ubah" },
-                shape = RoundedCornerShape(6.dp, 20.dp, 20.dp, 6.dp),
-                color = colors.action,
-                contentColor = colors.onAction,
-            ) {
-                Row(
-                    Modifier.heightIn(min = 64.dp).padding(start = 16.dp, end = 10.dp).clearAndSetSemantics {},
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("${height}p", style = MaterialTheme.typography.titleMedium, maxLines = 1)
-                    Icon(Icons.Default.ArrowDropDown, contentDescription = null)
-                }
+                // Large text needs the room more than the picture does.
+                if (LocalDensity.current.fontScale <= 1.5f) Icon(painterResource(R.drawable.ic_paste), contentDescription = null)
+                Text("Tempel link", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
             }
         }
     }
@@ -185,7 +163,7 @@ internal fun LinkField(
 @Composable
 internal fun GettingStarted(modifier: Modifier = Modifier) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Step(R.drawable.ic_share, "Dari aplikasi videonya", "Tekan Bagikan, lalu pilih Simpanin. Unduhannya langsung dimulai.")
+        Step(R.drawable.ic_share, "Dari aplikasi videonya", "Tekan Bagikan, lalu pilih Simpanin.")
         Step(R.drawable.ic_paste, "Dari link yang disalin", "Salin linknya, buka Simpanin, lalu tekan Tempel link.")
         Text(
             "Bisa untuk YouTube, TikTok, PineDrama, FreeReels, dan Instagram.",

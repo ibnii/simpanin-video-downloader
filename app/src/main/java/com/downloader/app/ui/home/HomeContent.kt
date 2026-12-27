@@ -55,7 +55,6 @@ import com.downloader.app.ui.downloads.DownloadListItem
 /** What the buttons of [HomeContent] do. */
 internal class HomeActions(
     val onPaste: () -> Unit = {},
-    val onOpenDefaults: () -> Unit = {},
     val onToggleTyping: () -> Unit = {},
     val onLinkInputChange: (String) -> Unit = {},
     val onSubmit: () -> Unit = {},
@@ -77,7 +76,6 @@ internal fun HomeContent(
     pending: List<PendingLink>,
     overview: HomeOverview?,
     videos: Map<Long, ResolvedMedia.Single>,
-    preferredHeight: Int,
     actions: HomeActions,
     modifier: Modifier = Modifier,
 ) {
@@ -122,7 +120,7 @@ internal fun HomeContent(
             recent(overview ?: HomeOverview(), actions)
         }
         PasteDock(
-            preferredHeight, actions.onPaste, actions.onOpenDefaults,
+            actions.onPaste,
             Modifier.align(Alignment.BottomCenter).onSizeChanged { dockHeight = it.height },
         )
     }
@@ -222,7 +220,6 @@ internal fun HomePreview(mode: ThemeMode, filled: Boolean) = DownloaderTheme(mod
                 ),
             ),
             videos = mapOf(1L to video),
-            preferredHeight = 1080,
             actions = HomeActions(),
         )
     }

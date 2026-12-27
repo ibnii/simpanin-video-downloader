@@ -33,7 +33,7 @@ sealed interface LinkState {
     data object Reading : LinkState
     data class Failed(val error: DownloadError) : LinkState
 
-    /** An album or a drama, where only the user knows which parts to take. */
+    /** An album or a drama, where only the user knows which parts to take, or a video whose quality is asked. */
     data class Choosing(val media: ResolvedMedia) : LinkState
 }
 
@@ -44,7 +44,7 @@ data class PendingLink(val id: Long, val link: ParsedLink, val state: LinkState)
 data class LowerQuality(val title: String, val height: Int, val preferredHeight: Int)
 
 /**
- * Reads pasted links and downloads single videos right away in the preferred quality.
+ * Reads pasted links. Single videos wait for a choice of quality, or download right away in the preferred one.
  * Lives as long as the app process: unlike downloads, links that are still being read are not stored.
  */
 class LinkQueue(
@@ -95,6 +95,16 @@ class LinkQueue(
         jobs.remove(id)?.cancel()
     }
 
+    /** Downloads the video behind the link [id], which waits for this choice, as [option]. */
+    suspend fun choose(id: Long, option: QualityOption) {
+        val state = _pending.value.firstOrNull { it.id == id }?.state as? LinkState.Choosing
+        val media = state?.media as? ResolvedMedia.Single ?: return
+        withContext(NonCancellable) {
+            download(media, option)
+            remove(id)
+        }
+    }
+
     /** Starts the download [id] again from zero as [option]. */
     suspend fun changeQuality(id: Long, option: QualityOption) {
         val media = _videos.value[id] ?: return
@@ -125,10 +135,15 @@ class LinkQueue(
         if (_pending.value.none { it.id == id }) return
         when (media) {
             is ResolvedMedia.Single -> {
-                val preferredHeight = settings.settings.first().preferredHeight
+                val current = settings.settings.first()
+                val preferredHeight = current.preferredHeight(media.platform)
                 val option = media.options.preferred(preferredHeight)
                     ?: throw DownloadException(DownloadError.UNKNOWN, "No format for ${media.sourceUrl}")
-                remember(enqueue(listOf(spec(media, option))).first(), media)
+                if (current.askQuality) {
+                    setState(id, LinkState.Choosing(media))
+                    return
+                }
+                download(media, option)
                 if (option.height != null && option.height < preferredHeight) {
                     _lowerQuality.trySend(LowerQuality(media.title, option.height, preferredHeight))
                 }
@@ -141,6 +156,9 @@ class LinkQueue(
             else -> setState(id, LinkState.Choosing(media))
         }
     }
+
+    private suspend fun download(media: ResolvedMedia.Single, option: QualityOption) =
+        remember(enqueue(listOf(spec(media, option))).first(), media)
 
     private suspend fun spec(media: ResolvedMedia.Single, option: QualityOption) =
         DownloadSpecs.single(media, option, toGallery(media.platform))

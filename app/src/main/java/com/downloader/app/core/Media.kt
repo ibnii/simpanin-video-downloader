@@ -12,6 +12,9 @@ enum class Platform(val label: String) {
 /** Whether its links lead to dramas that are kept together by title. */
 val Platform.hasEpisodes: Boolean get() = this == Platform.PINEDRAMA || this == Platform.FREEREELS
 
+/** Whether its videos come in more than one quality. A WhatsApp status is copied as it is. */
+val Platform.hasQuality: Boolean get() = this != Platform.WHATSAPP
+
 enum class MediaKind { VIDEO, IMAGE, AUDIO }
 
 /** What a pasted link turned out to contain. */

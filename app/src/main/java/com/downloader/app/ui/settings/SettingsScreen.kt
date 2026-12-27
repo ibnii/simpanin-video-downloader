@@ -1,5 +1,6 @@
 package com.downloader.app.ui.settings
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -24,6 +25,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -49,6 +51,8 @@ import com.downloader.app.AppContainer
 import com.downloader.app.core.AppSettings
 import com.downloader.app.core.Platform
 import com.downloader.app.core.ThemeMode
+import com.downloader.app.core.hasEpisodes
+import com.downloader.app.core.hasQuality
 import com.downloader.app.ui.common.DownloaderTheme
 import com.downloader.app.ui.common.LocalBottomBarSpace
 import com.downloader.app.ui.common.ScreenTitle
@@ -66,7 +70,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /** Screens opened from Pengaturan that take its place. */
-enum class SettingsPage { SUBTITLES, PLATFORMS, UPDATE }
+enum class SettingsPage { FREEREELS, SUBTITLES, PLATFORMS, UPDATE }
 
 @Composable
 fun SettingsScreen(
@@ -98,8 +102,25 @@ fun SettingsScreen(
 
     val updates = rememberUpdateViewModel(container)
     val updateState by updates.state.collectAsStateWithLifecycle()
+    // Kept here, so coming back from a page does not start at the top again.
+    val scroll = rememberScrollState()
+    if (page == SettingsPage.FREEREELS) {
+        state.settings?.let { settings ->
+            FreeReelsScreen(
+                settings = settings,
+                onPreferredHeightChange = { viewModel.setPreferredHeight(Platform.FREEREELS, it) },
+                onUseHeightEverywhere = viewModel::setPreferredHeightEverywhere,
+                onSubtitlesWithDubChange = viewModel::setSubtitlesWithDub,
+                onOpenSubtitles = { onPageChange(SettingsPage.SUBTITLES) },
+                onBack = { onPageChange(null) },
+                modifier = modifier,
+            )
+        }
+        return
+    }
     if (page == SettingsPage.SUBTITLES) {
-        state.settings?.let { SubtitleScreen(it.subtitleStyle, viewModel::setSubtitleStyle, { onPageChange(null) }, modifier) }
+        val back = { onPageChange(SettingsPage.FREEREELS) }
+        state.settings?.let { SubtitleScreen(it.subtitleStyle, viewModel::setSubtitleStyle, back, modifier) }
         return
     }
     if (page == SettingsPage.PLATFORMS) {
@@ -137,19 +158,19 @@ fun SettingsScreen(
         onOpenFolder = { folderOpen = true },
         appVersion = container.versionName,
         updateAvailable = updateState.status == UpdateStatus.AVAILABLE,
-        onOpenSubtitles = { onPageChange(SettingsPage.SUBTITLES) },
-        onOpenPlatforms = { onPageChange(SettingsPage.PLATFORMS) },
-        onOpenUpdate = { onPageChange(SettingsPage.UPDATE) },
-        onSaveToGalleryChange = viewModel::setSaveToGallery,
+        scroll = scroll,
+        onOpenPage = onPageChange,
+        onAskQualityChange = viewModel::setAskQuality,
         onPreferredHeightChange = viewModel::setPreferredHeight,
+        onUseHeightEverywhere = viewModel::setPreferredHeightEverywhere,
+        onSaveToGalleryChange = viewModel::setSaveToGallery,
         onWifiOnlyChange = viewModel::setWifiOnly,
         onThemeChange = viewModel::setTheme,
-        onSubtitlesWithDubChange = viewModel::setSubtitlesWithDub,
         modifier = modifier,
     )
 }
 
-private enum class SettingsSheet { GALLERY, QUALITY, SUBTITLES, THEME }
+private enum class SettingsSheet { GALLERY, THEME }
 
 @Composable
 private fun SettingsContent(
@@ -158,35 +179,63 @@ private fun SettingsContent(
     onOpenFolder: () -> Unit,
     appVersion: String,
     updateAvailable: Boolean,
-    onOpenSubtitles: () -> Unit,
-    onOpenPlatforms: () -> Unit,
-    onOpenUpdate: () -> Unit,
+    scroll: ScrollState,
+    onOpenPage: (SettingsPage) -> Unit,
+    onAskQualityChange: (Boolean) -> Unit,
+    onPreferredHeightChange: (Platform, Int) -> Unit,
+    onUseHeightEverywhere: (Int) -> Unit,
     onSaveToGalleryChange: (Platform, Boolean) -> Unit,
-    onPreferredHeightChange: (Int) -> Unit,
     onWifiOnlyChange: (Boolean) -> Unit,
     onThemeChange: (ThemeMode) -> Unit,
-    onSubtitlesWithDubChange: (Boolean?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var sheet by rememberSaveable { mutableStateOf<SettingsSheet?>(null) }
+    var qualityOf by rememberSaveable { mutableStateOf<Platform?>(null) }
     val settings = state.settings
 
     Column(
         modifier = modifier
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scroll)
             .padding(bottom = 24.dp + LocalBottomBarSpace.current),
     ) {
         ScreenTitle("Pengaturan")
         if (settings == null) return@Column
 
-        SettingsGroup("Unduhan") {
+        SettingsGroup("Kualitas video") {
+            SwitchRow(
+                label = "Tanya setiap kali unduh",
+                detail = if (settings.askQuality) "Pilihan resolusi muncul setelah link dibaca" else "Link langsung diunduh dengan kualitas di bawah",
+                checked = settings.askQuality,
+                onCheckedChange = onAskQualityChange,
+            )
+            if (!settings.askQuality) {
+                Platform.entries.filter { it.hasQuality && !it.hasEpisodes }.forEach { platform ->
+                    HorizontalDivider()
+                    LinkRow(platform.label, "${settings.preferredHeight(platform)}p", { qualityOf = platform }) { PlatformLogo(platform, 40.dp) }
+                }
+            }
+        }
+        // Episodes are picked by number, so their quality is never asked and has to be set here.
+        SettingsGroup("Drama") {
+            val pineDrama = Platform.PINEDRAMA
+            LinkRow(pineDrama.label, "${settings.preferredHeight(pineDrama)}p", { qualityOf = pineDrama }) { PlatformLogo(pineDrama, 40.dp) }
+            HorizontalDivider()
+            val freeReels = Platform.FREEREELS
+            val subtitles = if (settings.subtitlesWithDub == null) "Selalu tanya subtitle" else subtitleLabel(settings.subtitlesWithDub)
+            LinkRow(
+                freeReels.label, "${settings.preferredHeight(freeReels)}p · $subtitles", { onOpenPage(SettingsPage.FREEREELS) },
+            ) { PlatformLogo(freeReels, 40.dp) }
+        }
+        Text(
+            "Berlaku untuk semua episode yang dipilih.",
+            Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        SettingsGroup("Semua unduhan") {
             LinkRow("Folder unduhan", folder?.summary.orEmpty(), onOpenFolder, highlighted = folder?.isMissing == true)
             HorizontalDivider()
             LinkRow("Simpan ke galeri", gallerySummary(settings.galleryPlatforms), { sheet = SettingsSheet.GALLERY })
-            HorizontalDivider()
-            LinkRow("Kualitas video utama", "${settings.preferredHeight}p", { sheet = SettingsSheet.QUALITY })
-            HorizontalDivider()
-            LinkRow("Subtitle saat ada dubbing", "FreeReels · ${subtitleLabel(settings.subtitlesWithDub)}", { sheet = SettingsSheet.SUBTITLES })
             HorizontalDivider()
             SwitchRow(
                 label = "Hanya lewat Wi-Fi",
@@ -195,45 +244,29 @@ private fun SettingsContent(
                 onCheckedChange = onWifiOnlyChange,
             )
         }
-        SettingsGroup("Tampilan") {
+        SettingsGroup("Aplikasi") {
             LinkRow("Tema", settings.theme.label, { sheet = SettingsSheet.THEME })
             HorizontalDivider()
-            LinkRow("Subtitle", "Posisi, ukuran, warna, dan font untuk drama FreeReels", onOpenSubtitles)
-        }
-        SettingsGroup("Aplikasi") {
-            LinkRow("Platform yang didukung", "Apa saja yang bisa diunduh", onOpenPlatforms)
+            LinkRow("Platform yang didukung", "Apa saja yang bisa diunduh", { onOpenPage(SettingsPage.PLATFORMS) })
             HorizontalDivider()
             LinkRow(
                 label = "Pembaruan",
                 detail = if (updateAvailable) "Versi baru tersedia" else "Simpanin $appVersion dan mesin unduh",
-                onClick = onOpenUpdate,
+                onClick = { onOpenPage(SettingsPage.UPDATE) },
                 highlighted = updateAvailable,
             )
         }
     }
 
     if (settings == null) return
+    qualityOf?.let { platform ->
+        QualitySettingSheet(
+            platform, settings, { onPreferredHeightChange(platform, it) }, onUseHeightEverywhere, { qualityOf = null },
+        )
+    }
     val close = { sheet = null }
     when (sheet) {
         SettingsSheet.GALLERY -> GallerySheet(settings, onSaveToGalleryChange, close)
-        SettingsSheet.QUALITY -> OptionSheet(
-            title = "Kualitas video utama",
-            options = VIDEO_HEIGHTS,
-            selected = settings.preferredHeight,
-            label = { "${it}p" },
-            detail = ::qualityDetail,
-            onSelect = onPreferredHeightChange,
-            onDismiss = close,
-        )
-        SettingsSheet.SUBTITLES -> OptionSheet(
-            title = "Subtitle saat ada dubbing",
-            options = listOf(null, true, false),
-            selected = settings.subtitlesWithDub,
-            label = ::subtitleLabel,
-            detail = { null },
-            onSelect = onSubtitlesWithDubChange,
-            onDismiss = close,
-        )
         SettingsSheet.THEME -> OptionSheet(
             title = "Tema",
             options = ThemeMode.entries,
@@ -250,6 +283,11 @@ private fun SettingsContent(
 @Composable
 internal fun SettingsGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
     SectionTitle(title, Modifier.padding(start = 4.dp, top = 8.dp))
+    SettingsCard(content)
+}
+
+@Composable
+internal fun SettingsCard(content: @Composable ColumnScope.() -> Unit) {
     Surface(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
         shape = MaterialTheme.shapes.medium,
@@ -272,7 +310,13 @@ private fun RowText(label: String, detail: String, modifier: Modifier = Modifier
 }
 
 @Composable
-private fun LinkRow(label: String, detail: String, onClick: () -> Unit, highlighted: Boolean = false) {
+internal fun LinkRow(
+    label: String,
+    detail: String,
+    onClick: () -> Unit,
+    highlighted: Boolean = false,
+    leading: @Composable () -> Unit = {},
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -282,6 +326,7 @@ private fun LinkRow(label: String, detail: String, onClick: () -> Unit, highligh
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        leading()
         RowText(label, detail, Modifier.weight(1f), highlighted)
         Icon(
             Icons.AutoMirrored.Filled.KeyboardArrowRight,
@@ -297,6 +342,7 @@ private fun SwitchRow(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     detail: String? = null,
+    leading: @Composable () -> Unit = {},
 ) {
     Row(
         modifier = Modifier
@@ -307,6 +353,7 @@ private fun SwitchRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        leading()
         if (detail == null) {
             Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
         } else {
@@ -326,13 +373,57 @@ private fun GallerySheet(settings: AppSettings, onChange: (Platform, Boolean) ->
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Platform.entries.forEach { platform ->
-            SwitchRow(platform.label, platform in settings.galleryPlatforms, { onChange(platform, it) })
+            SwitchRow(platform.label, platform in settings.galleryPlatforms, { onChange(platform, it) }) { PlatformLogo(platform, 40.dp) }
         }
     }
 }
 
 @Composable
-private fun <T> OptionSheet(
+internal fun QualitySettingSheet(
+    platform: Platform,
+    settings: AppSettings,
+    onChange: (Int) -> Unit,
+    onUseEverywhere: (Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val height = settings.preferredHeight(platform)
+    val isEverywhere = Platform.entries.all { !it.hasQuality || settings.preferredHeight(it) == height }
+    OptionSheet(
+        title = "Kualitas video ${platform.label}",
+        options = VIDEO_HEIGHTS,
+        selected = height,
+        label = { "${it}p" },
+        detail = ::qualityDetail,
+        onSelect = onChange,
+        onDismiss = onDismiss,
+    ) { close ->
+        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+        TextButton(
+            onClick = {
+                onUseEverywhere(height)
+                close()
+            },
+            modifier = Modifier.padding(horizontal = 4.dp).heightIn(min = 48.dp),
+            enabled = !isEverywhere,
+        ) {
+            Text(if (isEverywhere) "Semua platform sudah ${height}p" else "Pakai ${height}p untuk semua platform")
+        }
+    }
+}
+
+private fun qualityDetail(height: Int): String? = when (height) {
+    2160 -> "4K"
+    1440 -> "Sangat tajam"
+    1080 -> "Tajam"
+    720 -> "Cukup untuk HP"
+    480 -> "Hemat kuota"
+    360 -> "Paling kecil"
+    else -> null
+}
+
+/** [footer] stands below the options. */
+@Composable
+internal fun <T> OptionSheet(
     title: String,
     options: List<T>,
     selected: T,
@@ -340,6 +431,7 @@ private fun <T> OptionSheet(
     detail: (T) -> String?,
     onSelect: (T) -> Unit,
     onDismiss: () -> Unit,
+    footer: @Composable (close: () -> Unit) -> Unit = {},
 ) {
     TitledSheet(title, onDismiss) { close ->
         Column(Modifier.selectableGroup()) {
@@ -372,6 +464,7 @@ private fun <T> OptionSheet(
                 }
             }
         }
+        footer(close)
     }
 }
 
@@ -435,22 +528,6 @@ private val ThemeMode.label: String
         ThemeMode.DARK -> "Gelap"
     }
 
-private fun subtitleLabel(withSubtitles: Boolean?): String = when (withSubtitles) {
-    null -> "Selalu tanya"
-    true -> "Dengan subtitle"
-    false -> "Tanpa subtitle"
-}
-
-private fun qualityDetail(height: Int): String? = when (height) {
-    2160 -> "4K"
-    1440 -> "Sangat tajam"
-    1080 -> "Tajam"
-    720 -> "Cukup untuk HP"
-    480 -> "Hemat kuota"
-    360 -> "Paling kecil"
-    else -> null
-}
-
 @Composable
 private fun PreviewSettings(mode: ThemeMode) = DownloaderTheme(mode) {
     Surface {
@@ -460,14 +537,14 @@ private fun PreviewSettings(mode: ThemeMode) = DownloaderTheme(mode) {
             onOpenFolder = {},
             appVersion = "1.2.0",
             updateAvailable = false,
-            onOpenSubtitles = {},
-            onOpenPlatforms = {},
-            onOpenUpdate = {},
+            scroll = rememberScrollState(),
+            onOpenPage = {},
+            onAskQualityChange = {},
+            onPreferredHeightChange = { _, _ -> },
+            onUseHeightEverywhere = {},
             onSaveToGalleryChange = { _, _ -> },
-            onPreferredHeightChange = {},
             onWifiOnlyChange = {},
             onThemeChange = {},
-            onSubtitlesWithDubChange = {},
             modifier = Modifier.fillMaxSize(),
         )
     }

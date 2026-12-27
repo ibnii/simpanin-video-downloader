@@ -19,7 +19,7 @@ import java.io.File
 class YtDlpExtractor(
     private val engine: YtDlpEngine,
     private val http: OkHttpClient,
-    private val preferredHeight: suspend () -> Int,
+    private val preferredHeight: suspend (Platform) -> Int,
 ) : MediaExtractor {
     override val platforms = setOf(Platform.YOUTUBE, Platform.TIKTOK, Platform.INSTAGRAM)
 
@@ -40,7 +40,7 @@ class YtDlpExtractor(
                 videoOptions(selector.height)
             }
             is Selector.EntryVideo -> {
-                val height = preferredHeight()
+                val height = preferredHeight(spec.platform)
                 fetch(spec, workDir, onProgress) {
                     addOption("--playlist-items", selector.entry + 1)
                     videoOptions(height)

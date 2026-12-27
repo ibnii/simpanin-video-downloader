@@ -53,9 +53,15 @@ class DataStoreSettingsRepository internal constructor(
         }
     }
 
-    override suspend fun setPreferredHeight(height: Int) {
+    override suspend fun setAskQuality(enabled: Boolean) {
         dataStore.edit { preferences ->
-            preferences[Keys.PREFERRED_HEIGHT] = height
+            preferences[Keys.ASK_QUALITY] = enabled
+        }
+    }
+
+    override suspend fun setPreferredHeight(platforms: Set<Platform>, height: Int) {
+        dataStore.edit { preferences ->
+            platforms.forEach { preferences[Keys.preferredHeight(it)] = height }
         }
     }
 
@@ -119,8 +125,12 @@ class DataStoreSettingsRepository internal constructor(
 
         return AppSettings(
             galleryPlatforms = Platform.entries.filterNotTo(mutableSetOf()) { it in disabledPlatforms },
-            preferredHeight = this[Keys.PREFERRED_HEIGHT]?.takeIf { it > 0 }
-                ?: DEFAULT_SETTINGS.preferredHeight,
+            askQuality = this[Keys.ASK_QUALITY] ?: DEFAULT_SETTINGS.askQuality,
+            preferredHeights = Platform.entries.associateWith { platform ->
+                listOf(Keys.preferredHeight(platform), Keys.SHARED_PREFERRED_HEIGHT)
+                    .firstNotNullOfOrNull { key -> this[key]?.takeIf { it > 0 } }
+                    ?: AppSettings.DEFAULT_HEIGHT
+            },
             wifiOnly = this[Keys.WIFI_ONLY] ?: DEFAULT_SETTINGS.wifiOnly,
             theme = theme,
             downloadFolder = this[Keys.DOWNLOAD_FOLDER]?.ifEmpty { null },
@@ -132,7 +142,11 @@ class DataStoreSettingsRepository internal constructor(
 
     private object Keys {
         val DISABLED_GALLERY_PLATFORMS = stringSetPreferencesKey("disabled_gallery_platforms")
-        val PREFERRED_HEIGHT = intPreferencesKey("preferred_height")
+        val ASK_QUALITY = booleanPreferencesKey("ask_quality")
+
+        /** Up to 1.6.3 one quality counted for every platform. Still used by platforms without their own. */
+        val SHARED_PREFERRED_HEIGHT = intPreferencesKey("preferred_height")
+        fun preferredHeight(platform: Platform) = intPreferencesKey("preferred_height_${platform.name}")
         val WIFI_ONLY = booleanPreferencesKey("wifi_only")
         val THEME = stringPreferencesKey("theme")
 

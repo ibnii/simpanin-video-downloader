@@ -7,6 +7,7 @@ import com.downloader.app.core.Platform
 import com.downloader.app.core.SettingsRepository
 import com.downloader.app.core.SubtitleStyle
 import com.downloader.app.core.ThemeMode
+import com.downloader.app.core.hasQuality
 import com.downloader.app.extractor.ytdlp.YtDlpEngine
 import com.downloader.app.ui.common.SAVE_FAILED
 import java.io.IOException
@@ -49,7 +50,14 @@ class SettingsViewModel(
 
     fun setSaveToGallery(platform: Platform, enabled: Boolean) = save { settingsRepository.setSaveToGallery(platform, enabled) }
 
-    fun setPreferredHeight(height: Int) = save { settingsRepository.setPreferredHeight(height) }
+    fun setAskQuality(enabled: Boolean) = save { settingsRepository.setAskQuality(enabled) }
+
+    fun setPreferredHeight(platform: Platform, height: Int) = save { settingsRepository.setPreferredHeight(setOf(platform), height) }
+
+    fun setPreferredHeightEverywhere(height: Int) = save {
+        settingsRepository.setPreferredHeight(Platform.entries.filterTo(mutableSetOf()) { it.hasQuality }, height)
+        _state.update { it.copy(pendingMessage = "Semua platform sekarang ${height}p") }
+    }
 
     fun setWifiOnly(enabled: Boolean) = save {
         settingsRepository.setWifiOnly(enabled)

@@ -83,12 +83,14 @@ fun HomeScreen(
     KeepScreenOn(pending.any { it.state == LinkState.Reading })
 
     val choice = state.choice
-    DisposableEffect(choice != null) {
-        onFocusChange(choice != null)
+    // The quality of a video is asked in a sheet over the list; the other pickers take the whole screen.
+    val isPicking = choice != null && choice.media !is ResolvedMedia.Single
+    DisposableEffect(isPicking) {
+        onFocusChange(isPicking)
         onDispose { onFocusChange(false) }
     }
-    BackHandler(enabled = choice != null || state.isTyping) {
-        if (choice != null) viewModel.closeChoice() else viewModel.toggleTyping()
+    BackHandler(enabled = isPicking || state.isTyping) {
+        if (isPicking) viewModel.closeChoice() else viewModel.toggleTyping()
     }
 
     when (val media = choice?.media) {
@@ -131,17 +133,15 @@ fun HomeScreen(
                 pending = pending,
                 overview = overview,
                 videos = videos,
-                preferredHeight = settings.preferredHeight,
                 actions = HomeActions(
                     onPaste = { viewModel.paste(readClipboardText(context)) },
-                    onOpenDefaults = { viewModel.openSheet(HomeSheet.Defaults) },
                     onToggleTyping = viewModel::toggleTyping,
                     onLinkInputChange = viewModel::onLinkInputChange,
                     onSubmit = { viewModel.submit(state.linkInput) },
                     onChoose = viewModel::openChoice,
                     onRetryLink = container.links::retry,
                     onRemoveLink = container.links::remove,
-                    onChangeQuality = { viewModel.openSheet(HomeSheet.Quality(it)) },
+                    onChangeQuality = viewModel::openQuality,
                     onCancel = { launch { container.manager.cancel(listOf(it)) } },
                     onRetry = { launch { container.manager.retry(it) } },
                     onDelete = { id ->
@@ -163,27 +163,21 @@ fun HomeScreen(
         }
     }
 
-    when (val sheet = state.sheet) {
-        HomeSheet.Defaults -> DefaultsSheet(
-            settings = settings,
-            onHeightChange = { container.scope.launch { container.settings.setPreferredHeight(it) } },
-            onGalleryChange = { platform, on -> container.scope.launch { container.settings.setSaveToGallery(platform, on) } },
-            onDismiss = viewModel::closeSheet,
-        )
-        is HomeSheet.Quality -> {
-            val media = videos[sheet.downloadId]
-            val selector = overview?.running
-                ?.firstNotNullOfOrNull { (it as? DownloadListItem.Record)?.record?.takeIf { record -> record.id == sheet.downloadId } }
-                ?.spec?.selector
-            val current = media?.options?.firstOrNull { it.selector == selector }
-            if (media != null && current != null) {
-                QualitySheet(media, current, { viewModel.changeQuality(sheet.downloadId, it) }, viewModel::closeSheet)
-            } else {
-                // Finished or canceled while the sheet was open.
-                LaunchedEffect(sheet) { viewModel.closeSheet() }
-            }
+    if (choice?.media is ResolvedMedia.Single && choice.suggested != null) {
+        DownloadSheet(choice.media, choice.suggested, viewModel::downloadVideo, viewModel::closeChoice)
+    }
+    state.qualityOf?.let { downloadId ->
+        val media = videos[downloadId]
+        val selector = overview?.running
+            ?.firstNotNullOfOrNull { (it as? DownloadListItem.Record)?.record?.takeIf { record -> record.id == downloadId } }
+            ?.spec?.selector
+        val current = media?.options?.firstOrNull { it.selector == selector }
+        if (media != null && current != null) {
+            QualitySheet(media, current, { viewModel.changeQuality(downloadId, it) }, viewModel::closeQuality)
+        } else {
+            // Finished or canceled while the sheet was open.
+            LaunchedEffect(downloadId) { viewModel.closeQuality() }
         }
-        null -> Unit
     }
 }
 

@@ -256,7 +256,8 @@ class StatusViewModelTest {
         private val flow = MutableStateFlow(initial)
         override val settings: Flow<AppSettings> = flow
         override suspend fun setSaveToGallery(platform: Platform, enabled: Boolean) = Unit
-        override suspend fun setPreferredHeight(height: Int) = Unit
+        override suspend fun setAskQuality(enabled: Boolean) = Unit
+        override suspend fun setPreferredHeight(platforms: Set<Platform>, height: Int) = Unit
         override suspend fun setWifiOnly(enabled: Boolean) = Unit
         override suspend fun setTheme(theme: ThemeMode) = Unit
         override suspend fun setDownloadFolder(folder: String?) = Unit

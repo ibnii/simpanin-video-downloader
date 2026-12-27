@@ -11,6 +11,7 @@ import com.downloader.app.core.QualityOption
 import com.downloader.app.core.ResolvedMedia
 import com.downloader.app.core.SettingsRepository
 import com.downloader.app.core.link.parseLink
+import com.downloader.app.core.preferred
 import com.downloader.app.download.LinkQueue
 import com.downloader.app.download.LinkState
 import com.downloader.app.download.LowerQuality
@@ -26,29 +27,26 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/** An album or drama whose parts are being picked. */
+/** An album or drama whose parts are being picked, or a video whose quality is. */
 data class HomeChoice(
     val linkId: Long,
     val media: ResolvedMedia,
     val saveToGallery: Boolean,
     val selectedIndices: Set<Int> = emptySet(),
+    /** For a video: the quality that is selected at first. */
+    val suggested: QualityOption? = null,
     val language: LanguageChoice? = null,
 )
 
 /** [episodes] wait until the user answered [question]. */
 data class LanguageChoice(val question: LanguageQuestion, val episodes: List<Episode>)
 
-sealed interface HomeSheet {
-    /** Quality and place for the links pasted from now on. */
-    data object Defaults : HomeSheet
-    data class Quality(val downloadId: Long) : HomeSheet
-}
-
 data class HomeUiState(
     val isTyping: Boolean = false,
     val linkInput: String = "",
     val inputError: String? = null,
-    val sheet: HomeSheet? = null,
+    /** The running download whose quality is being changed. */
+    val qualityOf: Long? = null,
     val choice: HomeChoice? = null,
     val isEnqueuing: Boolean = false,
     val pendingMessage: String? = null,
@@ -69,7 +67,7 @@ class HomeViewModel(
             links.pending.collect { all ->
                 val new = all.filter { it.state is LinkState.Choosing && offered.add(it.id) }
                 val current = _state.value
-                val isFree = current.choice == null && current.sheet == null && !current.isTyping
+                val isFree = current.choice == null && current.qualityOf == null && !current.isTyping
                 // With other links around, opening the picker by itself would interrupt the user.
                 if (new.size == 1 && all.size == 1 && isFree) openChoice(new.single().id)
             }
@@ -111,9 +109,9 @@ class HomeViewModel(
         }
     }
 
-    fun openSheet(sheet: HomeSheet) = _state.update { it.copy(sheet = sheet) }
+    fun openQuality(downloadId: Long) = _state.update { it.copy(qualityOf = downloadId) }
 
-    fun closeSheet() = _state.update { it.copy(sheet = null) }
+    fun closeQuality() = _state.update { it.copy(qualityOf = null) }
 
     fun changeQuality(downloadId: Long, option: QualityOption) {
         launchReporting { links.changeQuality(downloadId, option) }
@@ -122,9 +120,23 @@ class HomeViewModel(
     fun openChoice(linkId: Long) {
         val media = (links.pending.value.firstOrNull { it.id == linkId }?.state as? LinkState.Choosing)?.media ?: return
         viewModelScope.launch {
-            val toGallery = media.platform in settings.settings.first().galleryPlatforms
+            val current = settings.settings.first()
+            val toGallery = media.platform in current.galleryPlatforms
             val all = (media as? ResolvedMedia.Gallery)?.items?.indices?.toSet().orEmpty()
-            _state.update { it.copy(choice = HomeChoice(linkId, media, toGallery, all)) }
+            val suggested = (media as? ResolvedMedia.Single)?.options?.preferred(current.preferredHeight(media.platform))
+            _state.update { it.copy(choice = HomeChoice(linkId, media, toGallery, all, suggested)) }
+        }
+    }
+
+    /** The sheet closes itself. If this fails, the link is still in the list. */
+    fun downloadVideo(option: QualityOption) {
+        val choice = _state.value.choice ?: return
+        launchReporting {
+            links.choose(choice.linkId, option)
+            // The suggestion can be lower than the usual quality, just because this video has nothing better.
+            if (option.height != null && option != choice.suggested) {
+                settings.setPreferredHeight(setOf(choice.media.platform), option.height)
+            }
         }
     }
 

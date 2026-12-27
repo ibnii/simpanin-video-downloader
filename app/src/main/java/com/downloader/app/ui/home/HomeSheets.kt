@@ -5,7 +5,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -24,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -35,65 +35,39 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.downloader.app.core.AppSettings
 import com.downloader.app.core.MediaKind
 import com.downloader.app.core.Platform
 import com.downloader.app.core.QualityOption
 import com.downloader.app.core.ResolvedMedia
-import com.downloader.app.download.DownloadWorker
 import com.downloader.app.ui.common.ActionButton
-import com.downloader.app.ui.common.ChoiceChip
 import com.downloader.app.ui.common.LocalAppColors
 import com.downloader.app.ui.common.MediaThumbnail
 import com.downloader.app.ui.common.TitledSheet
-import com.downloader.app.ui.common.VIDEO_HEIGHTS
 import com.downloader.app.ui.common.formatDuration
 import com.downloader.app.ui.common.formatSize
-import com.downloader.app.ui.folder.privateFilesHint
 
-/** What happens to the links pasted from now on. */
+/** Asks for the quality of a video before it downloads. */
 @Composable
-internal fun DefaultsSheet(
-    settings: AppSettings,
-    onHeightChange: (Int) -> Unit,
-    onGalleryChange: (Platform, Boolean) -> Unit,
+internal fun DownloadSheet(
+    media: ResolvedMedia.Single,
+    suggested: QualityOption,
+    onDownload: (QualityOption) -> Unit,
     onDismiss: () -> Unit,
-) = TitledSheet("Unduhan berikutnya", onDismiss) { close ->
-    DefaultsContent(settings, onHeightChange, onGalleryChange, close)
-}
-
-@Composable
-internal fun DefaultsContent(
-    settings: AppSettings,
-    onHeightChange: (Int) -> Unit,
-    onGalleryChange: (Platform, Boolean) -> Unit,
-    onDone: () -> Unit,
-) {
-    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Text(
-            "Dipakai otomatis setiap kali Anda menempel link.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+) = TitledSheet("Pilih resolusi", onDismiss) { close ->
+    // The sheet takes a moment to close, long enough for a second tap.
+    var isDone by remember { mutableStateOf(false) }
+    QualityOptions(media, suggested, note = null) { selected ->
+        val size = selected.sizeBytes?.let { " · ± ${formatSize(it)}" }.orEmpty()
+        ActionButton(
+            "Unduh ${selected.label.replaceFirstChar(Char::lowercase)}$size",
+            onClick = {
+                isDone = true
+                onDownload(selected)
+                close()
+            },
+            modifier = Modifier.fillMaxWidth(),
+            enabled = !isDone,
         )
-        Tiles(VIDEO_HEIGHTS) { height, modifier ->
-            ChoiceTile("${height}p", null, height == settings.preferredHeight, { onHeightChange(height) }, modifier)
-        }
-        Column {
-            Text("Simpan ke galeri", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall)
-            Text(
-                "Yang tidak dipilih: ${privateFilesHint(settings.downloadFolder).replaceFirstChar(Char::lowercase)}.",
-                Modifier.padding(top = 2.dp, bottom = 4.dp),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                (Platform.entries - DownloadWorker.LOCAL_PLATFORMS).forEach { platform ->
-                    val selected = platform in settings.galleryPlatforms
-                    ChoiceChip(platform.label, selected, { onGalleryChange(platform, !selected) })
-                }
-            }
-        }
-        ActionButton("Selesai", onDone, Modifier.fillMaxWidth())
     }
 }
 
@@ -105,16 +79,33 @@ internal fun QualitySheet(
     onChange: (QualityOption) -> Unit,
     onDismiss: () -> Unit,
 ) = TitledSheet("Ganti kualitas", onDismiss) { close ->
-    QualityContent(media, current) { option ->
-        if (option != current) onChange(option)
-        close()
+    val note = "Sedang mengunduh ${current.shortLabel}. Jika diganti, unduhan dimulai dari awal."
+    QualityOptions(media, current, note) { selected ->
+        if (selected.selector == current.selector) {
+            FilledTonalButton(close, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Tetap ${current.shortLabel}") }
+        } else {
+            ActionButton(
+                "Ganti ke ${selected.shortLabel}",
+                onClick = {
+                    onChange(selected)
+                    close()
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
     }
 }
 
+/** Everything a video is offered in. [button] acts on the selected option. */
 @Composable
-internal fun QualityContent(media: ResolvedMedia.Single, current: QualityOption, onDone: (QualityOption) -> Unit) {
-    var selector by rememberSaveable { mutableStateOf(current.selector) }
-    val selected = media.options.firstOrNull { it.selector == selector } ?: current
+private fun QualityOptions(
+    media: ResolvedMedia.Single,
+    initial: QualityOption,
+    note: String?,
+    button: @Composable (QualityOption) -> Unit,
+) {
+    var selector by rememberSaveable { mutableStateOf(initial.selector) }
+    val selected = media.options.firstOrNull { it.selector == selector } ?: initial
     val meta = listOfNotNull(
         media.author?.takeIf(String::isNotBlank),
         media.durationSeconds?.let(::formatDuration),
@@ -136,11 +127,9 @@ internal fun QualityContent(media: ResolvedMedia.Single, current: QualityOption,
                 }
             }
         }
-        Text(
-            "Sedang mengunduh ${current.shortLabel}. Jika diganti, unduhan dimulai dari awal.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        if (note != null) {
+            Text(note, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         media.options.groupBy { it.kind }.forEach { (kind, options) ->
             if (kind == MediaKind.AUDIO) {
                 Text("Audio saja", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall)
@@ -152,13 +141,7 @@ internal fun QualityContent(media: ResolvedMedia.Single, current: QualityOption,
                 )
             }
         }
-        if (selected.selector == current.selector) {
-            FilledTonalButton({ onDone(current) }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                Text("Tetap ${current.shortLabel}")
-            }
-        } else {
-            ActionButton("Ganti ke ${selected.shortLabel}", { onDone(selected) }, Modifier.fillMaxWidth())
-        }
+        button(selected)
     }
 }
 

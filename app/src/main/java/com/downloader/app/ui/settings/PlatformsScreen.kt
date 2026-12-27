@@ -22,6 +22,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.downloader.app.R
 import com.downloader.app.core.Platform
@@ -96,6 +97,16 @@ private fun PlatformGroup(title: String, platforms: List<Platform>) {
     }
 }
 
+/** Silent for screen readers, because the name of the platform always stands next to it. */
+@Composable
+internal fun PlatformLogo(platform: Platform, size: Dp) {
+    Image(
+        painterResource(platform.info.logo),
+        contentDescription = null,
+        modifier = Modifier.size(size).clip(MaterialTheme.shapes.small),
+    )
+}
+
 @Composable
 private fun PlatformRow(platform: Platform) {
     val info = platform.info
@@ -103,11 +114,7 @@ private fun PlatformRow(platform: Platform) {
         Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Image(
-            painterResource(info.logo),
-            contentDescription = null,
-            modifier = Modifier.size(44.dp).clip(MaterialTheme.shapes.small),
-        )
+        PlatformLogo(platform, 44.dp)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(platform.label, style = MaterialTheme.typography.bodyLarge)
             Text(

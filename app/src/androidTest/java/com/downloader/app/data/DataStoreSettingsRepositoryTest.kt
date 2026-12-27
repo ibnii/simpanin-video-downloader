@@ -61,14 +61,14 @@ class DataStoreSettingsRepositoryTest {
         withTestDataStore { dataStore ->
             val repository = DataStoreSettingsRepository(dataStore)
 
-            repository.setPreferredHeight(720)
+            repository.setPreferredHeight(Platform.entries.toSet(), 720)
             repository.setWifiOnly(true)
             repository.setTheme(ThemeMode.DARK)
 
             assertEquals(
                 AppSettings(
                     galleryPlatforms = Platform.entries.toSet(),
-                    preferredHeight = 720,
+                    preferredHeights = Platform.entries.associateWith { 720 },
                     wifiOnly = true,
                     theme = ThemeMode.DARK,
                 ),

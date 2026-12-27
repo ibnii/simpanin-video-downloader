@@ -28,7 +28,13 @@ class LinkQueueTest {
     private val youtube = ParsedLink("https://www.youtube.com/watch?v=abc", Platform.YOUTUBE)
     private val tiktok = ParsedLink("https://www.tiktok.com/@a/video/1", Platform.TIKTOK)
     private val instagram = ParsedLink("https://www.instagram.com/p/a/", Platform.INSTAGRAM)
-    private val settings = FakeSettings(AppSettings(galleryPlatforms = setOf(Platform.TIKTOK), preferredHeight = 720))
+    private val settings = FakeSettings(
+        AppSettings(
+            galleryPlatforms = setOf(Platform.TIKTOK),
+            askQuality = false,
+            preferredHeights = Platform.entries.associateWith { 720 },
+        ),
+    )
     private val enqueued = mutableListOf<DownloadSpec>()
     private val replaced = mutableListOf<Long>()
 
@@ -51,6 +57,38 @@ class LinkQueueTest {
         assertEquals(listOf("video:720", "video:720"), enqueued.map { it.selector })
         assertEquals(listOf(false, true), enqueued.map { it.toGallery })
         assertEquals(setOf(1L, 2L), queue.videos.value.keys)
+    }
+
+    @Test
+    fun eachPlatformHasItsOwnQuality() = runTest {
+        settings.setPreferredHeight(setOf(Platform.TIKTOK), 1080)
+        val queue = queue(::sampleVideo)
+        queue.add(youtube)
+        queue.add(tiktok)
+        advanceUntilIdle()
+
+        assertEquals(
+            mapOf(Platform.YOUTUBE to "video:720", Platform.TIKTOK to "video:1080"),
+            enqueued.associate { it.platform to it.selector },
+        )
+    }
+
+    @Test
+    fun videoWaitsForItsQualityWhenAsked() = runTest {
+        settings.setAskQuality(true)
+        val queue = queue(::sampleVideo)
+        queue.add(youtube)
+        advanceUntilIdle()
+        val waiting = queue.pending.value.single()
+        assertEquals(LinkState.Choosing(sampleVideo(youtube)), waiting.state)
+        assertTrue(enqueued.isEmpty())
+
+        val audio = sampleVideo(youtube).options.last()
+        queue.choose(waiting.id, audio)
+        queue.choose(waiting.id, audio)
+        assertEquals(listOf("audio:mp3"), enqueued.map { it.selector })
+        assertTrue(queue.pending.value.isEmpty())
+        assertEquals(setOf(1L), queue.videos.value.keys)
     }
 
     @Test
@@ -147,7 +185,7 @@ class LinkQueueTest {
         runCurrent()
         assertTrue(reported.isEmpty())
 
-        settings.setPreferredHeight(2160)
+        settings.setPreferredHeight(setOf(Platform.TIKTOK), 2160)
         queue.add(tiktok)
         advanceUntilIdle()
         runCurrent()
