@@ -3,6 +3,7 @@ package com.downloader.app.storage
 import android.content.Context
 import android.net.Uri
 import android.provider.MediaStore
+import android.util.Log
 import com.downloader.app.core.HOME_FOLDER
 import com.downloader.app.core.MediaMeta
 import com.downloader.app.core.MediaStorage
@@ -26,7 +27,7 @@ class AndroidMediaStorage(
     private val privateFiles = PrivateMediaFiles(appContext)
 
     override suspend fun save(temp: File, meta: MediaMeta, toGallery: Boolean): StoredMedia =
-        withContext(Dispatchers.IO) {
+        ioOrDiscard(::deleteQuietly) {
             try {
                 if (!temp.isFile) {
                     throw FileNotFoundException("Temporary file not found: ${temp.absolutePath}")
@@ -53,7 +54,7 @@ class AndroidMediaStorage(
         }
     }
 
-    override suspend fun copy(media: StoredMedia, toGallery: Boolean): StoredMedia = withContext(Dispatchers.IO) {
+    override suspend fun copy(media: StoredMedia, toGallery: Boolean): StoredMedia = ioOrDiscard(::deleteQuietly) {
         try {
             val mimeType = media.mimeType.ifBlank { MediaMimeTypes.fromExtension(media.meta.extension) }
             writeToDestination(media.meta, mimeType, toGallery) { output ->
@@ -100,6 +101,14 @@ class AndroidMediaStorage(
     /** A folder that was deleted or closed off in the meantime must not fail every download. */
     private suspend fun usableFolder(): String? =
         folder()?.takeIf { if (it == HOME_FOLDER) HomeFolder.hasAccess() else picked.isUsable(it) }
+
+    private fun deleteQuietly(media: StoredMedia) {
+        try {
+            placeOf(media).delete(media.uri)
+        } catch (e: Exception) {
+            Log.w("AndroidMediaStorage", "Left behind: ${media.uri}", e)
+        }
+    }
 
     private suspend fun writeToDestination(
         meta: MediaMeta,
