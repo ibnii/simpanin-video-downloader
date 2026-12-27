@@ -6,11 +6,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -36,7 +32,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -67,9 +62,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import com.downloader.app.R
 import com.downloader.app.ui.common.ActionButton
+import com.downloader.app.ui.common.fillWithWater
 import com.downloader.app.ui.common.formatSize
-import kotlin.math.PI
-import kotlin.math.sin
+import com.downloader.app.ui.common.rememberLoop
 
 private val EaseOut = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
 
@@ -294,26 +289,11 @@ private fun DrawnCheck(color: Color, modifier: Modifier) {
     }
 }
 
-/** Goes from 0 to 1 forever. With animations turned off in Android it rests at 1. */
-@Composable
-private fun rememberLoop(millis: Int, label: String): State<Float> =
-    rememberInfiniteTransition(label).animateFloat(0f, 1f, infiniteRepeatable(tween(millis, easing = LinearEasing)), label)
-
 private fun DrawScope.drawFill(path: Path, level: Float, phase: Float?, color: Color) {
     if (level <= 0f) return
-    val surface = size.height * (1f - level)
     // Flat again near the top, where the crests would be cut off.
     val height = if (phase == null) 0f else 5.dp.toPx() * minOf(1f, (1f - level) * 10f)
-    val step = 6.dp.toPx()
-    path.rewind()
-    path.moveTo(0f, size.height)
-    var x = 0f
-    while (x < size.width + step) {
-        path.lineTo(x, surface + height * sin(2 * PI * (x / size.width * 1.5 + (phase ?: 0f))).toFloat())
-        x += step
-    }
-    path.lineTo(x, size.height)
-    path.close()
+    path.fillWithWater(size, level, phase ?: 0f, height, 6.dp.toPx())
     drawPath(path, color)
 }
 

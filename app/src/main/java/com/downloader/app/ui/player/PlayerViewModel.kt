@@ -98,7 +98,12 @@ data class Playback(
 }
 
 /** What is known about the missing episodes of the open drama. */
-data class SeriesInfo(val isBusy: Boolean = false, val lastEpisode: Int? = null)
+data class SeriesInfo(
+    val isBusy: Boolean = false,
+    val lastEpisode: Int? = null,
+    /** The episode the user just asked for, until its download shows up in the pages. */
+    val requested: Int? = null,
+)
 
 /** What the player has loaded. */
 data class Clip(val id: Long, val uri: String, val mimeType: String)
@@ -358,10 +363,12 @@ class PlayerViewModel(context: Context, private val container: AppContainer, sou
     fun download(gap: DramaPage.Gap) {
         val drama = _screen.value as? PlayerScreen.Drama ?: return
         if (_series.value.isBusy) return
+        _series.update { it.copy(requested = gap.first) }
         withSeries(reportErrors = true, prepare = {
             val record = gap.record
             if (record != null && record.canRetry()) {
                 container.manager.retry(listOf(record.id))
+                awaitDownload(gap.first)
                 false
             } else {
                 true
@@ -379,9 +386,26 @@ class PlayerViewModel(context: Context, private val container: AppContainer, sou
                     // Keeps the episode in this drama even if its title changed since.
                     val titled = series.copy(title = drama.title)
                     container.manager.enqueue(DownloadSpecs.series(titled, listOf(episode), toGallery, withSubtitles))
+                    awaitDownload(gap.first)
                 }
             }
         }
+    }
+
+    /** Otherwise the page would offer the download again for a moment. */
+    private suspend fun awaitDownload(number: Int) {
+        withTimeoutOrNull(DOWNLOAD_SHOWN_WAIT_MS) {
+            _screen.first { screen ->
+                (screen as? PlayerScreen.Drama)?.pages.orEmpty().any {
+                    it is DramaPage.Watch && it.number == number ||
+                        it is DramaPage.Gap && it.first == number && waitStage(it.record, isRequested = false) != null
+                }
+            }
+        }
+    }
+
+    fun cancelDownload(id: Long) {
+        container.scope.launch { container.manager.cancel(listOf(id)) }
     }
 
     /** Finds out whether the drama is over. Without internet the page just keeps offering the next episode. */
@@ -408,7 +432,7 @@ class PlayerViewModel(context: Context, private val container: AppContainer, sou
             } catch (_: Exception) {
                 if (reportErrors) _messages.send(DownloadError.UNKNOWN.message())
             } finally {
-                _series.update { it.copy(isBusy = false) }
+                _series.update { it.copy(isBusy = false, requested = null) }
             }
         }
     }
@@ -467,5 +491,6 @@ class PlayerViewModel(context: Context, private val container: AppContainer, sou
         const val SAVE_EVERY_TICKS = 25
         const val FAST_SPEED = 2f
         const val MEASURE_WAIT_MS = 1_500L
+        const val DOWNLOAD_SHOWN_WAIT_MS = 2_000L
     }
 }

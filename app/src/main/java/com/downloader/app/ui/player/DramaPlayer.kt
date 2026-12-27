@@ -68,6 +68,7 @@ internal class DramaActions(
     val seek: (Long) -> Unit,
     val hold: (Boolean) -> Unit,
     val download: (DramaPage.Gap) -> Unit,
+    val cancelDownload: (Long) -> Unit,
     val back: () -> Unit,
     val openInOtherApp: () -> Unit,
     val setSubtitlesOn: (Boolean) -> Unit,
@@ -89,6 +90,7 @@ internal fun DramaPlayer(
             seek = viewModel::seekTo,
             hold = viewModel::setFast,
             download = viewModel::download,
+            cancelDownload = viewModel::cancelDownload,
             back = onBack,
             openInOtherApp = onOpenInOtherApp,
             setSubtitlesOn = viewModel::setSubtitlesOn,
@@ -125,7 +127,11 @@ internal fun DramaContent(
     LaunchedEffect(playback.recordId, playback.ended) {
         if (playback.ended && pager.currentPage < pages.lastIndex) pager.animateScrollToPage(pager.currentPage + 1)
     }
-    KeepScreenOn(playback.recordId != null && playback.wantsToPlay && !playback.ended)
+    val isDownloading = (pages.getOrNull(pager.currentPage) as? DramaPage.Gap)?.record?.status == DownloadStatus.RUNNING
+    KeepScreenOn(isDownloading || playback.recordId != null && playback.wantsToPlay && !playback.ended)
+    val watchable = remember(pages) { pages.filterIsInstance<DramaPage.Watch>().map { it.record }.sortedByDescending { it.createdAt } }
+    val frame = watchable.firstOrNull()?.media?.uri
+    val poster = watchable.firstNotNullOfOrNull { it.spec.thumbnailUrl } ?: frame
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         VerticalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, key = { pages[it].key }) { index ->
@@ -136,7 +142,12 @@ internal fun DramaContent(
                     onToggleFocus = { isFocused = !isFocused },
                     onOpenList = { listOpen = true },
                 )
-                is DramaPage.Gap -> GapPage(page, series, actions.download)
+                is DramaPage.Gap -> GapPage(
+                    page, series, actions,
+                    poster = poster,
+                    frame = frame,
+                    previous = (pages.getOrNull(index - 1) as? DramaPage.Watch)?.number,
+                )
             }
         }
         // Pages without a picture have nothing to focus on, and no place to tap to leave focus mode.
@@ -256,18 +267,16 @@ internal fun isCenterTap(x: Float, y: Float, width: Int, height: Int): Boolean =
     x in width / 4f..width * 3 / 4f && y in height / 3f..height * 2 / 3f
 
 @Composable
-private fun GapPage(gap: DramaPage.Gap, series: SeriesInfo, onDownload: (DramaPage.Gap) -> Unit) {
+private fun GapPage(gap: DramaPage.Gap, series: SeriesInfo, actions: DramaActions, poster: Any?, frame: Any?, previous: Int?) {
     val record = gap.record
     val lastEpisode = series.lastEpisode
+    val stage = waitStage(record, isRequested = series.requested == gap.first)
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         when {
-            record?.status == DownloadStatus.RUNNING || record?.status == DownloadStatus.QUEUED -> PlayerNotice(
-                title = "Episode ${gap.first} sedang diunduh",
-                body = when {
-                    record.status == DownloadStatus.QUEUED -> "Menunggu giliran."
-                    record.progress != null -> "${record.progress}%. Episode ini diputar begitu selesai."
-                    else -> "Episode ini diputar begitu selesai."
-                },
+            stage != null -> DownloadWait(
+                gap.first, stage, record?.progress ?: 0, poster, frame, previous,
+                onCancel = record?.takeIf { stage != WaitStage.PREPARING || it.status == DownloadStatus.RUNNING }
+                    ?.let { { actions.cancelDownload(it.id) } },
             )
             gap.last == null && lastEpisode != null && gap.first > lastEpisode -> PlayerNotice(
                 title = "Sudah episode terakhir",
@@ -285,7 +294,7 @@ private fun GapPage(gap: DramaPage.Gap, series: SeriesInfo, onDownload: (DramaPa
                 },
                 body = if (record?.status == DownloadStatus.FAILED) (record.error ?: DownloadError.UNKNOWN).message() else null,
             ) {
-                Button({ onDownload(gap) }, enabled = !series.isBusy) {
+                Button({ actions.download(gap) }, enabled = !series.isBusy) {
                     Text(if (series.isBusy) "Memeriksa..." else "Unduh Episode ${gap.first}")
                 }
             }
