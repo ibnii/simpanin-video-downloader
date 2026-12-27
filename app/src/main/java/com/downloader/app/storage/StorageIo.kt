@@ -4,8 +4,12 @@ import com.downloader.app.core.MediaMeta
 import com.downloader.app.core.link.sanitizeFileName
 import java.io.InputStream
 import java.io.OutputStream
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 
 private const val COPY_BUFFER_BYTES = 64 * 1024
 
@@ -21,6 +25,17 @@ internal fun subFolders(meta: MediaMeta): List<String> =
 internal fun formatFileName(baseName: String, extension: String, suffix: Int = 0): String {
     val indexedBase = if (suffix > 0) "$baseName ($suffix)" else baseName
     return if (extension.isNotEmpty()) "$indexedBase.$extension" else indexedBase
+}
+
+/** Runs [block] on the I/O threads. A cancellation right after it finished would lose the result, so [discard] gets it. */
+internal suspend fun <T : Any> ioOrDiscard(discard: (T) -> Unit, block: suspend () -> T): T {
+    var result: T? = null
+    try {
+        return withContext(Dispatchers.IO) { block().also { result = it } }
+    } catch (e: CancellationException) {
+        result?.let { withContext(NonCancellable + Dispatchers.IO) { discard(it) } }
+        throw e
+    }
 }
 
 internal suspend fun copyCancellable(input: InputStream, output: OutputStream): Long {
