@@ -219,7 +219,7 @@ internal fun FailedRow(
             subtitle = "${item.platform.label} · ${item.failedCount} episode gagal",
             picture = { FailurePicture(it) },
             modifier = open.padding(end = 12.dp),
-            button = { SmallButton("Coba lagi", { onRetry(item.failedIds) }) },
+            button = if (item.retryIds.isNotEmpty()) ({ SmallButton("Coba lagi", { onRetry(item.retryIds) }) }) else null,
         )
         is DownloadListItem.Record -> {
             val error = item.record.error ?: DownloadError.UNKNOWN
