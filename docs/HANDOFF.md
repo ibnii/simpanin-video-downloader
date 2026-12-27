@@ -1,6 +1,6 @@
 # Catatan serah terima
 
-Terakhir diperbarui: 27 Desember 2026, versi 1.6.2.
+Terakhir diperbarui: 27 Desember 2026, versi 1.6.3.
 
 Versi 1.1.0 hanya mengganti nama aplikasi dari Downloader menjadi **Simpanin**. ID paket, kode, dan kunci rilis tetap sama, jadi bisa dipasang sebagai pembaruan. Folder galeri baru adalah `Movies/Simpanin`, `Pictures/Simpanin`, dan `Music/Simpanin`; file lama tetap di folder `Downloader` dan masih terbaca di Riwayat.
 
@@ -24,13 +24,15 @@ Versi 1.6.1: halaman Subtitle dirombak (contoh layar tegak yang teksnya bisa dig
 
 Versi 1.6.2: subtitle tetap di posisi dari Pengaturan, dengan atau tanpa mode fokus, dan ada di belakang judul serta kontrol. Halaman "Platform yang didukung" tidak lagi menampilkan alamat link. Lolos tes unit, lint, dan build rilis; belum dilihat di emulator atau HP.
 
+Versi 1.6.3: jarak subtitle dihitung dari tepi bawah gambar video dan contoh di Pengaturan diberi bilah hitam; halaman unduh di pemutar drama menampilkan poster yang terisi (`ui/player/DownloadWait.kt`); episode di halaman drama bisa dipilih dengan tahan lalu geser atau diketuk satu per satu, lalu dihapus sekaligus (`ui/collection/DragToSelect.kt`). Dicoba di emulator Android 16 dengan drama FreeReels asli: subtitle di mode biasa dan fokus, unduh, batalkan, pilih, gulir otomatis, dan hapus. Belum di HP atau dengan TalkBack.
+
 **Pekerjaan berikutnya:** mencoba daftar "Belum diuji" di HP (tanya pemilik dulu), dan memastikan pemilik punya cadangan `downloader-release.keystore` dan `keystore.properties` di luar mesinnya.
 
 ## Keadaan sekarang
 
 Semua fase di `PLAN.md` selesai. APK rilis dibuat di `dist/` (tidak masuk git). HP uji pemilik adalah Xiaomi 23049PCD8G dengan Android 15; versi rilis dengan R8 (dari sebelum 1.3.0, masih bernomor 1.2.0) terpasang di sana sejak 27 Desember 2026.
 
-Lolos: 218 tes unit dan lint tanpa error. 17 tes instrumentasi (Room, DataStore, penyimpanan) dan `SubtitleTrackTest` lolos di emulator Android 16. Di HP, tes itu lolos sebelum layar dibuat dan belum diulang sejak paket debug menjadi `com.downloader.app.debug`.
+Lolos: 225 tes unit dan lint tanpa error. 17 tes instrumentasi (Room, DataStore, penyimpanan) dan `SubtitleTrackTest` lolos di emulator Android 16. Di HP, tes itu lolos sebelum layar dibuat dan belum diulang sejak paket debug menjadi `com.downloader.app.debug`.
 
 ### Terbukti di HP
 
@@ -113,7 +115,7 @@ Semua kode agy sudah dibaca, dan yang perlu sudah diperbaiki. Tugas aslinya ada 
 - Bahasa FreeReels: dubbing Indonesia dulu, lalu subtitle Indonesia. Pilihan "tanpa subtitle" disimpan sebagai akhiran `:nosub` di `selector`, supaya Room tidak perlu migrasi. Episode yang ternyata tanpa dubbing tetap diberi subtitle.
 - Subtitle yang gagal diambil menggagalkan unduhannya, supaya bisa dicoba lagi dan tidak diam-diam tanpa teks.
 - Drama dibedakan dari platform dan judulnya (`dramaKey`). Kecuali `lastEpisodes` di DataStore, yang tetap memakai judul saja: dua drama berjudul sama dari dua platform berbagi tanda episode terakhir.
-- Gaya subtitle (`core/Subtitles.kt`) hanya memengaruhi cara pemutar menggambar teks, bukan filenya. Posisi dihitung dari bawah layar tegak; di layar mendatar dipakai setengahnya. Kontrol pemutar tidak menggeser subtitle (setelah 1.6.1, permintaan pemilik): posisinya selalu persis seperti di Pengaturan, dan jika bertumpuk, subtitle ada di belakang judul dan kontrol. Fontnya bawaan Android, jadi di HP yang tidak punya font itu tampil font standar.
+- Gaya subtitle (`core/Subtitles.kt`) hanya memengaruhi cara pemutar menggambar teks, bukan filenya. Posisi dihitung dari tepi bawah gambar video, bukan bilah hitamnya (setelah 1.6.2); di layar mendatar dipakai setengahnya. Contoh di Pengaturan memakai gambar 9:16 dengan bilah hitam, supaya sama dengan pemutar. Kontrol pemutar tidak menggeser subtitle (setelah 1.6.1, permintaan pemilik): posisinya selalu persis seperti di Pengaturan, dan jika bertumpuk, subtitle ada di belakang judul dan kontrol. Fontnya bawaan Android, jadi di HP yang tidak punya font itu tampil font standar.
 - Warna subtitle bawaan disimpan dengan namanya, seperti sejak 1.6.0; warna bebas disimpan sebagai `#RRGGBB`. Nama itu ada di `COLOR_NAMES` dan jangan diganti.
 - Sampul drama di Koleksi, halaman drama, dan Unduh adalah poster dari `thumbnailUrl`. Jika tidak bisa dimuat, misalnya tanpa internet, dipakai gambar dari videonya.
 - Status WhatsApp memakai pekerjaan WorkManager terpisah (`downloads-local`) yang tidak menunggu internet.
@@ -141,6 +143,7 @@ Semua kode agy sudah dibaca, dan yang perlu sudah diperbaiki. Tugas aslinya ada 
 - Tombol putar di halaman drama melanjutkan episode terakhir, atau episode berikutnya yang ada di HP jika episode terakhir itu belum diunduh. Jika semua sudah ditonton, tombolnya menjadi "Dari awal". "Sudah ditonton" berarti nomornya sebelum episode terakhir yang dibuka, bukan benar-benar diputar sampai habis.
 - "Lihat episode" dan "Unduh" di halaman drama membaca ulang link dramanya lewat tab Unduh (`openedLink` di `MainScreen`).
 - Koleksi mengatur sendiri jarak bilah statusnya, karena sampul drama digambar di belakangnya.
+- Persen di halaman unduh pemutar bukan persen unduhan mentah: tahap persiapan tidak melaporkan apa pun, padahal untuk FreeReels sering lebih lama dari unduhannya. Karena itu 30% pertama diisi menurut waktu, dan sisanya mengikuti unduhan (`overallProgress`).
 - Durasi video disimpan bersama posisinya. Posisi dari versi lama tidak punya durasi, jadi sisa waktunya baru muncul setelah video itu diputar lagi.
 - Posisi tonton ada di DataStore `playback`, bukan di Room, supaya database tidak perlu migrasi. Posisi milik unduhan yang sudah dihapus dibuang saat pemutar dibuka.
 - Episode yang belum ada di HP digabung menjadi satu halaman. Jumlah episode drama tidak disimpan, jadi halaman terakhir membaca ulang link dramanya untuk tahu apakah sudah tamat.
