@@ -1,6 +1,6 @@
 # Catatan serah terima
 
-Terakhir diperbarui: 27 Desember 2026, versi 1.6.0.
+Terakhir diperbarui: 27 Desember 2026, versi 1.6.1.
 
 Versi 1.1.0 hanya mengganti nama aplikasi dari Downloader menjadi **Simpanin**. ID paket, kode, dan kunci rilis tetap sama, jadi bisa dipasang sebagai pembaruan. Folder galeri baru adalah `Movies/Simpanin`, `Pictures/Simpanin`, dan `Music/Simpanin`; file lama tetap di folder `Downloader` dan masih terbaca di Riwayat.
 
@@ -20,13 +20,15 @@ Versi 1.5.0: perbaikan hasil audit (hapus, pindah, koneksi putus, beberapa link 
 
 Versi 1.6.0: platform FreeReels, popup bahasa sebelum mengunduh, subtitle di pemutar, halaman Subtitle di Pengaturan (posisi, ukuran, warna, latar, font), poster asli sebagai sampul drama, dan halaman drama yang dirapikan. Lolos di emulator, belum dicoba di HP; lihat "Belum diuji".
 
+Versi 1.6.1: halaman Subtitle dirombak (contoh layar tegak yang teksnya bisa digeser, serta tab Teks, Warna, dan Posisi), ditambah pemilih warna bebas (`ui/settings/ColorSheet.kt`). Baris subtitle di Pengaturan menyebut FreeReels, karena hanya platform itu yang menyediakannya. Dicoba di emulator Android 16, termasuk mode gelap, layar mendatar, dan huruf 200%; belum di HP, dengan TalkBack, atau pada video yang sedang diputar.
+
 **Pekerjaan berikutnya:** mencoba daftar "Belum diuji" di HP (tanya pemilik dulu), dan memastikan pemilik punya cadangan `downloader-release.keystore` dan `keystore.properties` di luar mesinnya.
 
 ## Keadaan sekarang
 
 Semua fase di `PLAN.md` selesai. APK rilis dibuat di `dist/` (tidak masuk git). HP uji pemilik adalah Xiaomi 23049PCD8G dengan Android 15; versi rilis dengan R8 (dari sebelum 1.3.0, masih bernomor 1.2.0) terpasang di sana sejak 27 Desember 2026.
 
-Lolos: 218 tes unit dan lint tanpa error. 17 tes instrumentasi (Room, DataStore, penyimpanan) dan `SubtitleTrackTest` lolos di emulator Android 16. Di HP, tes itu lolos sebelum layar dibuat dan belum diulang sejak paket debug menjadi `com.downloader.app.debug`.
+Lolos: 219 tes unit dan lint tanpa error. 17 tes instrumentasi (Room, DataStore, penyimpanan) dan `SubtitleTrackTest` lolos di emulator Android 16. Di HP, tes itu lolos sebelum layar dibuat dan belum diulang sejak paket debug menjadi `com.downloader.app.debug`.
 
 ### Terbukti di HP
 
@@ -110,6 +112,7 @@ Semua kode agy sudah dibaca, dan yang perlu sudah diperbaiki. Tugas aslinya ada 
 - Subtitle yang gagal diambil menggagalkan unduhannya, supaya bisa dicoba lagi dan tidak diam-diam tanpa teks.
 - Drama dibedakan dari platform dan judulnya (`dramaKey`). Kecuali `lastEpisodes` di DataStore, yang tetap memakai judul saja: dua drama berjudul sama dari dua platform berbagi tanda episode terakhir.
 - Gaya subtitle (`core/Subtitles.kt`) hanya memengaruhi cara pemutar menggambar teks, bukan filenya. Posisi dihitung dari bawah layar tegak; di layar mendatar dipakai setengahnya. Fontnya bawaan Android, jadi di HP yang tidak punya font itu tampil font standar.
+- Warna subtitle bawaan disimpan dengan namanya, seperti sejak 1.6.0; warna bebas disimpan sebagai `#RRGGBB`. Nama itu ada di `COLOR_NAMES` dan jangan diganti.
 - Sampul drama di Koleksi, halaman drama, dan Unduh adalah poster dari `thumbnailUrl`. Jika tidak bisa dimuat, misalnya tanpa internet, dipakai gambar dari videonya.
 - Status WhatsApp memakai pekerjaan WorkManager terpisah (`downloads-local`) yang tidak menunggu internet.
 - Layar Pembaruan membaca `releases/latest` dan memilih APK dari akhiran nama `<abi>.apk`. Pertahankan tag `v<versionName>` dan nama APK itu. Jika GitHub memberi SHA-256, file yang tidak cocok dibuang.
