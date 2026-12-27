@@ -10,9 +10,15 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import androidx.core.app.NotificationCompat
+import androidx.work.Constraints
 import androidx.work.CoroutineWorker
+import androidx.work.ExistingWorkPolicy
 import androidx.work.ForegroundInfo
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import androidx.work.workDataOf
 import com.downloader.app.DownloaderApp
 import com.downloader.app.MainActivity
 import com.downloader.app.R
@@ -88,10 +94,18 @@ class DownloadWorker(context: Context, parameters: WorkerParameters) : Coroutine
     }
 
     companion object {
-        const val KEY_LOCAL = "local"
+        private const val KEY_LOCAL = "local"
         private const val CHANNEL = "downloads"
 
         /** Copied from this phone, so they run without a network. */
         val LOCAL_PLATFORMS = setOf(Platform.WHATSAPP)
+
+        fun start(context: Context, isLocal: Boolean, network: NetworkType, policy: ExistingWorkPolicy) {
+            val request = OneTimeWorkRequestBuilder<DownloadWorker>()
+                .setInputData(workDataOf(KEY_LOCAL to isLocal))
+                .setConstraints(Constraints(requiredNetworkType = network))
+                .build()
+            WorkManager.getInstance(context).enqueueUniqueWork(if (isLocal) "downloads-local" else "downloads", policy, request)
+        }
     }
 }
