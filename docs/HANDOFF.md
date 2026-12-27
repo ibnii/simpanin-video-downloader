@@ -1,6 +1,6 @@
 # Catatan serah terima
 
-Terakhir diperbarui: 27 Desember 2026, versi 1.3.0.
+Terakhir diperbarui: 27 Desember 2026, versi 1.4.0.
 
 Versi 1.1.0 hanya mengganti nama aplikasi dari Downloader menjadi **Simpanin**. ID paket, kode, dan kunci rilis tetap sama, jadi bisa dipasang sebagai pembaruan. Folder galeri baru adalah `Movies/Simpanin`, `Pictures/Simpanin`, dan `Music/Simpanin`; file lama tetap di folder `Downloader` dan masih terbaca di Riwayat.
 
@@ -8,7 +8,7 @@ Versi 1.2.0: tampilan memakai arah "Rapi", dengan mode gelap berpalet GitHub, ta
 
 Versi 1.3.0: desain ulang Unduh, Koleksi, Riwayat, Pengaturan, Pembaruan, dan pemilih episode, navbar kapsul, logo "Saku" dengan splash screen, dan APK yang dikecilkan dengan R8. Sebagian besar layar barunya belum dicoba di HP; lihat "Belum diuji".
 
-**Setelah 1.3.0 (belum dirilis):** pemutar video di dalam aplikasi (`ui/player/`). Semua unduhan yang masuk galeri sekarang ada di satu folder: folder pilihan pengguna, atau `Download/Simpanin`.
+Versi 1.4.0: pemutar video di dalam aplikasi (`ui/player/`), dan semua unduhan yang masuk galeri ada di satu folder: folder pilihan pengguna, atau `Download/Simpanin`. Keduanya belum dicoba di HP; lihat "Belum diuji".
 
 ## Keadaan sekarang
 
