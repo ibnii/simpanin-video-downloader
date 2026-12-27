@@ -31,7 +31,7 @@ The app itself is in Indonesian.
 
 ## Features
 
-- **You decide what reaches the gallery.** One switch per platform. When it is off, files stay inside the app. You can move a file in or out later.
+- **You decide what reaches the gallery.** One switch per platform. When it is off, files do not show up in the gallery. You can move a file in or out later.
 - **Share to download.** Use the Share button in another app, or copy a link and tap *Tempel link*.
 - **Easy to continue a drama.** Episodes you already have are marked, and one tap selects the next six.
 - **A collection by platform.** Everything you saved is sorted by where it came from, with dramas grouped by title.
@@ -49,7 +49,7 @@ Requires Android 10 or newer. There is no Play Store version.
 2. Download the `arm64-v8a` APK for almost any recent phone, or `armeabi-v7a` for older ones.
 3. Open the file and allow installs from that source if Android asks.
 
-From version 1.2.0, you can check for and install updates in **Pengaturan > Pembaruan Simpanin**. It checks when you open that page and does not send notifications. From an older version, install the newer APK over the old one. Do not uninstall first, because that deletes files kept outside the gallery.
+From version 1.2.0, you can check for and install updates in **Pengaturan > Pembaruan Simpanin**. It checks when you open that page and does not send notifications. From an older version, install the newer APK over the old one. Do not uninstall first, because that deletes your history and any files stored inside the app.
 
 The APK is close to 60 MB because it carries its own Python and FFmpeg.
 
@@ -66,7 +66,7 @@ For WhatsApp, open the **Status** tab, tap **Buka folder**, then *Use this folde
 - The first YouTube link can take around 30 seconds to read. Later ones take about 10.
 - YouTube and Instagram sometimes refuse a request for a short while. The app retries by itself.
 - Private posts are not supported, and locked PineDrama episodes cannot be downloaded.
-- Files kept outside the gallery are deleted when you uninstall the app.
+- With the Simpanin folder at the top of your storage, files kept outside the gallery go to `Simpanin/Pribadi` and stay after you uninstall the app. Without that folder they are stored inside the app and deleted with it.
 - PineDrama support relies on an unofficial API and may stop working without notice.
 
 ## Build
