@@ -35,11 +35,14 @@ import com.yausername.youtubedl_android.YoutubeDLException
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 
 class AppContainer(context: Context) {
@@ -83,10 +86,27 @@ class AppContainer(context: Context) {
     }
     val mover = LibraryMover(scope, downloads, storage, settings)
 
-    /** Completes once leftovers of a previous process are queued again. Workers wait for it. */
-    val ready = scope.launch { downloads.requeueInterrupted() }
+    /** Completes once leftovers of a previous process are deleted or queued again. Workers wait for it. */
+    val ready = scope.launch {
+        deleteLeftovers()
+        downloads.requeueInterrupted()
+    }
 
     val links = LinkQueue(scope, settings, ::resolve, manager::enqueue, manager::replace)
+
+    private suspend fun deleteLeftovers() {
+        try {
+            withContext(Dispatchers.IO) {
+                updater.clearOld()
+                runner.deleteLeftovers()
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+            // They only take up space, and the next start tries again.
+            Log.w("AppContainer", "Leftovers were not deleted", e)
+        }
+    }
 
     private suspend fun preferredHeight(platform: Platform): Int = settings.settings.first().preferredHeight(platform)
 

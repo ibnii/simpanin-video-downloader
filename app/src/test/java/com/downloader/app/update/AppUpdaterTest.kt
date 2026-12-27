@@ -1,13 +1,20 @@
 package com.downloader.app.update
 
+import java.io.File
 import java.time.Instant
+import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 class AppUpdaterTest {
+    @get:Rule
+    val folder = TemporaryFolder()
+
     private val json = """{"tag_name":"v1.2.0","published_at":"2026-12-26T20:45:55Z",
         "body":"Pembuka.\r\n\r\n## Yang berubah\r\n\r\n- Nama **Simpanin**.\r\n- Masuk ke `Movies`.\r\n\r\n## Batasan\r\n\r\n- Lama.",
         "assets":[
@@ -39,5 +46,16 @@ class AppUpdaterTest {
         assertFalse(isNewer("1.1.0", "1.1.0"))
         assertFalse(isNewer("1.1", "1.1.0"))
         assertFalse(isNewer("1.0.9", "1.1.0"))
+    }
+
+    @Test
+    fun anUpdateIsDeletedOnlyOnceTheInstallerNoLongerNeedsIt() {
+        val updater = AppUpdater(OkHttpClient(), folder.root, emptyList())
+        val apk = File(folder.root, "simpanin.apk").apply { writeText("x") }
+
+        updater.clearOld(now = apk.lastModified() + 60_000)
+        assertTrue(apk.exists())
+        updater.clearOld(now = apk.lastModified() + 2 * 60 * 60_000)
+        assertFalse(apk.exists())
     }
 }

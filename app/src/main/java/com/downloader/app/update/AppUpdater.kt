@@ -55,10 +55,17 @@ class AppUpdater(private val http: OkHttpClient, private val folder: File, priva
         folder.deleteRecursively()
     }
 
+    /** Deletes an earlier update. A recent one stays, because Android's installer may still read it after this app was closed. */
+    fun clearOld(now: Long = System.currentTimeMillis()) {
+        val newest = folder.listFiles()?.maxOfOrNull(File::lastModified) ?: return
+        if (now - newest > INSTALL_TIME) clear()
+    }
+
     companion object {
         private const val REPOSITORY = "ibnii/simpanin-video-downloader"
         private const val LATEST_URL = "https://api.github.com/repos/$REPOSITORY/releases/latest"
         private const val USER_AGENT = "Simpanin-Android"
+        private const val INSTALL_TIME = 60 * 60_000L
         const val RELEASES_PAGE = "https://github.com/$REPOSITORY/releases/latest"
     }
 }

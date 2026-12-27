@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
@@ -22,44 +23,65 @@ import androidx.work.workDataOf
 import com.downloader.app.DownloaderApp
 import com.downloader.app.MainActivity
 import com.downloader.app.R
+import com.downloader.app.core.DownloadRepository
 import com.downloader.app.core.DownloadStatus
 import com.downloader.app.core.Platform
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 class DownloadWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
     private val notifications = context.getSystemService(NotificationManager::class.java)
     private val notificationId = if (inputData.getBoolean(KEY_LOCAL, false)) 2 else 1
 
-    override suspend fun doWork(): Result = coroutineScope {
+    override suspend fun doWork(): Result {
         val container = (applicationContext as DownloaderApp).container
         container.ready.join()
         showForeground()
         val local = inputData.getBoolean(KEY_LOCAL, false)
         val platforms = if (local) LOCAL_PLATFORMS else Platform.entries.toSet() - LOCAL_PLATFORMS
 
-        val updates = launch {
-            container.downloads.observeAll()
-                .map { all ->
-                    val mine = all.filter { it.spec.platform in platforms }
-                    val running = mine.filter { it.status == DownloadStatus.RUNNING }
-                    Triple(running.size + mine.count { it.status == DownloadStatus.QUEUED }, running.firstOrNull()?.spec?.title, running.firstOrNull()?.progress)
+        // A replaced worker may still be stopping, and must not remove the notification of this one.
+        notificationLocks.getOrPut(notificationId) { Mutex() }.withLock {
+            try {
+                coroutineScope {
+                    val updates = launch { showProgress(container.downloads, platforms) }
+                    container.runner.runQueue(platforms)
+                    updates.cancel()
                 }
-                .distinctUntilChanged()
-                .conflate()
-                .collect { (remaining, title, progress) ->
-                    if (remaining > 0) notifications.notify(notificationId, notification(remaining, title, progress))
-                    delay(700)
-                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+                // Mostly a full disk. The downloads are in the queue again, and a failed worker would leave them there.
+                Log.e("DownloadWorker", "The queue stopped", e)
+                return Result.retry()
+            } finally {
+                // WorkManager removes it only together with a foreground service, which Android may have refused.
+                notifications.cancel(notificationId)
+            }
         }
-        container.runner.runQueue(platforms)
-        updates.cancel()
-        Result.success()
+        return Result.success()
     }
+
+    private suspend fun showProgress(downloads: DownloadRepository, platforms: Set<Platform>) = downloads.observeAll()
+        .map { all ->
+            val mine = all.filter { it.spec.platform in platforms }
+            val running = mine.filter { it.status == DownloadStatus.RUNNING }
+            Triple(running.size + mine.count { it.status == DownloadStatus.QUEUED }, running.firstOrNull()?.spec?.title, running.firstOrNull()?.progress)
+        }
+        .distinctUntilChanged()
+        .conflate()
+        .collect { (remaining, title, progress) ->
+            if (remaining > 0) notifications.notify(notificationId, notification(remaining, title, progress))
+            delay(700)
+        }
 
     override suspend fun getForegroundInfo() =
         ForegroundInfo(notificationId, notification(1, null, null), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
@@ -96,6 +118,7 @@ class DownloadWorker(context: Context, parameters: WorkerParameters) : Coroutine
     companion object {
         private const val KEY_LOCAL = "local"
         private const val CHANNEL = "downloads"
+        private val notificationLocks = ConcurrentHashMap<Int, Mutex>()
 
         /** Copied from this phone, so they run without a network. */
         val LOCAL_PLATFORMS = setOf(Platform.WHATSAPP)

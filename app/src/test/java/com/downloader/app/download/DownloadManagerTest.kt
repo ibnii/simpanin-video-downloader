@@ -3,6 +3,7 @@ package com.downloader.app.download
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import com.downloader.app.FakeSettings
+import com.downloader.app.core.DownloadError
 import com.downloader.app.core.DownloadStatus
 import com.downloader.app.core.MediaMeta
 import com.downloader.app.core.MediaStorage
@@ -15,9 +16,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 class DownloadManagerTest {
+    @get:Rule
+    val folder = TemporaryFolder()
+
     private val downloads = FakeDownloads()
     private val settings = FakeSettings()
     private val deleted = mutableListOf<String>()
@@ -34,9 +40,15 @@ class DownloadManagerTest {
         override suspend fun isInCurrentFolder(media: StoredMedia) = error("Unused")
         override suspend fun exists(media: StoredMedia) = error("Unused")
     }
-    private val manager = DownloadManager(
-        downloads, storage, settings, DownloadRunner(downloads, storage, emptyList(), File("unused")),
-    ) { isLocal, network, policy -> started += Triple(isLocal, network, policy) }
+    private val runner by lazy { DownloadRunner(downloads, storage, emptyList(), folder.root) }
+    private val manager by lazy {
+        DownloadManager(downloads, storage, settings, runner) { isLocal, network, policy ->
+            started += Triple(isLocal, network, policy)
+        }
+    }
+
+    private fun leaveFolders(vararg ids: Long) = ids.forEach { File(folder.newFolder("$it"), "media.part").writeText("x") }
+    private fun folders() = folder.root.list().orEmpty().sorted()
 
     @Test
     fun `a record goes only together with its file`() = runTest {
@@ -88,5 +100,33 @@ class DownloadManagerTest {
         downloads.addDone(9, "file")
         manager.replace(9, spec(url = "c"))
         assertNotNull(downloads.get(9))
+    }
+
+    @Test
+    fun `canceling or deleting a download that is not running deletes its folder`() = runTest {
+        manager.enqueue(listOf(spec(url = "a"), spec(url = "b"), spec(url = "c")))
+        downloads.claimNext(setOf(Platform.TIKTOK))
+        downloads.markFailed(1, DownloadError.NO_INTERNET)
+        leaveFolders(1, 2, 3)
+
+        manager.delete(1)
+        assertEquals(listOf("2", "3"), folders())
+        manager.cancel(listOf(2))
+        assertEquals(listOf("3"), folders())
+        assertEquals(listOf(DownloadStatus.CANCELED, DownloadStatus.QUEUED), downloads.statuses())
+    }
+
+    @Test
+    fun `only downloads that continue by themselves keep their folder at the start`() = runTest {
+        downloads.enqueue(List(5) { spec() })
+        repeat(3) { downloads.claimNext(setOf(Platform.TIKTOK)) }
+        downloads.markFailed(1, DownloadError.NO_INTERNET)
+        downloads.markDone(2, stored("file"))
+        downloads.cancel(listOf(4))
+        leaveFolders(1, 2, 3, 4, 5, 99)
+
+        runner.deleteLeftovers()
+
+        assertEquals("one is running and one is queued", listOf("3", "5"), folders())
     }
 }

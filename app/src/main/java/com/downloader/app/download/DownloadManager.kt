@@ -7,7 +7,11 @@ import com.downloader.app.core.DownloadSpec
 import com.downloader.app.core.DownloadStatus
 import com.downloader.app.core.MediaStorage
 import com.downloader.app.core.SettingsRepository
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /** The one entry point the screens use to change downloads. */
 class DownloadManager(
@@ -17,6 +21,9 @@ class DownloadManager(
     private val runner: DownloadRunner,
     private val startWork: (isLocal: Boolean, NetworkType, ExistingWorkPolicy) -> Unit,
 ) {
+    /** Keeps a retry from starting a new attempt while [cancel] is still stopping the old one. */
+    private val changes = Mutex()
+
     /** Returns the ids of the new downloads, in the order of [specs]. */
     suspend fun enqueue(specs: List<DownloadSpec>): List<Long> {
         if (specs.isEmpty()) return emptyList()
@@ -32,13 +39,13 @@ class DownloadManager(
         return enqueue(listOf(spec)).first()
     }
 
-    suspend fun cancel(ids: List<Long>) {
+    suspend fun cancel(ids: List<Long>) = changes.withLock {
         repository.cancel(ids)
-        runner.stop(ids)
+        withContext(Dispatchers.IO) { runner.stop(ids) }
     }
 
     suspend fun retry(ids: List<Long>) {
-        repository.retry(ids)
+        changes.withLock { repository.retry(ids) }
         schedule(setOf(true, false))
     }
 
