@@ -38,23 +38,23 @@ internal fun subtitleText(cues: List<CharSequence?>): String? =
 
 /**
  * Free space below the subtitles, for [percent] of an upright screen. A wide one gets half of that, because it has less
- * height to spare. The subtitles only leave their place for [controls] that reach higher.
+ * height to spare. The player's controls never move the subtitles: the user wants them exactly where the settings say.
  */
-internal fun subtitleBottom(width: Int, height: Int, controls: Int, percent: Int): Int =
-    maxOf((height * percent / if (height > width) 100f else 200f).roundToInt(), controls)
+internal fun subtitleBottom(width: Int, height: Int, percent: Int): Int =
+    (height * percent / if (height > width) 100f else 200f).roundToInt()
 
 /**
- * Fills the screen and puts [text] above [controlsHeight], in pixels. Takes no touches, so the picture below still
- * gets them.
+ * Fills the screen and puts [text] where [style] says. Takes no touches, so the picture below still gets them. Draw the
+ * controls after it, so they stay readable where the two overlap.
  */
 @Composable
-internal fun SubtitleText(text: String, style: SubtitleStyle, controlsHeight: Int, modifier: Modifier = Modifier) {
+internal fun SubtitleText(text: String, style: SubtitleStyle, modifier: Modifier = Modifier) {
     val color = Color(style.textColor.argb)
     val background = style.background?.let { Color(it.argb).copy(alpha = 0.6f) } ?: Color.Transparent
     val outline = if (color.luminance() > 0.4f) Color.Black else Color.White
     Box(
         modifier.fillMaxSize().layout { measurable, constraints ->
-            val bottom = subtitleBottom(constraints.maxWidth, constraints.maxHeight, controlsHeight, style.position)
+            val bottom = subtitleBottom(constraints.maxWidth, constraints.maxHeight, style.position)
             val placeable = measurable.measure(constraints.copy(minHeight = 0))
             layout(constraints.maxWidth, constraints.maxHeight) {
                 placeable.place(0, (constraints.maxHeight - bottom - placeable.height).coerceAtLeast(0))

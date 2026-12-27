@@ -17,11 +17,10 @@ class SubtitlesTest {
     }
 
     @Test
-    fun `subtitles sit where the user wants and never under the controls`() {
-        assertEquals(200, subtitleBottom(width = 400, height = 800, controls = 0, percent = 25))
-        assertEquals("the same place with controls", 200, subtitleBottom(width = 400, height = 800, controls = 150, percent = 25))
-        assertEquals("the controls reach higher", 150, subtitleBottom(width = 400, height = 800, controls = 150, percent = 5))
-        assertEquals("a wide screen has less height to spare", 50, subtitleBottom(width = 800, height = 400, controls = 0, percent = 25))
+    fun `subtitles sit exactly where the user wants`() {
+        assertEquals(200, subtitleBottom(width = 400, height = 800, percent = 25))
+        assertEquals("low places are kept too", 40, subtitleBottom(width = 400, height = 800, percent = 5))
+        assertEquals("a wide screen has less height to spare", 50, subtitleBottom(width = 800, height = 400, percent = 25))
     }
 
     @Test

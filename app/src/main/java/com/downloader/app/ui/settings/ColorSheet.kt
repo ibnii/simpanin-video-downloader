@@ -42,7 +42,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -95,8 +94,7 @@ internal fun ColorSheet(
                     .background(Brush.horizontalGradient(listOf(Color(0xFFF2C9A1), Color(0xFFB98A93), Color(0xFF1F2436))))
                     .clearAndSetSemantics { contentDescription = "Contoh subtitle" },
             ) {
-                val bottom = with(LocalDensity.current) { 20.dp.roundToPx() }
-                SubtitleText("Kamu dari mana saja?", sample(color).copy(position = 0), controlsHeight = bottom)
+                SubtitleText("Kamu dari mana saja?", sample(color).copy(position = 45))
             }
             ShadePanel(hue, saturation, brightness) { x, y -> move(newSaturation = x, newBrightness = y) }
             HueSlider(hue) { move(newHue = it) }

@@ -41,7 +41,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
@@ -178,7 +177,6 @@ private fun WatchPage(
     val label = page.number?.let { "Episode $it" } ?: page.record.spec.title
     val isPaused = playback != null && !playback.wantsToPlay
     var draggedTo by remember { mutableStateOf<Long?>(null) }
-    var controlsHeight by remember { mutableStateOf(0) }
     Box(Modifier.fillMaxSize()) {
         Box(
             Modifier
@@ -211,13 +209,12 @@ private fun WatchPage(
         }
         val subtitle = playback?.subtitle
         if (subtitle != null && subtitleStyle != null) {
-            SubtitleText(subtitle, subtitleStyle, controlsHeight = if (isFocused) 0 else controlsHeight)
+            SubtitleText(subtitle, subtitleStyle)
         }
         AnimatedVisibility(!isFocused, Modifier.align(Alignment.BottomStart), enter = fadeIn(), exit = fadeOut()) {
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .onSizeChanged { controlsHeight = it.height }
                     .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.7f))))
                     .windowInsetsPadding(WindowInsets.safeDrawing)
                     .padding(top = 48.dp, bottom = 8.dp),

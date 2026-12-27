@@ -185,7 +185,7 @@ private fun SubtitleScene(style: SubtitleStyle, showHint: Boolean, onDrag: (Int)
             ),
         ) {
             CompositionLocalProvider(LocalDensity provides miniature) {
-                SubtitleText("Kamu dari mana saja?", style, controlsHeight = 0)
+                SubtitleText("Kamu dari mana saja?", style)
             }
         }
         if (showHint) {

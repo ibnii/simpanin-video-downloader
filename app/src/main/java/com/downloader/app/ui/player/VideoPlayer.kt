@@ -38,7 +38,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalAccessibilityManager
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
@@ -104,7 +103,6 @@ internal fun VideoContent(
     actions: VideoActions,
 ) {
     var controls by remember { mutableStateOf(true) }
-    var controlsHeight by remember { mutableStateOf(0) }
     // Counts touches on the controls, so they stay while in use.
     var uses by remember { mutableStateOf(0) }
     var skipped by remember { mutableStateOf<TapResult.Skip?>(null) }
@@ -171,7 +169,7 @@ internal fun VideoContent(
         }
         val subtitle = playback.subtitle
         if (subtitle != null && subtitleStyle != null) {
-            SubtitleText(subtitle, subtitleStyle, controlsHeight = if (controls) controlsHeight else 0)
+            SubtitleText(subtitle, subtitleStyle)
         }
         skipped?.let { SkipLabel(it) }
         if (playback.failed) CannotPlay(actions.openInOtherApp, Modifier.align(Alignment.Center))
@@ -185,7 +183,6 @@ internal fun VideoContent(
                 actions = actions,
                 onTurn = { chosenLandscape = !(landscape ?: false) },
                 onUse = { uses++ },
-                onBottomHeight = { controlsHeight = it },
             )
         }
         if (playback.isFast) FastBadge(Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 12.dp))
@@ -220,7 +217,6 @@ private fun Controls(
     actions: VideoActions,
     onTurn: () -> Unit,
     onUse: () -> Unit,
-    onBottomHeight: (Int) -> Unit,
 ) {
     var draggedTo by remember { mutableStateOf<Long?>(null) }
     Box(Modifier.fillMaxSize()) {
@@ -249,7 +245,6 @@ private fun Controls(
             Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .onSizeChanged { onBottomHeight(it.height) }
                 .background(Color.Black.copy(alpha = 0.55f))
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
