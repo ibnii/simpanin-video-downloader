@@ -38,12 +38,15 @@ sealed interface DeleteConfirmation {
         val title: String,
         val allIds: List<Long>,
         val doneCount: Int,
-        val onlyWatched: Boolean = false,
+        val scope: DeleteScope = DeleteScope.ALL,
     ) : DeleteConfirmation
 
     /** Every failed or canceled record of a section. None of them has a file. */
     data class Section(val section: DownloadSection, val ids: List<Long>) : DeleteConfirmation
 }
+
+/** Which episodes of a drama are deleted. */
+enum class DeleteScope { ALL, WATCHED, CHOSEN }
 
 data class DownloadsUiState(
     val isLoading: Boolean = true,
@@ -179,13 +182,13 @@ class DownloadsViewModel(
     }
 
     /** Only what is saved on the phone; episodes still waiting or failed stay in Riwayat. */
-    fun requestDeleteEpisodes(title: String, episodes: List<DownloadRecord>, onlyWatched: Boolean = false) {
+    fun requestDeleteEpisodes(title: String, episodes: List<DownloadRecord>, scope: DeleteScope = DeleteScope.ALL) {
         confirmDelete.value = DeleteConfirmation.Group(
             groupKey = episodes.firstOrNull()?.let { dramaKey(it.spec.platform, title) } ?: title,
             title = title,
             allIds = episodes.map { it.id },
             doneCount = episodes.size,
-            onlyWatched = onlyWatched,
+            scope = scope,
         )
     }
 

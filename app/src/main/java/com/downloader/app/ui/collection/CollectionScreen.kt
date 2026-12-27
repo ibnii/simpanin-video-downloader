@@ -75,6 +75,7 @@ import com.downloader.app.ui.common.VideoBadge
 import com.downloader.app.ui.common.formatSize
 import com.downloader.app.ui.common.label
 import com.downloader.app.ui.downloads.DeleteConfirmDialog
+import com.downloader.app.ui.downloads.DeleteScope
 import com.downloader.app.ui.downloads.DownloadRecordRow
 import com.downloader.app.ui.downloads.DownloadsViewModel
 import com.downloader.app.ui.downloads.RecordActions
@@ -119,6 +120,7 @@ internal class CollectionActions(
     val delete: (DownloadRecord) -> Unit,
     val deleteDrama: (CollectionEntry.Drama) -> Unit,
     val deleteWatched: (CollectionEntry.Drama, List<DownloadRecord>) -> Unit,
+    val deleteChosen: (CollectionEntry.Drama, List<DownloadRecord>) -> Unit,
     /** Reads a link again to choose more from it. */
     val openLink: (String) -> Unit,
 )
@@ -130,7 +132,8 @@ private fun DownloadsViewModel.collectionActions(onOpenLink: (String) -> Unit) =
     moveAll = ::moveAll,
     delete = ::requestDeleteRecord,
     deleteDrama = { requestDeleteEpisodes(it.title, it.episodes) },
-    deleteWatched = { drama, watched -> requestDeleteEpisodes(drama.title, watched, onlyWatched = true) },
+    deleteWatched = { drama, watched -> requestDeleteEpisodes(drama.title, watched, DeleteScope.WATCHED) },
+    deleteChosen = { drama, chosen -> requestDeleteEpisodes(drama.title, chosen, DeleteScope.CHOSEN) },
     openLink = onOpenLink,
 )
 

@@ -1,8 +1,10 @@
 package com.downloader.app.ui.collection
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,11 +20,16 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -40,14 +47,22 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -101,12 +116,43 @@ internal fun DramaContent(
     val play = { next?.record?.media?.let(actions.open); Unit }
     var cover by remember(drama.thumbnail) { mutableStateOf(drama.thumbnail) }
 
+    val haptic = LocalHapticFeedback.current
+    var selectedIds by rememberSaveable(stateSaver = IdsSaver) { mutableStateOf(emptySet()) }
+    // Episodes can disappear or start moving while they are selected.
+    val selectable = drama.episodes.filter { it.id !in movingIds }
+    val chosen = selectable.filter { it.id in selectedIds }
+    val isSelecting = chosen.isNotEmpty()
+    val order = items.filterIsInstance<DramaItem.Episode>().map { it.record.id }.filter { id -> selectable.any { it.id == id } }
+    var beforeDrag by remember { mutableStateOf(emptySet<Long>()) }
+    var dragFrom by remember { mutableStateOf(0L) }
+    fun startSelecting(id: Long) {
+        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        beforeDrag = chosen.mapTo(mutableSetOf()) { it.id }
+        dragFrom = id
+        selectedIds = beforeDrag + id
+    }
+    BackHandler(isSelecting) { selectedIds = emptySet() }
+
     Box(modifier.fillMaxSize()) {
         Column {
             if (!hasPoster) BackTitle(drama.title, onBack, Modifier.statusBarsPadding(), menu)
             LazyColumn(
                 state = list,
-                contentPadding = PaddingValues(bottom = LocalBottomBarSpace.current + 16.dp),
+                modifier = Modifier.dragToSelect(
+                    list,
+                    ids = order.associateBy { episodeKey(it) },
+                    topEdge = 128.dp,
+                    bottomEdge = LocalBottomBarSpace.current + 128.dp,
+                    onStart = { id -> startSelecting(id); true },
+                    onReach = { id ->
+                        val reached = selectAcross(order, beforeDrag, dragFrom, id)
+                        if (reached != selectedIds) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            selectedIds = reached
+                        }
+                    },
+                ),
+                contentPadding = PaddingValues(bottom = LocalBottomBarSpace.current + if (isSelecting) 88.dp else 16.dp),
             ) {
                 item(key = HEADER) {
                     if (hasPoster) {
@@ -116,7 +162,7 @@ internal fun DramaContent(
                             summary = drama.placeSummary(),
                             onClose = onBack,
                             coverWidth = 112.dp,
-                            lightStatusBarIcons = !isPastPoster,
+                            lightStatusBarIcons = !isPastPoster && !isSelecting,
                             textAlignment = Alignment.CenterVertically,
                             onCoverMissing = { cover = drama.frame },
                             action = menu,
@@ -142,6 +188,14 @@ internal fun DramaContent(
                             progress = watch.progress[item.record.id].takeIf { _ -> item.isCurrent },
                             showPlace = drama.isMixed,
                             isMoving = item.record.id in movingIds,
+                            isSelected = (item.record.id in selectedIds).takeIf { isSelecting },
+                            onSelect = { on ->
+                                if (isSelecting) {
+                                    selectedIds = if (on) selectedIds + item.record.id else selectedIds - item.record.id
+                                } else {
+                                    startSelecting(item.record.id)
+                                }
+                            },
                             actions = actions,
                         )
                         is DramaItem.Missing -> LinkRow(item.label(), "Unduh") { actions.openLink(drama.link) }
@@ -163,6 +217,48 @@ internal fun DramaContent(
                     }
                 }
             }
+        }
+        if (isSelecting) {
+            SelectionBar(
+                count = chosen.size,
+                onSelectAll = { selectedIds = order.toSet() }.takeIf { chosen.size < order.size },
+                onClose = { selectedIds = emptySet() },
+            )
+            Button(
+                { actions.deleteChosen(drama, chosen) },
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = LocalBottomBarSpace.current + 12.dp)
+                    .heightIn(min = 52.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.error,
+                    contentColor = MaterialTheme.colorScheme.onError,
+                ),
+                elevation = ButtonDefaults.elevatedButtonElevation(),
+            ) {
+                Icon(Icons.Default.Delete, contentDescription = null, Modifier.padding(end = 8.dp).size(20.dp))
+                Text("Hapus ${chosen.size} episode · ${formatSize(chosen.sumOf { it.media?.sizeBytes ?: 0L })}")
+            }
+        }
+    }
+}
+
+/** Takes the place of the title while episodes are being selected. */
+@Composable
+private fun SelectionBar(count: Int, onSelectAll: (() -> Unit)?, onClose: () -> Unit) {
+    Surface {
+        Column {
+            Row(Modifier.fillMaxWidth().statusBarsPadding().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClose) { Icon(Icons.Default.Close, contentDescription = "Batal memilih") }
+                Text(
+                    "$count dipilih",
+                    Modifier.weight(1f).padding(horizontal = 4.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                if (onSelectAll != null) TextButton(onSelectAll) { Text("Pilih semua") }
+            }
+            HorizontalDivider()
         }
     }
 }
@@ -204,6 +300,9 @@ private fun EpisodeRow(
     progress: WatchProgress?,
     showPlace: Boolean,
     isMoving: Boolean,
+    /** Null while no episodes are being selected. */
+    isSelected: Boolean?,
+    onSelect: (Boolean) -> Unit,
     actions: CollectionActions,
 ) {
     val record = item.record
@@ -222,7 +321,17 @@ private fun EpisodeRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable(enabled = !isMoving, onClickLabel = "Putar", role = Role.Button) { actions.open(media) }
+            .background(if (isSelected == true) scheme.secondaryContainer else Color.Transparent)
+            .then(
+                if (isSelected == null) {
+                    // The list itself notices the finger that is held down; this is for screen readers.
+                    Modifier
+                        .clickable(enabled = !isMoving, onClickLabel = "Putar", role = Role.Button) { actions.open(media) }
+                        .semantics { if (!isMoving) onLongClick("Pilih") { onSelect(true); true } }
+                } else {
+                    Modifier.toggleable(isSelected, enabled = !isMoving, role = Role.Checkbox, onValueChange = onSelect)
+                },
+            )
             .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -249,7 +358,13 @@ private fun EpisodeRow(
                 )
             }
         }
-        FileActions(record, isMoving, actions, menuLabel = "Menu ${episodeLabel(record.spec)}")
+        if (isSelected == null) {
+            FileActions(record, isMoving, actions, menuLabel = "Menu ${episodeLabel(record.spec)}")
+        } else {
+            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                Checkbox(isSelected, onCheckedChange = null, enabled = !isMoving)
+            }
+        }
     }
 }
 
@@ -308,9 +423,13 @@ private fun DramaMenu(drama: CollectionEntry.Drama, items: List<DramaItem>, movi
     }
 }
 
+private val IdsSaver = listSaver<Set<Long>, Long>({ it.toList() }, { it.toSet() })
+
+private fun episodeKey(id: Long) = "episode:$id"
+
 private val DramaItem.key: String
     get() = when (this) {
-        is DramaItem.Episode -> "episode:${record.id}"
+        is DramaItem.Episode -> episodeKey(record.id)
         is DramaItem.Missing -> "missing:$first"
     }
 

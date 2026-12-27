@@ -439,7 +439,11 @@ internal fun DeleteConfirmDialog(
         is DeleteConfirmation.Group -> {
             val total = confirmation.allIds.size
             val done = confirmation.doneCount
-            title = if (confirmation.onlyWatched) "Hapus yang sudah ditonton?" else "Hapus semua?"
+            title = when (confirmation.scope) {
+                DeleteScope.ALL -> "Hapus semua?"
+                DeleteScope.WATCHED -> "Hapus yang sudah ditonton?"
+                DeleteScope.CHOSEN -> "Hapus $total episode?"
+            }
             body = when {
                 done > 0 && done < total ->
                     "$total episode \"${confirmation.title}\" akan dihapus dari riwayat, termasuk $done file di HP yang ikut terhapus."
@@ -448,7 +452,7 @@ internal fun DeleteConfirmDialog(
                 else ->
                     "$total unduhan \"${confirmation.title}\" akan dihapus dari riwayat."
             }
-            confirmLabel = if (confirmation.onlyWatched) "Hapus" else "Hapus semua"
+            confirmLabel = if (confirmation.scope == DeleteScope.ALL) "Hapus semua" else "Hapus"
         }
         is DeleteConfirmation.Section -> {
             val state = if (confirmation.section == DownloadSection.CANCELED) "dibatalkan" else "gagal"
