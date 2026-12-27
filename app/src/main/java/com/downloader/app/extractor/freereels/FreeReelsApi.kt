@@ -14,7 +14,7 @@ import com.downloader.app.extractor.obj
 import com.downloader.app.extractor.parseObject
 import com.downloader.app.extractor.retryWhenRefused
 import com.downloader.app.extractor.string
-import java.io.IOException
+import com.downloader.app.extractor.text
 import java.security.MessageDigest
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
@@ -140,11 +140,7 @@ internal class FreeReelsApi(
     private suspend fun text(request: Request): String = withContext(Dispatchers.IO) {
         http.newCall(request).await().use { response ->
             if (!response.isSuccessful) throw DownloadException(errorForStatus(response.code), "HTTP ${response.code}")
-            try {
-                response.body.string()
-            } catch (e: IOException) {
-                throw DownloadException(DownloadError.NO_INTERNET, e.message.orEmpty(), e)
-            }
+            response.text()
         }
     }
 

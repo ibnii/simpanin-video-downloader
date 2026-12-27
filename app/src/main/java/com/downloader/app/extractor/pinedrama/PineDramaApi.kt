@@ -15,6 +15,7 @@ import com.downloader.app.extractor.obj
 import com.downloader.app.extractor.parseObject
 import com.downloader.app.extractor.retryWhenRefused
 import com.downloader.app.extractor.string
+import com.downloader.app.extractor.text
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonElement
@@ -86,7 +87,7 @@ internal class PineDramaApi(private val http: OkHttpClient) {
         retryWhenRefused(listOf(1_000, 2_000, 4_000)) {
             http.newCall(request).await().use { response ->
                 if (!response.isSuccessful) throw DownloadException(errorForStatus(response.code), "HTTP ${response.code}")
-                val json = parseObject(response.body.string())
+                val json = parseObject(response.text())
                     ?: throw DownloadException(DownloadError.RATE_LIMITED, "Empty answer from $path")
                 when (val status = json.int("status_code") ?: 0) {
                     0 -> json

@@ -9,8 +9,8 @@ import com.downloader.app.extractor.errorForStatus
 import com.downloader.app.extractor.parseObject
 import com.downloader.app.extractor.sha256
 import com.downloader.app.extractor.string
+import com.downloader.app.extractor.text
 import java.io.File
-import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -34,12 +34,7 @@ internal class YtDlpUpdater(http: OkHttpClient, private val folder: File) {
             .build()
         http.newCall(request).await().use { response ->
             if (!response.isSuccessful) throw DownloadException(errorForStatus(response.code), "HTTP ${response.code}")
-            val body = try {
-                response.body.string()
-            } catch (e: IOException) {
-                throw DownloadException(DownloadError.NO_INTERNET, e.message.orEmpty(), e)
-            }
-            parseYtDlpRelease(body) ?: throw DownloadException(DownloadError.UNKNOWN, "No verifiable yt-dlp release")
+            parseYtDlpRelease(response.text()) ?: throw DownloadException(DownloadError.UNKNOWN, "No verifiable yt-dlp release")
         }
     }
 

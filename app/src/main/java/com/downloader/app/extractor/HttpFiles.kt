@@ -7,6 +7,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -35,6 +36,15 @@ internal suspend fun Call.await(): Response = suspendCancellableCoroutine { cont
             continuation.resume(response) { _, value, _ -> value.close() }
         }
     })
+}
+
+/** The whole body. A connection can still be lost here, after [await] has returned. */
+internal suspend fun Response.text(): String = try {
+    body.string()
+} catch (e: IOException) {
+    // Once cancelled, a failed read says nothing about the connection.
+    currentCoroutineContext().ensureActive()
+    throw DownloadException(DownloadError.NO_INTERNET, e.message.orEmpty(), e)
 }
 
 /** Reading blocks and does not notice a cancelled coroutine by itself, so a stalled server is cut off here. */
