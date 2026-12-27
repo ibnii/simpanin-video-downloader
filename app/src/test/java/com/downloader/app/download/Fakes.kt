@@ -63,8 +63,8 @@ class FakeDownloads : DownloadRepository {
         }
     }
 
-    override suspend fun requeueInterrupted() = all.value.forEach { record ->
-        change(record.id, DownloadStatus.RUNNING) { it.copy(status = DownloadStatus.QUEUED) }
+    override suspend fun requeueInterrupted(platforms: Set<Platform>) = all.value.filter { it.spec.platform in platforms }.forEach { record ->
+        change(record.id, DownloadStatus.RUNNING) { it.copy(status = DownloadStatus.QUEUED, progress = null) }
     }
 
     override suspend fun updateMedia(id: Long, media: StoredMedia) {

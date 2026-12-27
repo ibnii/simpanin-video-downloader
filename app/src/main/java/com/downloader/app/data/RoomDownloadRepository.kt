@@ -15,12 +15,13 @@ class RoomDownloadRepository(
 ) : DownloadRepository {
 
     private val dao = database.downloadDao()
+    private val runningProgress = RunningProgress()
 
     override fun observeAll(): Flow<List<DownloadRecord>> =
-        dao.observeAll().map { entities -> entities.map(DownloadEntity::toRecord) }
+        runningProgress.applyTo(dao.observeAll().map { entities -> entities.map(DownloadEntity::toRecord) })
 
     override suspend fun get(id: Long): DownloadRecord? =
-        dao.getById(id)?.toRecord()
+        dao.getById(id)?.toRecord()?.let { runningProgress.applyTo(it) }
 
     override suspend fun enqueue(specs: List<DownloadSpec>): List<Long> {
         if (specs.isEmpty()) return emptyList()
@@ -31,11 +32,13 @@ class RoomDownloadRepository(
     override suspend fun claimNext(platforms: Set<Platform>): DownloadRecord? = database.withTransaction {
         val next = dao.findOldestQueued(platforms.map(Platform::name)) ?: return@withTransaction null
         if (dao.markRunning(next.id) != 1) return@withTransaction null
+        // Before the commit, so that nobody sees the record running with the progress of an earlier attempt.
+        runningProgress.start(next.id, dao.findRunningIds())
         dao.getById(next.id)?.toRecord()
     }
 
     override suspend fun setProgress(id: Long, progress: Int?) {
-        dao.setProgress(id, progress?.coerceIn(0, 100))
+        runningProgress.set(id, progress)
     }
 
     override suspend fun markDone(id: Long, media: StoredMedia): Boolean =
@@ -73,8 +76,8 @@ class RoomDownloadRepository(
         }
     }
 
-    override suspend fun requeueInterrupted() {
-        dao.requeueInterrupted()
+    override suspend fun requeueInterrupted(platforms: Set<Platform>) {
+        dao.requeueInterrupted(platforms.map(Platform::name))
     }
 
     override suspend fun updateMedia(id: Long, media: StoredMedia) {

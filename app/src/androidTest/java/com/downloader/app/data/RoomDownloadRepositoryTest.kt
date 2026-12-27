@@ -14,8 +14,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -95,6 +99,68 @@ class RoomDownloadRepositoryTest {
     }
 
     @Test
+    fun progressOfARunningRecordReachesObserveAllAndGet() = runTest {
+        val id = repository.enqueue(listOf(spec("video"))).single()
+        assertNull(repository.claimNext(Platform.entries.toSet())?.progress)
+
+        repository.setProgress(id, 45)
+
+        assertEquals(45, repository.get(id)?.progress)
+        assertEquals(45, repository.observeAll().first().single().progress)
+
+        assertTrue(repository.markDone(id, storedMedia()))
+        assertEquals(100, repository.get(id)?.progress)
+        assertEquals(100, repository.observeAll().first().single().progress)
+    }
+
+    @Test
+    fun progressIsIgnoredWhileARecordIsNotRunning() = runTest {
+        val id = repository.enqueue(listOf(spec("video"))).single()
+        repository.setProgress(id, 10)
+        assertNull(repository.get(id)?.progress)
+
+        assertNull(repository.claimNext(Platform.entries.toSet())?.progress)
+        assertNull(repository.get(id)?.progress)
+        repository.setProgress(id, 45)
+
+        repository.cancel(listOf(id))
+        repository.setProgress(id, 80)
+        assertNull(repository.get(id)?.progress)
+        assertNull(repository.observeAll().first().single().progress)
+
+        repository.retry(listOf(id))
+        assertEquals(id, repository.claimNext(Platform.entries.toSet())?.id)
+        assertNull(repository.get(id)?.progress)
+        assertTrue(repository.markDone(id, storedMedia()))
+        repository.setProgress(id, 20)
+        assertEquals(100, repository.get(id)?.progress)
+    }
+
+    @Test
+    fun progressDoesNotMakeTheTableEmitAgain() = runTest {
+        val id = repository.enqueue(listOf(spec("video"))).single()
+        repository.claimNext(Platform.entries.toSet())
+        val emissions = Channel<List<DownloadEntity>>(Channel.UNLIMITED)
+        val observer = launch(Dispatchers.Default) {
+            database.downloadDao().observeAll().collect { emissions.send(it) }
+        }
+        // Real time, because Room works on its own threads.
+        suspend fun nextWithin(millis: Long) =
+            withContext(Dispatchers.Default) { withTimeoutOrNull(millis) { emissions.receive() } }
+
+        assertNotNull(nextWithin(5_000))
+        // The claim may still be announced to the new observer.
+        while (nextWithin(500) != null) Unit
+
+        listOf(10, 20, 30).forEach { repository.setProgress(id, it) }
+        assertNull(nextWithin(1_000))
+
+        assertTrue(repository.markFailed(id, DownloadError.UNKNOWN))
+        assertEquals(DownloadStatus.FAILED.name, nextWithin(5_000)?.single()?.status)
+        observer.cancel()
+    }
+
+    @Test
     fun retryMovesFailedAndCanceledToQueuedAndClearsProgressAndError() = runTest {
         val (failedId, canceledId, doneId) = repository.enqueue(
             listOf(spec("failed"), spec("canceled"), spec("done")),
@@ -141,6 +207,9 @@ class RoomDownloadRepositoryTest {
         assertTrue(repository.markDone(doneId, storedMedia()))
         repository.claimNext(Platform.entries.toSet())
         assertTrue(repository.markFailed(failedId, DownloadError.UNKNOWN))
+
+        repository.requeueInterrupted(Platform.entries.toSet() - spec("running").platform)
+        assertEquals(DownloadStatus.RUNNING, repository.get(runningId)?.status)
 
         repository.requeueInterrupted()
 

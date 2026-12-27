@@ -22,8 +22,8 @@ interface DownloadDao {
     @Query("UPDATE downloads SET status = 'RUNNING' WHERE id = :id AND status = 'QUEUED'")
     suspend fun markRunning(id: Long): Int
 
-    @Query("UPDATE downloads SET progress = :progress WHERE id = :id AND status = 'RUNNING'")
-    suspend fun setProgress(id: Long, progress: Int?): Int
+    @Query("SELECT id FROM downloads WHERE status = 'RUNNING'")
+    suspend fun findRunningIds(): List<Long>
 
     @Query(
         """
@@ -82,8 +82,8 @@ interface DownloadDao {
     )
     suspend fun retry(ids: List<Long>): Int
 
-    @Query("UPDATE downloads SET status = 'QUEUED', progress = NULL, error = NULL WHERE status = 'RUNNING'")
-    suspend fun requeueInterrupted(): Int
+    @Query("UPDATE downloads SET status = 'QUEUED', progress = NULL, error = NULL WHERE status = 'RUNNING' AND platform IN (:platforms)")
+    suspend fun requeueInterrupted(platforms: List<String>): Int
 
     @Query(
         """

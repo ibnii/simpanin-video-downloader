@@ -69,8 +69,8 @@ interface DownloadRepository {
     /** FAILED or CANCELED -> QUEUED, clearing progress and error. */
     suspend fun retry(ids: List<Long>)
 
-    /** RUNNING -> QUEUED for every record left over from a process that died. */
-    suspend fun requeueInterrupted()
+    /** RUNNING -> QUEUED, in one step, for the records of [platforms] whose download was stopped by the system. */
+    suspend fun requeueInterrupted(platforms: Set<Platform> = Platform.entries.toSet())
 
     /** Replaces the stored file of a DONE record after it moved in or out of the gallery. */
     suspend fun updateMedia(id: Long, media: StoredMedia)
