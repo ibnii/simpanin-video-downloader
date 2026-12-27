@@ -2,7 +2,7 @@
 
 Sebelumnya bernama Downloader; ID paket tetap `com.downloader.app`. Repo: `ibnii/simpanin-video-downloader` (publik, GPL-3.0).
 
-Aplikasi Android (Kotlin, Compose) untuk mengunduh media dari YouTube, TikTok, PineDrama, Instagram, dan status WhatsApp. Pemakaian pribadi lewat APK, bukan Play Store. Teks aplikasi dan percakapan dengan pemilik proyek berbahasa Indonesia.
+Aplikasi Android (Kotlin, Compose) untuk mengunduh media dari YouTube, TikTok, PineDrama, FreeReels, Instagram, dan status WhatsApp. Pemakaian pribadi lewat APK, bukan Play Store. Teks aplikasi dan percakapan dengan pemilik proyek berbahasa Indonesia.
 
 Baca [docs/HANDOFF.md](docs/HANDOFF.md) sebelum bekerja: isinya keadaan terakhir, keputusan, jebakan yang sudah ditemukan, dan yang belum diuji.
 
@@ -23,7 +23,7 @@ export JAVA_HOME=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home
 ./gradlew :app:assembleRelease --console=plain
 ```
 
-JDK 27 bawaan mesin tidak dipakai. `local.properties` harus berisi `sdk.dir`.
+JDK 27 bawaan mesin tidak dipakai. `local.properties` harus berisi `sdk.dir`. Tanpa `freereels.signKey` di sana, build tetap berhasil tetapi menolak link FreeReels.
 
 ## File contoh dan hasil skill
 

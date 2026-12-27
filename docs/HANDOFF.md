@@ -1,6 +1,6 @@
 # Catatan serah terima
 
-Terakhir diperbarui: 27 Desember 2026, versi 1.5.0.
+Terakhir diperbarui: 27 Desember 2026, versi 1.6.0.
 
 Versi 1.1.0 hanya mengganti nama aplikasi dari Downloader menjadi **Simpanin**. ID paket, kode, dan kunci rilis tetap sama, jadi bisa dipasang sebagai pembaruan. Folder galeri baru adalah `Movies/Simpanin`, `Pictures/Simpanin`, dan `Music/Simpanin`; file lama tetap di folder `Downloader` dan masih terbaca di Riwayat.
 
@@ -18,13 +18,15 @@ Versi 1.4.3: file yang tidak disimpan ke galeri ikut masuk ke folder `Simpanin` 
 
 Versi 1.5.0: perbaikan hasil audit (hapus, pindah, koneksi putus, beberapa link sekaligus, pembaruan mesin unduh, kualitas drama dan carousel) dan halaman "Platform yang didukung". Belum dicoba di HP; lihat "Belum diuji".
 
+Versi 1.6.0: platform FreeReels, popup bahasa sebelum mengunduh, subtitle di pemutar, halaman Subtitle di Pengaturan (posisi, ukuran, warna, latar, font), poster asli sebagai sampul drama, dan halaman drama yang dirapikan. Lolos di emulator, belum dicoba di HP; lihat "Belum diuji".
+
 **Pekerjaan berikutnya:** mencoba daftar "Belum diuji" di HP (tanya pemilik dulu), dan memastikan pemilik punya cadangan `downloader-release.keystore` dan `keystore.properties` di luar mesinnya.
 
 ## Keadaan sekarang
 
 Semua fase di `PLAN.md` selesai. APK rilis dibuat di `dist/` (tidak masuk git). HP uji pemilik adalah Xiaomi 23049PCD8G dengan Android 15; versi rilis dengan R8 (dari sebelum 1.3.0, masih bernomor 1.2.0) terpasang di sana sejak 27 Desember 2026.
 
-Lolos: 182 tes unit dan lint tanpa error. 17 tes instrumentasi (Room, DataStore, penyimpanan) lolos di HP sebelum layar dibuat, dan belum diulang sejak paket debug menjadi `com.downloader.app.debug`.
+Lolos: 218 tes unit dan lint tanpa error. 17 tes instrumentasi (Room, DataStore, penyimpanan) dan `SubtitleTrackTest` lolos di emulator Android 16. Di HP, tes itu lolos sebelum layar dibuat dan belum diulang sejak paket debug menjadi `com.downloader.app.debug`.
 
 ### Terbukti di HP
 
@@ -44,6 +46,7 @@ Warna gelap baru (latar GitHub, satu aksen biru `#79B8FF`, kolom dan chip berupa
 
 ### Belum diuji
 
+- FreeReels (`extractor/freereels/`) di 1.6.0. Terbukti di emulator Android 16: link pendek dan panjang, dubbing (suaranya sama persis dengan trek `id-ID` di server), subtitle di dalam MP4, semua popup bahasa kecuali "Tidak ada bahasa Indonesia", antrean dengan aplikasi ditutup, internet putus di tengah jalan, pembatalan, saklar subtitle, dan satu unduhan lewat versi rilis R8. Yang perlu dicoba di HP: berbagi langsung dari aplikasi FreeReels, galeri MIUI, dan kelancaran video. Yang belum pernah ditemui: episode terkunci, drama tanpa suara dan subtitle Indonesia, dan link yang dibagikan dari episode selain yang pertama.
 - Pembaruan mesin, kualitas, pembatalan, dan Wi-Fi di 1.5.0. Yang perlu dicoba di HP: pembaruan mesin unduh (dari Pengaturan, dan otomatis di pemasangan baru), episode drama dan carousel dengan kualitas 480p, membatalkan episode drama saat jaringan macet, serta "Hanya lewat Wi-Fi" dengan data seluler untuk unduhan dan APK pembaruan.
 - Hapus, pindah, dan koneksi putus di 1.5.0. Lolos tes unit, dan penghapusan yang gagal dicoba lewat Robolectric di Mac. Yang perlu dicoba di HP: menghapus file setelah izin folder dicabut (harus muncul pesan dan catatannya tetap ada), mematikan internet di tengah unduhan lalu menyalakannya lagi (harus lanjut sendiri), beberapa link YouTube sekaligus, dan pindah galeri/pribadi.
 - File di luar galeri ikut masuk ke folder `Simpanin` di memori utama, di `Simpanin/Pribadi` dengan `.nomedia` (`storage/HomeFolder.kt`), setelah 1.4.2. Menyimpan, memindah dua arah, dan membawa file lama lolos lewat Robolectric di Mac, belum di HP. Yang perlu dicoba di HP: videonya tidak muncul di galeri Xiaomi, "Pindah ke galeri" memunculkannya, dan "Pindahkan ke folder ini" membawa file lama dari folder pribadi aplikasi.
@@ -55,7 +58,7 @@ Warna gelap baru (latar GitHub, satu aksen biru `#79B8FF`, kolom dan chip berupa
 - Halaman Unduh yang baru (`ui/home/`, `download/LinkQueue.kt`): tombol "Tempel link" di atas navbar langsung mengunduh dengan kualitas bawaan, bagian kanannya mengatur kualitas dan galeri untuk unduhan berikutnya, dan kualitas unduhan yang berjalan bisa diganti dari barisnya. Video yang tidak tersedia dalam kualitas setelan memunculkan pesan singkat berisi kualitas yang dipakai (hanya lolos tes unit, belum dilihat di layar). Lolos tes unit serta dilihat dan ditekan lewat Robolectric di Mac (terang, gelap, lanskap, huruf 200%), belum di HP. Yang perlu dicoba di HP: tempel beberapa link berturut-turut, ganti kualitas saat berjalan, Bagikan dari aplikasi lain, album, dan PineDrama.
 - Riwayat yang dirapikan (`ui/downloads/`): bagian Berjalan, Gagal, Dibatalkan, dan Selesai (tiga teratas), tombol "Coba lagi semua" dan "Bersihkan" di judul bagian, serta episode drama sebagai kisi angka yang membuka lembar pilihan. Lolos tes unit serta dilihat dan ditekan lewat Robolectric di Mac (terang, gelap, lanskap, huruf 200%), belum di HP dan belum dicoba dengan TalkBack.
 - Pemilih episode arah "Poster" (`ui/episodes/`): sampul 156 dp di atas latar sampul yang diburamkan sampai ke belakang bilah status, episode berbentuk lingkaran, pintasan "6 berikutnya", "Rentang", dan "Semua", serta tombol Galeri/Pribadi di samping tombol unduh. Lanskap, layar terbagi, dan tablet memakai bagian atas yang ringkas tanpa sampul. Lolos tes unit serta dilihat dan ditekan lewat Robolectric di Mac (terang, gelap, lanskap, huruf 200%), belum di HP. Yang perlu dilihat di HP: warna ikon bilah status di mode terang (saat dibuka dan setelah ditutup), jarak atas pemilih album, sampul asli PineDrama, dialog "Rentang" (Robolectric tidak bisa menguji kolom teks di dalam dialog), dan TalkBack.
-- Halaman drama di Koleksi (`ui/collection/DramaScreen.kt`, `DramaList.kt`), setelah 1.4.0: sampul di atas seperti pemilih episode, tanda sudah ditonton, sisa waktu episode terakhir, episode yang belum diunduh, tombol putar di kanan bawah, serta "Pindahkan semua ke galeri" dan "Hapus yang sudah ditonton" di menu. Lolos tes unit serta dilihat dan ditekan lewat Robolectric di Mac (terang, gelap, lanskap, huruf 200%), belum di HP. Yang perlu dicoba di HP: warna ikon bilah status saat sampul tergulir, sisa waktu setelah menonton sebagian, "Lihat episode" sampai pemilihnya terbuka, memindahkan banyak episode, dan TalkBack.
+- Halaman drama di Koleksi (`ui/collection/DramaScreen.kt`, `DramaList.kt`), setelah 1.4.0: sampul di atas seperti pemilih episode, tanda sudah ditonton, sisa waktu episode terakhir, episode yang belum diunduh, tombol putar dan "Tambah" di bawah sampul (sejak 1.6.0, tampilannya sudah dilihat di emulator), serta "Pindahkan semua ke galeri" dan "Hapus yang sudah ditonton" di menu. Lolos tes unit serta dilihat dan ditekan lewat Robolectric di Mac (terang, gelap, lanskap, huruf 200%), belum di HP. Yang perlu dicoba di HP: warna ikon bilah status saat sampul tergulir, sisa waktu setelah menonton sebagian, "Lihat episode" sampai pemilihnya terbuka, memindahkan banyak episode, dan TalkBack.
 - Koleksi berbentuk rak (`ui/collection/CollectionScreen.kt`): isi tiap platform bisa dibuka langsung, ada pencarian, hapus satu drama, tanda gembok untuk file pribadi, dan gambar memakai bentuk aslinya. Sudah dilihat dan dicoba lewat Robolectric di Mac (terang, gelap, huruf 200%), belum di HP.
 - Logo "Saku" (`res/drawable/ic_launcher_*.xml`) dan splash screen biru (`Theme.Downloader.Splash`, pustaka `core-splashscreen`). Splash ditahan sampai pengaturan terbaca supaya tema pilihan tidak berkedip. Lolos build debug, rilis, dan tes unit; gambarnya dilihat lewat render Robolectric, belum di HP.
 - Pengaturan yang diringkas (`ui/settings/SettingsScreen.kt`): satu baris per pengaturan, rincian di lembar bawah, dan "Mesin unduh" pindah ke layar Pembaruan. Sudah dilihat lewat render Robolectric di Mac (terang, gelap, lanskap, huruf 200%), belum di HP.
@@ -82,7 +85,7 @@ link → parseLink → LinkQueue → AppContainer.resolve (LinkExpander → extr
 | `data/` | Room dan DataStore | agy A1 |
 | `storage/` | MediaStore, folder pilihan, `Simpanin` di memori utama, dan folder pribadi | agy A2 |
 | `whatsapp/` | Folder status lewat SAF | agy A3 |
-| `extractor/` | yt-dlp dan PineDrama | Claude |
+| `extractor/` | yt-dlp, PineDrama, dan FreeReels | Claude |
 | `download/` | Antrean, worker, notifikasi | Claude |
 | `ui/home`, `ui/settings` | Beranda dan Pengaturan | agy B1 |
 | `ui/episodes` | Pemilih episode | agy B2 |
@@ -101,6 +104,13 @@ Semua kode agy sudah dibaca, dan yang perlu sudah diperbaiki. Tugas aslinya ada 
 - Dependensi dirangkai manual di `AppContainer`, tanpa Hilt dan tanpa pustaka navigasi.
 - Galeri mati berarti file di `Simpanin/Pribadi` jika folder `Simpanin` di memori utama dipakai: tidak muncul di galeri, tetapi terlihat di file manager dan tetap ada setelah uninstall. Ini permintaan pemilik proyek. Tanpa folder itu (Download, folder pilihan, atau izinnya mati), filenya di folder pribadi aplikasi, yang ikut terhapus saat uninstall. Perubahan tombol hanya berlaku untuk unduhan berikutnya.
 - Episode PineDrama hanya bisa diunduh jika `is_limited_free`, sudah dibeli, atau `is_paid` jelas false. Tanda yang tidak lengkap dianggap terkunci, dan aksesnya dicek ulang tepat sebelum diunduh. Jangan dilonggarkan untuk membuka episode berbayar.
+- Episode FreeReels hanya bisa diunduh jika `unlock` bernilai true **dan** ada URL videonya. `episode_price` tidak dipakai, karena terisi walaupun episodenya gratis. Jangan pernah memanggil endpoint pembuka episode, iklan, hadiah, atau dompet.
+- Kunci login FreeReels tidak masuk git. Kunci dibaca dari `freereels.signKey` di `local.properties` saat build, dan tidak boleh muncul di kode, tes, dokumen, atau log. Kunci itu tetap ada di dalam APK dan bisa dibongkar dari sana.
+- Bahasa FreeReels: dubbing Indonesia dulu, lalu subtitle Indonesia. Pilihan "tanpa subtitle" disimpan sebagai akhiran `:nosub` di `selector`, supaya Room tidak perlu migrasi. Episode yang ternyata tanpa dubbing tetap diberi subtitle.
+- Subtitle yang gagal diambil menggagalkan unduhannya, supaya bisa dicoba lagi dan tidak diam-diam tanpa teks.
+- Drama dibedakan dari platform dan judulnya (`dramaKey`). Kecuali `lastEpisodes` di DataStore, yang tetap memakai judul saja: dua drama berjudul sama dari dua platform berbagi tanda episode terakhir.
+- Gaya subtitle (`core/Subtitles.kt`) hanya memengaruhi cara pemutar menggambar teks, bukan filenya. Posisi dihitung dari bawah layar tegak; di layar mendatar dipakai setengahnya. Fontnya bawaan Android, jadi di HP yang tidak punya font itu tampil font standar.
+- Sampul drama di Koleksi, halaman drama, dan Unduh adalah poster dari `thumbnailUrl`. Jika tidak bisa dimuat, misalnya tanpa internet, dipakai gambar dari videonya.
 - Status WhatsApp memakai pekerjaan WorkManager terpisah (`downloads-local`) yang tidak menunggu internet.
 - Layar Pembaruan membaca `releases/latest` dan memilih APK dari akhiran nama `<abi>.apk`. Pertahankan tag `v<versionName>` dan nama APK itu. Jika GitHub memberi SHA-256, file yang tidak cocok dibuang.
 - Cek ulang yang gagal tidak membuang pembaruan yang sudah ditemukan: statusnya tetap `AVAILABLE` dan pesannya tampil di panel.
@@ -160,6 +170,14 @@ Semua kode agy sudah dibaca, dan yang perlu sudah diperbaiki. Tugas aslinya ada 
 - `video_ids` harus angka di JSON, maksimal 5 per permintaan. ID 64-bit jangan pernah lewat `Double`.
 - Link Bagikan `shortdrama.tiktok.com/t/...` berujung ke halaman TikTok biasa. ID videonya bisa berupa cuplikan yang tidak ada di daftar episode, tetapi tetap memberi `collection_id`.
 
+**FreeReels** (`apiv2.free-reels.com`, tidak resmi, bisa berubah kapan saja)
+- Kesalahan datang dengan HTTP 200: sesi habis berupa `code` 401, dan drama yang tidak ada berupa `data` kosong.
+- Link Bagikan berujung ke `m.mydramawave.com/free-app/share/episode/<id>`. Walaupun jalurnya bernama `episode`, isinya ID drama. Query-nya memuat ID pembagi, jadi dibuang.
+- Dubbing hanya terlihat di master playlist (`TYPE=AUDIO`, `NAME="id-ID"`). `-f bv*+ba/b` mengambil suara asli walaupun dubbing ada; pakai `ba[format_id$=id-ID]`.
+- SRT dimasukkan sebagai `data` di `info.json`. Jika diberi `url` dan gagal, yt-dlp membaca ulang link lalu selesai tanpa subtitle dan tanpa error.
+- `--merge-output-format` harus `mp4`. Nilai `mp4/mkv` menghasilkan MKV.
+- Media3 punya ejaan sendiri untuk bahasa Indonesia. Bandingkan `Format.language` dengan `Util.normalizeLanguageCode("id")`, bukan dengan `"id"`.
+
 **Lainnya**
 - Material memilih warna teks dari nilai warna latarnya. Di `Theme.kt`, `surfaceVariant` dan `surfaceContainer` harus berbeda; jika sama, judul di dalam kartu ikut menjadi abu-abu.
 - Kompilasi memakai `compileSdk` 37.2 dengan build-tools 36.1.0, dan Gradle 9.9.4 dengan JDK 21.
@@ -168,7 +186,13 @@ Semua kode agy sudah dibaca, dan yang perlu sudah diperbaiki. Tugas aslinya ada 
 
 ## Menguji di HP
 
-Uji alur lengkap tanpa mengambil alih layar. Pilihan: `pinedrama, youtube, 1080, audio, resolve, tiktokfoto, tiktok, instagram, carousel, batal`. Semua file uji dihapus lagi.
+Selain HP, ada emulator khusus `Simpanin_32GB` (Android 16) di SSD eksternal pemilik. SSD harus terpasang:
+
+```bash
+~/Library/Android/sdk/emulator/emulator -avd Simpanin_32GB -no-snapshot
+```
+
+Uji alur lengkap tanpa mengambil alih layar. Pilihan: `pinedrama, freereels, youtube, 1080, audio, resolve, tiktokfoto, tiktok, instagram, carousel, batal`. Semua file uji dihapus lagi.
 
 ```bash
 adb shell am instrument -w -e links tiktok,instagram com.downloader.app.debug.test/androidx.test.runner.AndroidJUnitRunner
@@ -179,6 +203,7 @@ Cara lain adalah membuka ikon "Uji Simpanin" dari versi debug.
 ## Rilis
 
 - `downloader-release.keystore` dan `keystore.properties` hanya ada di mesin pemilik dan diabaikan git. Tanpa keduanya, APK baru tidak bisa dipasang sebagai pembaruan. Jangan dibuat ulang jika sudah ada.
+- `local.properties` harus berisi `freereels.signKey` sebelum membuat APK rilis, dan perlu ikut dicadangkan. Tanpa itu, APK-nya menolak link FreeReels.
 - Naikkan `versionCode` dan `versionName` di `app/build.gradle.kts` sebelum membuat rilis baru.
 - Repo publik dan proyek ini berlisensi GPL-3.0, mengikuti `youtubedl-android`. APK dibagikan lewat GitHub Releases dengan tag `v<versionName>`, dan harus di-build dari commit yang diberi tag supaya kode sumbernya cocok.
 
