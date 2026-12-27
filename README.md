@@ -50,7 +50,7 @@ Requires Android 10 or newer. There is no Play Store version.
 2. Download the `arm64-v8a` APK for almost any recent phone, or `armeabi-v7a` for older ones.
 3. Open the file and allow installs from that source if Android asks.
 
-From version 1.2.0, you can check for and install updates in **Pengaturan > Pembaruan Simpanin**. It checks when you open that page and does not send notifications. From an older version, install the newer APK over the old one. Do not uninstall first, because that deletes your history and any files stored inside the app.
+From version 1.2.0, you can check for and install updates in **Pengaturan > Pembaruan**. It checks when you open that page and does not send notifications. From an older version, install the newer APK over the old one. Do not uninstall first, because that deletes your history and any files stored inside the app.
 
 The APK is close to 60 MB because it carries its own Python and FFmpeg.
 

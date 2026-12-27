@@ -48,7 +48,7 @@ Butuh Android 10 ke atas. Aplikasi ini tidak ada di Play Store.
 2. Unduh APK `arm64-v8a` untuk hampir semua HP sekarang, atau `armeabi-v7a` untuk HP lama.
 3. Buka filenya, lalu izinkan pemasangan dari sumber itu jika diminta Android.
 
-Mulai versi 1.2.0, pembaruan bisa dicek dan dipasang dari **Pengaturan > Pembaruan Simpanin**. Pengecekan berjalan saat halaman itu dibuka, tanpa pemberitahuan otomatis. Dari versi yang lebih lama, pasang APK baru langsung di atasnya. Jangan uninstall dulu, karena riwayat dan file yang disimpan di dalam aplikasi ikut terhapus.
+Mulai versi 1.2.0, pembaruan bisa dicek dan dipasang dari **Pengaturan > Pembaruan**. Pengecekan berjalan saat halaman itu dibuka, tanpa pemberitahuan otomatis. Dari versi yang lebih lama, pasang APK baru langsung di atasnya. Jangan uninstall dulu, karena riwayat dan file yang disimpan di dalam aplikasi ikut terhapus.
 
 Ukuran APK hampir 60 MB karena membawa Python dan FFmpeg sendiri.
 
