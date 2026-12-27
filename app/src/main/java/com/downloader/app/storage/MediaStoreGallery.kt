@@ -6,7 +6,6 @@ import android.content.Context
 import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
-import com.downloader.app.core.MediaKind
 import com.downloader.app.core.MediaMeta
 import com.downloader.app.core.StoredMedia
 import com.downloader.app.core.link.sanitizeFileName
@@ -18,7 +17,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 
-internal class MediaStoreGallery(context: Context) {
+/** Shared files in Download/Simpanin, which needs no permission. */
+internal class MediaStoreGallery(context: Context) : MediaPlace {
     private val resolver: ContentResolver = context.contentResolver
 
     suspend fun write(
@@ -26,7 +26,7 @@ internal class MediaStoreGallery(context: Context) {
         mimeType: String,
         writer: suspend (OutputStream) -> Long,
     ): StoredMedia {
-        val collection = collectionFor(meta.kind)
+        val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
         val cleanBase = sanitizeFileName(meta.fileName)
         val cleanExt = MediaMimeTypes.normalizeExtension(meta.extension)
         val values = ContentValues().apply {
@@ -71,19 +71,19 @@ internal class MediaStoreGallery(context: Context) {
         }
     }
 
-    fun openInputStream(uriString: String): InputStream {
+    override fun openInputStream(uriString: String): InputStream {
         val uri = parseContentUri(uriString)
             ?: throw FileNotFoundException("Invalid gallery URI: $uriString")
         return resolver.openInputStream(uri)
             ?: throw FileNotFoundException("Failed to open gallery URI: $uriString")
     }
 
-    fun delete(uriString: String) {
+    override fun delete(uriString: String) {
         val uri = parseContentUri(uriString) ?: return
         deleteQuietly(uri)
     }
 
-    fun deleteStrictly(uriString: String) {
+    override fun deleteStrictly(uriString: String) {
         val uri = parseContentUri(uriString)
             ?: throw IOException("Invalid gallery URI: $uriString")
         val deleted = resolver.delete(uri, null, null)
@@ -92,7 +92,7 @@ internal class MediaStoreGallery(context: Context) {
         }
     }
 
-    fun exists(uriString: String): Boolean {
+    override fun exists(uriString: String): Boolean {
         val uri = parseContentUri(uriString) ?: return false
         return try {
             resolver.query(uri, arrayOf(MediaStore.MediaColumns._ID), null, null, null)?.use { cursor ->
@@ -124,24 +124,11 @@ internal class MediaStoreGallery(context: Context) {
         return uri.takeIf { it.scheme == ContentResolver.SCHEME_CONTENT }
     }
 
-    private fun collectionFor(kind: MediaKind): Uri = when (kind) {
-        MediaKind.VIDEO -> MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-        MediaKind.IMAGE -> MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-        MediaKind.AUDIO -> MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-    }
+    private fun relativePathFor(meta: MediaMeta): String =
+        (listOf(Environment.DIRECTORY_DOWNLOADS, "Simpanin") + subFolders(meta)).joinToString("/")
 
-    private fun relativePathFor(meta: MediaMeta): String {
-        val root = when (meta.kind) {
-            MediaKind.VIDEO -> Environment.DIRECTORY_MOVIES
-            MediaKind.IMAGE -> Environment.DIRECTORY_PICTURES
-            MediaKind.AUDIO -> Environment.DIRECTORY_MUSIC
-        }
-        val platformLabel = sanitizeFileName(meta.platform.label)
-        val cleanFolder = sanitizeFolder(meta.folder)
-        return if (cleanFolder != null) {
-            "$root/Simpanin/$platformLabel/$cleanFolder"
-        } else {
-            "$root/Simpanin/$platformLabel"
-        }
+    companion object {
+        /** Until version 1.3.0 files went to Movies, Pictures and Music instead. */
+        fun isInDownloads(uriString: String) = Uri.parse(uriString).pathSegments.contains("downloads")
     }
 }

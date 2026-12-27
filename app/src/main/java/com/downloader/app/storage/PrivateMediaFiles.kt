@@ -16,7 +16,7 @@ import java.io.OutputStream
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 
-internal class PrivateMediaFiles(private val context: Context) {
+internal class PrivateMediaFiles(private val context: Context) : MediaPlace {
     private val authority = "${context.packageName}.files"
 
     suspend fun write(
@@ -59,13 +59,13 @@ internal class PrivateMediaFiles(private val context: Context) {
         }
     }
 
-    fun openInputStream(uriString: String): InputStream {
+    override fun openInputStream(uriString: String): InputStream {
         val file = resolveFile(uriString)
             ?: throw FileNotFoundException("Invalid private media URI: $uriString")
         return FileInputStream(file)
     }
 
-    fun delete(uriString: String) {
+    override fun delete(uriString: String) {
         val file = try {
             resolveFile(uriString)
         } catch (e: CancellationException) {
@@ -79,7 +79,7 @@ internal class PrivateMediaFiles(private val context: Context) {
         }
     }
 
-    fun deleteStrictly(uriString: String) {
+    override fun deleteStrictly(uriString: String) {
         val file = resolveFile(uriString)
             ?: throw IOException("Invalid private media URI: $uriString")
         if (file.exists() && !file.delete()) {
@@ -87,7 +87,7 @@ internal class PrivateMediaFiles(private val context: Context) {
         }
     }
 
-    fun exists(uriString: String): Boolean = try {
+    override fun exists(uriString: String): Boolean = try {
         resolveFile(uriString)?.isFile == true
     } catch (e: CancellationException) {
         throw e
@@ -100,11 +100,8 @@ internal class PrivateMediaFiles(private val context: Context) {
         return File(base, MEDIA_DIR_NAME)
     }
 
-    private fun targetDirectory(mediaRoot: File, meta: MediaMeta): File {
-        val platformDir = File(mediaRoot, sanitizeFileName(meta.platform.label))
-        val cleanFolder = sanitizeFolder(meta.folder)
-        return if (cleanFolder != null) File(platformDir, cleanFolder) else platformDir
-    }
+    private fun targetDirectory(mediaRoot: File, meta: MediaMeta): File =
+        subFolders(meta).fold(mediaRoot, ::File)
 
     private fun ensureDirectory(dir: File) {
         if (!dir.isDirectory && !dir.mkdirs() && !dir.isDirectory) {

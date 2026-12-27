@@ -1,6 +1,7 @@
 package com.downloader.app.storage
 
 import android.content.Context
+import android.net.Uri
 import com.downloader.app.core.MediaMeta
 import com.downloader.app.core.MediaStorage
 import com.downloader.app.core.StoredMedia
@@ -12,9 +13,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 
-class AndroidMediaStorage(context: Context) : MediaStorage {
+/** [pickedTree] gives the folder the user picked for shared files, or null for Download/Simpanin. */
+class AndroidMediaStorage(
+    context: Context,
+    private val pickedTree: suspend () -> String? = { null },
+) : MediaStorage {
     private val appContext = context.applicationContext
     private val gallery = MediaStoreGallery(appContext)
+    private val picked = PickedFolder(appContext)
     private val privateFiles = PrivateMediaFiles(appContext)
 
     override suspend fun save(temp: File, meta: MediaMeta, toGallery: Boolean): StoredMedia =
@@ -39,14 +45,9 @@ class AndroidMediaStorage(context: Context) : MediaStorage {
             if (media.inGallery == toGallery) return@withContext media
 
             try {
-                val mimeType = media.mimeType.ifBlank {
-                    MediaMimeTypes.fromExtension(media.meta.extension)
-                }
-                val copied = writeToDestination(media.meta, mimeType, toGallery) { output ->
-                    copyFrom(media, output)
-                }
+                val copied = copy(media, toGallery)
                 try {
-                    deleteStrictly(media)
+                    placeOf(media).deleteStrictly(media.uri)
                 } catch (e: Throwable) {
                     withContext(NonCancellable) {
                         deleteQuietly(copied)
@@ -59,25 +60,47 @@ class AndroidMediaStorage(context: Context) : MediaStorage {
             }
         }
 
-    override suspend fun delete(media: StoredMedia): Unit = withContext(Dispatchers.IO) {
-        if (media.inGallery) {
-            gallery.delete(media.uri)
-        } else {
-            privateFiles.delete(media.uri)
+    override suspend fun isInCurrentFolder(media: StoredMedia): Boolean = withContext(Dispatchers.IO) {
+        if (!media.inGallery) return@withContext true
+        val tree = usableTree()
+        if (tree != null) picked.contains(tree, media.uri) else MediaStoreGallery.isInDownloads(media.uri)
+    }
+
+    override suspend fun copyToCurrentFolder(media: StoredMedia): StoredMedia = withContext(Dispatchers.IO) {
+        try {
+            copy(media, toGallery = true)
+        } catch (e: Throwable) {
+            throw mapStorageError(e)
         }
+    }
+
+    override suspend fun delete(media: StoredMedia): Unit = withContext(Dispatchers.IO) {
+        placeOf(media).delete(media.uri)
     }
 
     override suspend fun exists(media: StoredMedia): Boolean = withContext(Dispatchers.IO) {
         try {
-            if (media.inGallery) {
-                gallery.exists(media.uri)
-            } else {
-                privateFiles.exists(media.uri)
-            }
+            placeOf(media).exists(media.uri)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
             false
+        }
+    }
+
+    private fun placeOf(media: StoredMedia): MediaPlace = when {
+        !media.inGallery -> privateFiles
+        PickedFolder.isDocument(Uri.parse(media.uri)) -> picked
+        else -> gallery
+    }
+
+    /** A folder that was deleted in the meantime must not fail every download. */
+    private suspend fun usableTree(): String? = pickedTree()?.takeIf(picked::isUsable)
+
+    private suspend fun copy(media: StoredMedia, toGallery: Boolean): StoredMedia {
+        val mimeType = media.mimeType.ifBlank { MediaMimeTypes.fromExtension(media.meta.extension) }
+        return writeToDestination(media.meta, mimeType, toGallery) { output ->
+            placeOf(media).openInputStream(media.uri).use { copyCancellable(it, output) }
         }
     }
 
@@ -86,36 +109,15 @@ class AndroidMediaStorage(context: Context) : MediaStorage {
         mimeType: String,
         toGallery: Boolean,
         writer: suspend (OutputStream) -> Long,
-    ): StoredMedia = if (toGallery) {
-        gallery.write(meta, mimeType, writer)
-    } else {
-        privateFiles.write(meta, mimeType, writer)
-    }
-
-    private suspend fun copyFrom(media: StoredMedia, output: OutputStream): Long {
-        val input = if (media.inGallery) {
-            gallery.openInputStream(media.uri)
-        } else {
-            privateFiles.openInputStream(media.uri)
-        }
-        return input.use { copyCancellable(it, output) }
-    }
-
-    private fun deleteStrictly(media: StoredMedia) {
-        if (media.inGallery) {
-            gallery.deleteStrictly(media.uri)
-        } else {
-            privateFiles.deleteStrictly(media.uri)
-        }
+    ): StoredMedia {
+        if (!toGallery) return privateFiles.write(meta, mimeType, writer)
+        val tree = usableTree() ?: return gallery.write(meta, mimeType, writer)
+        return picked.write(tree, meta, mimeType, writer)
     }
 
     private fun deleteQuietly(media: StoredMedia) {
         try {
-            if (media.inGallery) {
-                gallery.delete(media.uri)
-            } else {
-                privateFiles.delete(media.uri)
-            }
+            placeOf(media).delete(media.uri)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {

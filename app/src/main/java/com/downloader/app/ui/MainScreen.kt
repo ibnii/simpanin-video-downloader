@@ -33,6 +33,7 @@ import com.downloader.app.core.Platform
 import com.downloader.app.ui.collection.CollectionScreen
 import com.downloader.app.ui.common.LocalBottomBarSpace
 import com.downloader.app.ui.downloads.DownloadsScreen
+import com.downloader.app.ui.folder.FolderQuestion
 import com.downloader.app.ui.home.HomeScreen
 import com.downloader.app.ui.settings.SettingsScreen
 import com.downloader.app.ui.status.StatusScreen
@@ -64,6 +65,7 @@ fun MainScreen(container: AppContainer, sharedText: String?, onSharedTextUsed: (
         }
     }
     LaunchedEffect(sharedText) { if (sharedText != null) tab = Tab.HOME }
+    FolderQuestion(container, showMessage)
     // Registered before the tabs, so their own handlers win.
     BackHandler(enabled = tab != Tab.HOME) { tab = Tab.HOME }
     val showTabs = !(tab == Tab.HOME && homeFocused) && !(tab == Tab.SETTINGS && updateOpen)

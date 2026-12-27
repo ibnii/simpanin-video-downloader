@@ -1,0 +1,30 @@
+package com.downloader.app.data
+
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import com.downloader.app.core.AppSettings
+import java.io.File
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class DownloadFolderSettingTest {
+    @get:Rule
+    val folder = TemporaryFolder()
+
+    @Test
+    fun `turning the question down is remembered as an answer`() = runTest {
+        val settings = DataStoreSettingsRepository(
+            PreferenceDataStoreFactory.create(scope = backgroundScope) { File(folder.root, "test.preferences_pb") },
+        )
+        assertEquals(AppSettings(), settings.settings.first())
+
+        settings.setDownloadFolder("content://tree/a")
+        assertEquals(AppSettings(downloadFolder = "content://tree/a", isFolderAsked = true), settings.settings.first())
+
+        settings.setDownloadFolder(null)
+        assertEquals(AppSettings(downloadFolder = null, isFolderAsked = true), settings.settings.first())
+    }
+}

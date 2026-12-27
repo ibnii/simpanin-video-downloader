@@ -8,13 +8,13 @@ Versi 1.2.0: tampilan memakai arah "Rapi", dengan mode gelap berpalet GitHub, ta
 
 Versi 1.3.0: desain ulang Unduh, Koleksi, Riwayat, Pengaturan, Pembaruan, dan pemilih episode, navbar kapsul, logo "Saku" dengan splash screen, dan APK yang dikecilkan dengan R8. Sebagian besar layar barunya belum dicoba di HP; lihat "Belum diuji".
 
-**Setelah 1.3.0 (belum dirilis):** pemutar video di dalam aplikasi (`ui/player/`).
+**Setelah 1.3.0 (belum dirilis):** pemutar video di dalam aplikasi (`ui/player/`). Semua unduhan yang masuk galeri sekarang ada di satu folder: folder pilihan pengguna, atau `Download/Simpanin`.
 
 ## Keadaan sekarang
 
 Semua fase di `PLAN.md` selesai. APK rilis dibuat di `dist/` (tidak masuk git). HP uji pemilik adalah Xiaomi 23049PCD8G dengan Android 15; versi rilis dengan R8 (dari sebelum 1.3.0, masih bernomor 1.2.0) terpasang di sana sejak 27 Desember 2026.
 
-Lolos: 115 tes unit. 17 tes instrumentasi (Room, DataStore, penyimpanan) lolos di HP sebelum layar dibuat, dan belum diulang sejak paket debug menjadi `com.downloader.app.debug`.
+Lolos: 121 tes unit. 17 tes instrumentasi (Room, DataStore, penyimpanan) lolos di HP sebelum layar dibuat, dan belum diulang sejak paket debug menjadi `com.downloader.app.debug`.
 
 ### Terbukti di HP
 
@@ -34,6 +34,7 @@ Warna gelap baru (latar GitHub, satu aksen biru `#79B8FF`, kolom dan chip berupa
 
 ### Belum diuji
 
+- Satu folder unduhan (`storage/PickedFolder.kt`, `download/LibraryMover.kt`, `ui/folder/`). Logikanya lolos di Mac dengan penyedia dokumen tiruan, tetapi belum pernah memakai pemilih folder Android yang asli. Yang perlu dicoba di HP: pertanyaan saat pertama dibuka, membuat dan memilih folder `Simpanin`, menolaknya (harus ke `Download/Simpanin`), hasilnya muncul di galeri, memutar dan membagikan file, menghapus foldernya, dan tombol "Pindahkan ke folder ini".
 - Pemutar video (`ui/player/`): PineDrama digeser per episode seperti TikTok, video lain memakai ketuk dua kali untuk lompat 5 detik seperti YouTube. Lolos tes unit, dan geseran, ketukan, serta tampilannya dicoba lewat Robolectric di Mac. **Video sungguhan belum pernah diputar**, karena Robolectric tidak punya dekoder. Yang perlu dicoba di HP: gambar dan suara, kelancaran saat geser, lanjut dari posisi terakhir, putar layar, unduh episode dari halaman "belum diunduh", dan TalkBack.
 - Halaman Unduh yang baru (`ui/home/`, `download/LinkQueue.kt`): tombol "Tempel link" di atas navbar langsung mengunduh dengan kualitas bawaan, bagian kanannya mengatur kualitas dan galeri untuk unduhan berikutnya, dan kualitas unduhan yang berjalan bisa diganti dari barisnya. Lolos tes unit serta dilihat dan ditekan lewat Robolectric di Mac (terang, gelap, lanskap, huruf 200%), belum di HP. Yang perlu dicoba di HP: tempel beberapa link berturut-turut, ganti kualitas saat berjalan, Bagikan dari aplikasi lain, album, dan PineDrama.
 - Riwayat yang dirapikan (`ui/downloads/`): bagian Berjalan, Gagal, Dibatalkan, dan Selesai (tiga teratas), tombol "Coba lagi semua" dan "Bersihkan" di judul bagian, serta episode drama sebagai kisi angka yang membuka lembar pilihan. Lolos tes unit serta dilihat dan ditekan lewat Robolectric di Mac (terang, gelap, lanskap, huruf 200%), belum di HP dan belum dicoba dengan TalkBack.
@@ -62,7 +63,7 @@ link → parseLink → LinkQueue → AppContainer.resolve (LinkExpander → extr
 | `core/` | Kontrak, model, `DownloadSpecs` | Claude |
 | `core/link/` | Pengenal link, pembersih nama file | agy A4 |
 | `data/` | Room dan DataStore | agy A1 |
-| `storage/` | MediaStore dan folder pribadi | agy A2 |
+| `storage/` | MediaStore, folder pilihan, dan folder pribadi | agy A2 |
 | `whatsapp/` | Folder status lewat SAF | agy A3 |
 | `extractor/` | yt-dlp dan PineDrama | Claude |
 | `download/` | Antrean, worker, notifikasi | Claude |
@@ -92,6 +93,10 @@ Semua kode agy sudah dibaca, dan yang perlu sudah diperbaiki. Tugas aslinya ada 
 - Bentuk file di Koleksi tidak disimpan. Lebarnya dibaca dari gambar yang sudah dimuat (`onAspectRatio` di `MediaThumbnail`), dan sebelum itu memakai tebakan per platform.
 - "Rentang" dan tekan lama di pemilih episode melewati episode yang sudah ada atau sedang diunduh, karena antrean tidak menyaring duplikat. Menekan episode itu langsung tetap memilihnya, untuk mengunduh ulang.
 - Pemilih di Unduh (episode dan album) mengatur sendiri jarak bilah statusnya; `MainScreen` tidak menambahkannya saat `homeFocused`.
+- Folder di memori utama hanya bisa dipakai lewat pemilih folder Android (SAF). Izin akses semua file sengaja tidak dipakai. Izin folder lama tidak pernah dilepas, karena file di dalamnya masih ada di Koleksi.
+- `StoredMedia.inGallery` berarti "di folder bersama": MediaStore (`Download/Simpanin`, atau `Movies`/`Pictures`/`Music` untuk file dari 1.3.0 ke bawah) atau folder pilihan. Tempatnya dibedakan dari URI-nya.
+- File ditulis ke folder pilihan dengan nama tersembunyi `.<uuid>.part`, lalu diganti namanya di bawah kunci, karena Android tidak menjaga nama yang sama dari dua unduhan bersamaan. Jika proses mati di tengah, file `.part` itu tertinggal.
+- Pemindahan file lama menyalin dulu, memperbarui catatan, baru menghapus aslinya. Folder lama yang kosong tidak ikut dihapus.
 - "Bersihkan" di Riwayat hanya menghapus catatan yang gagal atau dibatalkan. Episode selesai dari drama di bagian yang sama tidak ikut terhapus.
 - "Coba lagi" di Riwayat hanya muncul jika `canRetry()`, jadi konten privat atau terkunci hanya bisa dihapus dari daftar.
 - "Hapus semua episode" di Koleksi hanya menghapus yang sudah selesai. Episode yang menunggu atau gagal tetap di Riwayat.

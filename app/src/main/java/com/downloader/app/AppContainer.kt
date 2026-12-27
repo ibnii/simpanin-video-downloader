@@ -17,6 +17,7 @@ import com.downloader.app.data.DataStoreSettingsRepository
 import com.downloader.app.data.RoomDownloadRepository
 import com.downloader.app.download.DownloadManager
 import com.downloader.app.download.DownloadRunner
+import com.downloader.app.download.LibraryMover
 import com.downloader.app.download.LinkQueue
 import com.downloader.app.extractor.LinkExpander
 import com.downloader.app.extractor.pinedrama.PineDramaExtractor
@@ -32,6 +33,7 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 
@@ -46,7 +48,7 @@ class AppContainer(context: Context) {
     val settings: SettingsRepository = DataStoreSettingsRepository(context)
     val playback: PlaybackStore = DataStorePlaybackStore(context)
     val downloads: DownloadRepository = RoomDownloadRepository(AppDatabase.create(context))
-    val storage: MediaStorage = AndroidMediaStorage(context)
+    val storage: MediaStorage = AndroidMediaStorage(context) { settings.settings.first().downloadFolder }
     val statuses: WhatsAppStatusSource = SafWhatsAppStatusSource(context)
     val engine = YtDlpEngine(context)
 
@@ -61,6 +63,7 @@ class AppContainer(context: Context) {
 
     val runner = DownloadRunner(downloads, storage, extractors, File(context.cacheDir, "work"))
     val manager = DownloadManager(context, downloads, storage, settings, runner)
+    val mover = LibraryMover(scope, downloads, storage, settings)
 
     /** Completes once leftovers of a previous process are queued again. Workers wait for it. */
     val ready = scope.launch { downloads.requeueInterrupted() }

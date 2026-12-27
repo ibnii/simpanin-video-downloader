@@ -1,5 +1,6 @@
 package com.downloader.app.storage
 
+import com.downloader.app.core.MediaMeta
 import com.downloader.app.core.link.sanitizeFileName
 import java.io.InputStream
 import java.io.OutputStream
@@ -12,6 +13,10 @@ internal fun sanitizeFolder(folder: String?): String? {
     val raw = folder?.takeIf { it.isNotBlank() } ?: return null
     return sanitizeFileName(raw).takeIf { it.isNotBlank() }
 }
+
+/** Folders below the root: the platform, then the drama if there is one. */
+internal fun subFolders(meta: MediaMeta): List<String> =
+    listOfNotNull(sanitizeFileName(meta.platform.label), sanitizeFolder(meta.folder))
 
 internal fun formatFileName(baseName: String, extension: String, suffix: Int = 0): String {
     val indexedBase = if (suffix > 0) "$baseName ($suffix)" else baseName

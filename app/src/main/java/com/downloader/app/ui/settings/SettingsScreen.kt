@@ -55,6 +55,9 @@ import com.downloader.app.ui.common.ScreenTitle
 import com.downloader.app.ui.common.SectionTitle
 import com.downloader.app.ui.common.TitledSheet
 import com.downloader.app.ui.common.VIDEO_HEIGHTS
+import com.downloader.app.ui.folder.FolderInfo
+import com.downloader.app.ui.folder.FolderSheet
+import com.downloader.app.ui.folder.rememberFolderInfo
 import com.downloader.app.ui.update.UpdateScreen
 import com.downloader.app.ui.update.UpdateStatus
 import com.downloader.app.ui.update.rememberUpdateViewModel
@@ -113,8 +116,13 @@ fun SettingsScreen(
         return
     }
 
+    val folder = rememberFolderInfo(state.settings)
+    var folderOpen by rememberSaveable { mutableStateOf(false) }
+    if (folderOpen && folder != null) FolderSheet(container, folder, showMessage, { folderOpen = false })
     SettingsContent(
         state = state,
+        folder = folder,
+        onOpenFolder = { folderOpen = true },
         appVersion = container.versionName,
         updateAvailable = updateState.status == UpdateStatus.AVAILABLE,
         onOpenUpdate = { onUpdateOpenChange(true) },
@@ -131,6 +139,8 @@ private enum class SettingsSheet { GALLERY, QUALITY, THEME }
 @Composable
 private fun SettingsContent(
     state: SettingsUiState,
+    folder: FolderInfo?,
+    onOpenFolder: () -> Unit,
     appVersion: String,
     updateAvailable: Boolean,
     onOpenUpdate: () -> Unit,
@@ -152,6 +162,8 @@ private fun SettingsContent(
         if (settings == null) return@Column
 
         SettingsGroup("Unduhan") {
+            LinkRow("Folder unduhan", folder?.summary.orEmpty(), onOpenFolder, highlighted = folder?.isMissing == true)
+            HorizontalDivider()
             LinkRow("Simpan ke galeri", gallerySummary(settings.galleryPlatforms), { sheet = SettingsSheet.GALLERY })
             HorizontalDivider()
             LinkRow("Kualitas video utama", "${settings.preferredHeight}p", { sheet = SettingsSheet.QUALITY })
@@ -380,6 +392,9 @@ internal fun gallerySummary(selected: Set<Platform>): String {
     }
 }
 
+private val FolderInfo.summary: String
+    get() = if (isMissing) "$label tidak bisa dibuka" else label
+
 private val ThemeMode.label: String
     get() = when (this) {
         ThemeMode.SYSTEM -> "Ikuti sistem"
@@ -402,6 +417,8 @@ private fun PreviewSettings(mode: ThemeMode) = DownloaderTheme(mode) {
     Surface {
         SettingsContent(
             state = SettingsUiState(settings = AppSettings(galleryPlatforms = Platform.entries.toSet() - Platform.PINEDRAMA)),
+            folder = FolderInfo("Simpanin", isPicked = true, isMissing = false),
+            onOpenFolder = {},
             appVersion = "1.2.0",
             updateAvailable = false,
             onOpenUpdate = {},

@@ -68,6 +68,12 @@ class DataStoreSettingsRepository internal constructor(
         }
     }
 
+    override suspend fun setDownloadFolder(uri: String?) {
+        dataStore.edit { preferences ->
+            preferences[Keys.DOWNLOAD_FOLDER] = uri.orEmpty()
+        }
+    }
+
     private fun Preferences.toAppSettings(): AppSettings {
         // Store disabled platforms so newly added Platform entries default to enabled.
         val disabledPlatforms = this[Keys.DISABLED_GALLERY_PLATFORMS]
@@ -85,6 +91,8 @@ class DataStoreSettingsRepository internal constructor(
                 ?: DEFAULT_SETTINGS.preferredHeight,
             wifiOnly = this[Keys.WIFI_ONLY] ?: DEFAULT_SETTINGS.wifiOnly,
             theme = theme,
+            downloadFolder = this[Keys.DOWNLOAD_FOLDER]?.ifEmpty { null },
+            isFolderAsked = Keys.DOWNLOAD_FOLDER in this,
         )
     }
 
@@ -93,6 +101,9 @@ class DataStoreSettingsRepository internal constructor(
         val PREFERRED_HEIGHT = intPreferencesKey("preferred_height")
         val WIFI_ONLY = booleanPreferencesKey("wifi_only")
         val THEME = stringPreferencesKey("theme")
+
+        /** Empty when the user turned the folder question down. */
+        val DOWNLOAD_FOLDER = stringPreferencesKey("download_folder")
     }
 
     private companion object {

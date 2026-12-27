@@ -1,0 +1,145 @@
+package com.downloader.app.storage
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.DocumentsContract
+import android.provider.DocumentsContract.Document
+import com.downloader.app.core.MediaMeta
+import com.downloader.app.core.StoredMedia
+import com.downloader.app.core.link.sanitizeFileName
+import com.downloader.app.whatsapp.EXTERNAL_STORAGE_AUTHORITY
+import java.io.FileNotFoundException
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
+import java.util.UUID
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+/** Shared files in a folder the user picked, such as Simpanin next to DCIM and Download. */
+internal class PickedFolder(context: Context) : MediaPlace {
+    private val resolver = context.contentResolver
+
+    /**
+     * Android checks whether a name is free before it uses it, but not in one step. Without this, two downloads
+     * that finish together could create a folder twice or overwrite each other.
+     */
+    private val nameLock = Mutex()
+
+    /**
+     * Keeps the access Android just gave. False for a folder that is not on the phone or its SD card.
+     * Access to earlier folders is kept as well, because their files are still in the library.
+     */
+    fun accept(tree: Uri): Boolean {
+        if (tree.authority != EXTERNAL_STORAGE_AUTHORITY) return false
+        return try {
+            resolver.takePersistableUriPermission(
+                tree,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+            )
+            true
+        } catch (_: SecurityException) {
+            false
+        }
+    }
+
+    /** False once the folder is deleted or its access is taken away. */
+    fun isUsable(tree: String): Boolean {
+        val uri = Uri.parse(tree)
+        return resolver.persistedUriPermissions.any { it.uri == uri && it.isWritePermission } && exists(rootOf(uri).toString())
+    }
+
+    fun contains(tree: String, uriString: String): Boolean {
+        val uri = Uri.parse(uriString)
+        return isDocument(uri) && DocumentsContract.getTreeDocumentId(uri) == DocumentsContract.getTreeDocumentId(Uri.parse(tree))
+    }
+
+    suspend fun write(
+        tree: String,
+        meta: MediaMeta,
+        mimeType: String,
+        writer: suspend (OutputStream) -> Long,
+    ): StoredMedia {
+        val folder = nameLock.withLock {
+            subFolders(meta).fold(rootOf(Uri.parse(tree))) { parent, name -> findFolder(parent, name) ?: create(parent, Document.MIME_TYPE_DIR, name) }
+        }
+        // Hidden until it is complete, so the gallery never shows half a video.
+        var file = create(folder, PART_MIME_TYPE, ".${UUID.randomUUID()}.part")
+        try {
+            val sizeBytes = resolver.openOutputStream(file, "w")?.use { writer(it) }
+                ?: throw IOException("Failed to open output stream for $file")
+            val name = formatFileName(sanitizeFileName(meta.fileName), MediaMimeTypes.normalizeExtension(meta.extension))
+            // Android adds a number when the name is taken.
+            file = nameLock.withLock { DocumentsContract.renameDocument(resolver, file, name) } ?: throw IOException("Failed to name $file")
+            return StoredMedia(file.toString(), inGallery = true, sizeBytes, mimeType, meta)
+        } catch (e: Throwable) {
+            withContext(NonCancellable) { delete(file.toString()) }
+            throw e
+        }
+    }
+
+    override fun openInputStream(uriString: String): InputStream =
+        resolver.openInputStream(Uri.parse(uriString)) ?: throw FileNotFoundException("Failed to open $uriString")
+
+    override fun delete(uriString: String) {
+        try {
+            DocumentsContract.deleteDocument(resolver, Uri.parse(uriString))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Already removed, or its folder is.
+        }
+    }
+
+    override fun deleteStrictly(uriString: String) {
+        delete(uriString)
+        if (exists(uriString)) throw IOException("Failed to delete $uriString")
+    }
+
+    override fun exists(uriString: String): Boolean = try {
+        resolver.query(Uri.parse(uriString), arrayOf(Document.COLUMN_DOCUMENT_ID), null, null, null)?.use { it.moveToFirst() } ?: false
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        false
+    }
+
+    private fun rootOf(tree: Uri): Uri =
+        DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+
+    private fun create(parent: Uri, mimeType: String, name: String): Uri =
+        DocumentsContract.createDocument(resolver, parent, mimeType, name) ?: throw IOException("Failed to create $name in $parent")
+
+    private fun findFolder(parent: Uri, name: String): Uri? {
+        val children = DocumentsContract.buildChildDocumentsUriUsingTree(parent, DocumentsContract.getDocumentId(parent))
+        val columns = arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE)
+        return resolver.query(children, columns, null, null, null)?.use { cursor ->
+            // The phone's storage ignores case, so "Cinta" and "cinta" are one folder.
+            generateSequence { cursor.takeIf { it.moveToNext() } }
+                .firstOrNull { it.getString(2) == Document.MIME_TYPE_DIR && it.getString(1).equals(name, ignoreCase = true) }
+                ?.let { DocumentsContract.buildDocumentUriUsingTree(parent, it.getString(0)) }
+        }
+    }
+
+    companion object {
+        private const val PART_MIME_TYPE = "application/octet-stream"
+
+        /** Opens the picker at the top of the phone's storage. */
+        val START: Uri = DocumentsContract.buildDocumentUri(EXTERNAL_STORAGE_AUTHORITY, "primary:")
+
+        fun isDocument(uri: Uri) = uri.authority == EXTERNAL_STORAGE_AUTHORITY
+
+        fun label(tree: String?): String = folderLabel(tree?.let { DocumentsContract.getTreeDocumentId(Uri.parse(it)) })
+    }
+}
+
+/** Reads a document id such as "primary:Simpanin". Null stands for the folder used without a choice. */
+internal fun folderLabel(documentId: String?): String {
+    if (documentId == null) return "Download/Simpanin"
+    val path = documentId.substringAfter(':').ifEmpty { null }
+    return if (documentId.substringBefore(':') == "primary") path ?: "Memori internal" else listOfNotNull("Kartu SD", path).joinToString("/")
+}

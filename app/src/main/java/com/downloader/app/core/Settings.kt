@@ -11,6 +11,10 @@ data class AppSettings(
     val preferredHeight: Int = 1080,
     val wifiOnly: Boolean = false,
     val theme: ThemeMode = ThemeMode.SYSTEM,
+    /** Tree URI of the folder the user picked for shared files, or null for Download/Simpanin. */
+    val downloadFolder: String? = null,
+    /** Whether the user already picked a folder or turned the question down. */
+    val isFolderAsked: Boolean = false,
 )
 
 interface SettingsRepository {
@@ -19,4 +23,7 @@ interface SettingsRepository {
     suspend fun setPreferredHeight(height: Int)
     suspend fun setWifiOnly(enabled: Boolean)
     suspend fun setTheme(theme: ThemeMode)
+
+    /** Null chooses Download/Simpanin. Either way the user is not asked again. */
+    suspend fun setDownloadFolder(uri: String?)
 }
