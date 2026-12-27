@@ -15,7 +15,12 @@ import kotlinx.serialization.json.JsonObject
 import okhttp3.OkHttpClient
 import java.io.File
 
-class YtDlpExtractor(private val engine: YtDlpEngine, private val http: OkHttpClient) : MediaExtractor {
+/** [preferredHeight] applies to videos in a post, which offer no choice of their own. */
+class YtDlpExtractor(
+    private val engine: YtDlpEngine,
+    private val http: OkHttpClient,
+    private val preferredHeight: suspend () -> Int,
+) : MediaExtractor {
     override val platforms = setOf(Platform.YOUTUBE, Platform.TIKTOK, Platform.INSTAGRAM)
 
     private val cache = MetadataCache(load = ::readMetadata)
@@ -34,9 +39,12 @@ class YtDlpExtractor(private val engine: YtDlpEngine, private val http: OkHttpCl
                 addOption("--no-playlist")
                 videoOptions(selector.height)
             }
-            is Selector.EntryVideo -> fetch(spec, workDir, onProgress) {
-                addOption("--playlist-items", selector.entry + 1)
-                videoOptions(null)
+            is Selector.EntryVideo -> {
+                val height = preferredHeight()
+                fetch(spec, workDir, onProgress) {
+                    addOption("--playlist-items", selector.entry + 1)
+                    videoOptions(height)
+                }
             }
             is Selector.Audio -> fetch(spec, workDir, onProgress) {
                 addOption("--no-playlist")
