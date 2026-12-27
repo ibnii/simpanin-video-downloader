@@ -51,7 +51,9 @@ class ExtractorParsingTest {
                 "bit_rate":[${rate("low", 576, 0, 900)},${rate("hevc", 1080, 1, 800)},${rate("avc", 1080, 0, 700)}]}}}}]}""",
             ),
         )!!
-        assertEquals(listOf("https://avc", "https://default"), video.playUrls)
+        assertEquals(listOf("https://avc", "https://default"), video.playUrls(1080))
+        assertEquals(listOf("https://low", "https://default"), video.playUrls(720))
+        assertEquals("all are too large", listOf("https://low", "https://default"), video.playUrls(360))
         assertEquals("Judul", video.collectionName)
         assertEquals("5", video.collectionId)
         assertNull(PineDramaApi.parseVideo(json("""{"video_list":[]}""")))
