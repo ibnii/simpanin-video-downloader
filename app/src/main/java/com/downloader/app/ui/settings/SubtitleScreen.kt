@@ -51,6 +51,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -154,7 +155,10 @@ internal fun SubtitleScreen(
 
 private enum class ColorPart { TEXT, BACKGROUND }
 
-/** An upright screen in miniature: everything in it, the text included, is as large as in the player times one scale. */
+/** The shape of nearly every drama. */
+private const val DRAMA_ASPECT = 9f / 16
+
+/** An upright screen in miniature, with the black bars a drama gets: everything in it, the text included, is as large as in the player times one scale. */
 @Composable
 private fun SubtitleScene(style: SubtitleStyle, showHint: Boolean, onDrag: (Int) -> Unit, onDragEnd: () -> Unit) {
     val screen = LocalWindowInfo.current.containerSize
@@ -165,17 +169,18 @@ private fun SubtitleScene(style: SubtitleStyle, showHint: Boolean, onDrag: (Int)
         Modifier
             .aspectRatio((shortSide.toFloat() / longSide).coerceIn(0.45f, 0.75f), matchHeightConstraintsFirst = true)
             .clip(MaterialTheme.shapes.large)
-            .drawBehind { drawScene() }
+            .background(Color.Black)
             .clearAndSetSemantics { contentDescription = "Contoh subtitle" },
     ) {
-        val height = constraints.maxHeight
+        val pictureHeight = minOf(constraints.maxHeight.toFloat(), constraints.maxWidth / DRAMA_ASPECT)
         val density = LocalDensity.current
         val miniature = Density(density.density * constraints.maxWidth / shortSide, density.fontScale)
+        Box(Modifier.align(Alignment.Center).aspectRatio(DRAMA_ASPECT).clipToBounds().drawBehind { drawScene() })
         Box(
             Modifier.fillMaxSize().draggable(
                 state = rememberDraggableState { delta ->
                     val range = SubtitleStyle.POSITIONS
-                    exactPosition = (exactPosition - delta * 100 / height)
+                    exactPosition = (exactPosition - delta * 100 / pictureHeight)
                         .coerceIn(range.first.toFloat(), range.last.toFloat())
                     onDrag(exactPosition.roundToInt())
                 },
@@ -185,7 +190,7 @@ private fun SubtitleScene(style: SubtitleStyle, showHint: Boolean, onDrag: (Int)
             ),
         ) {
             CompositionLocalProvider(LocalDensity provides miniature) {
-                SubtitleText("Kamu dari mana saja?", style)
+                SubtitleText("Kamu dari mana saja?", style, DRAMA_ASPECT)
             }
         }
         if (showHint) {
@@ -287,7 +292,7 @@ private fun SubtitleControls(
                             more = { Icon(Icons.Default.KeyboardArrowUp, contentDescription = null) }, moreLabel = "Naikkan teks",
                         )
                         Text(
-                            "Teksnya juga bisa digeser langsung di contoh. Saat layar mendatar, jaraknya setengah dari ini.",
+                            "Dihitung dari tepi bawah gambar video. Teksnya juga bisa digeser langsung di contoh. Saat layar mendatar, jaraknya setengah dari ini.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

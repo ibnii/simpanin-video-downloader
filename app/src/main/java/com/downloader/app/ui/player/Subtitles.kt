@@ -37,24 +37,28 @@ internal fun subtitleText(cues: List<CharSequence?>): String? =
     cues.mapNotNull { it?.trim()?.ifEmpty { null } }.joinToString("\n").ifEmpty { null }
 
 /**
- * Free space below the subtitles, for [percent] of an upright screen. A wide one gets half of that, because it has less
+ * Free space below the subtitles: [percent] of the picture, plus the black bar below it. [aspect] is the width of the
+ * picture over its height, or null when it fills the screen. A wide screen gets half of [percent], because it has less
  * height to spare. The player's controls never move the subtitles: the user wants them exactly where the settings say.
  */
-internal fun subtitleBottom(width: Int, height: Int, percent: Int): Int =
-    (height * percent / if (height > width) 100f else 200f).roundToInt()
+internal fun subtitleBottom(width: Int, height: Int, aspect: Float?, percent: Int): Int {
+    val picture = if (aspect == null) height.toFloat() else minOf(height.toFloat(), width / aspect)
+    val bar = (height - picture) / 2
+    return (bar + picture * percent / if (height > width) 100 else 200).roundToInt()
+}
 
 /**
- * Fills the screen and puts [text] where [style] says. Takes no touches, so the picture below still gets them. Draw the
+ * Fills the screen and puts [text] where [style] says, on a picture with this [aspect] in the middle. Takes no touches, so the picture below still gets them. Draw the
  * controls after it, so they stay readable where the two overlap.
  */
 @Composable
-internal fun SubtitleText(text: String, style: SubtitleStyle, modifier: Modifier = Modifier) {
+internal fun SubtitleText(text: String, style: SubtitleStyle, aspect: Float?, modifier: Modifier = Modifier) {
     val color = Color(style.textColor.argb)
     val background = style.background?.let { Color(it.argb).copy(alpha = 0.6f) } ?: Color.Transparent
     val outline = if (color.luminance() > 0.4f) Color.Black else Color.White
     Box(
         modifier.fillMaxSize().layout { measurable, constraints ->
-            val bottom = subtitleBottom(constraints.maxWidth, constraints.maxHeight, style.position)
+            val bottom = subtitleBottom(constraints.maxWidth, constraints.maxHeight, aspect, style.position)
             val placeable = measurable.measure(constraints.copy(minHeight = 0))
             layout(constraints.maxWidth, constraints.maxHeight) {
                 placeable.place(0, (constraints.maxHeight - bottom - placeable.height).coerceAtLeast(0))

@@ -209,7 +209,7 @@ private fun WatchPage(
         }
         val subtitle = playback?.subtitle
         if (subtitle != null && subtitleStyle != null) {
-            SubtitleText(subtitle, subtitleStyle)
+            SubtitleText(subtitle, subtitleStyle, playback.aspect)
         }
         AnimatedVisibility(!isFocused, Modifier.align(Alignment.BottomStart), enter = fadeIn(), exit = fadeOut()) {
             Column(

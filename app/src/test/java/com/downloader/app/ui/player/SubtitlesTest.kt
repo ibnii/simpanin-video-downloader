@@ -18,9 +18,18 @@ class SubtitlesTest {
 
     @Test
     fun `subtitles sit exactly where the user wants`() {
-        assertEquals(200, subtitleBottom(width = 400, height = 800, percent = 25))
-        assertEquals("low places are kept too", 40, subtitleBottom(width = 400, height = 800, percent = 5))
-        assertEquals("a wide screen has less height to spare", 50, subtitleBottom(width = 800, height = 400, percent = 25))
+        assertEquals(200, subtitleBottom(width = 400, height = 800, aspect = null, percent = 25))
+        assertEquals("low places are kept too", 40, subtitleBottom(width = 400, height = 800, aspect = null, percent = 5))
+        assertEquals("a wide screen has less height to spare", 50, subtitleBottom(width = 800, height = 400, aspect = null, percent = 25))
+    }
+
+    @Test
+    fun `subtitles are placed on the picture and not on the black bars`() {
+        // A drama on a long phone: bars of 200 around a picture of 1600.
+        assertEquals(200 + 256, subtitleBottom(width = 900, height = 2000, aspect = 9f / 16, percent = 16))
+        assertEquals("a wide video on an upright screen", 300 + 50, subtitleBottom(width = 400, height = 800, aspect = 2f, percent = 25))
+        assertEquals("bars at the sides do not matter", 50, subtitleBottom(width = 800, height = 400, aspect = 9f / 16, percent = 25))
+        assertEquals("a wide screen with bars above and below", 100 + 25, subtitleBottom(width = 800, height = 400, aspect = 4f, percent = 25))
     }
 
     @Test

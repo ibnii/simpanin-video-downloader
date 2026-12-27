@@ -94,7 +94,7 @@ internal fun ColorSheet(
                     .background(Brush.horizontalGradient(listOf(Color(0xFFF2C9A1), Color(0xFFB98A93), Color(0xFF1F2436))))
                     .clearAndSetSemantics { contentDescription = "Contoh subtitle" },
             ) {
-                SubtitleText("Kamu dari mana saja?", sample(color).copy(position = 45))
+                SubtitleText("Kamu dari mana saja?", sample(color).copy(position = 45), aspect = null)
             }
             ShadePanel(hue, saturation, brightness) { x, y -> move(newSaturation = x, newBrightness = y) }
             HueSlider(hue) { move(newHue = it) }

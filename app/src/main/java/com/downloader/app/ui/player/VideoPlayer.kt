@@ -169,7 +169,7 @@ internal fun VideoContent(
         }
         val subtitle = playback.subtitle
         if (subtitle != null && subtitleStyle != null) {
-            SubtitleText(subtitle, subtitleStyle)
+            SubtitleText(subtitle, subtitleStyle, playback.aspect)
         }
         skipped?.let { SkipLabel(it) }
         if (playback.failed) CannotPlay(actions.openInOtherApp, Modifier.align(Alignment.Center))
