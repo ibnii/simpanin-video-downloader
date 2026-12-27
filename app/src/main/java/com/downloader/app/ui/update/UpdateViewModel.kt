@@ -39,6 +39,7 @@ class UpdateViewModel(
     installedVersion: String,
     private val latest: suspend () -> AppRelease,
     private val download: suspend (AppRelease, (Int?) -> Unit) -> File,
+    private val mayDownload: suspend () -> Boolean = { true },
     private val now: () -> LocalTime = LocalTime::now,
 ) : ViewModel() {
     private val _state = MutableStateFlow(UpdateUiState(installedVersion))
@@ -95,6 +96,10 @@ class UpdateViewModel(
         downloadJob = viewModelScope.launch {
             // Both would write the same file.
             previous?.join()
+            if (!mayDownload()) {
+                _state.update { it.copy(isDownloading = false, error = WIFI_ONLY) }
+                return@launch
+            }
             try {
                 val file = download(release) { percent -> _state.update { it.copy(progress = percent) } }
                 _state.update { it.copy(isDownloading = false, downloaded = file, openInstaller = true) }
@@ -114,6 +119,10 @@ class UpdateViewModel(
 
     fun onInstallerOpened() {
         _state.update { it.copy(openInstaller = false) }
+    }
+
+    private companion object {
+        const val WIFI_ONLY = "“Hanya lewat Wi-Fi” sedang menyala. Sambungkan ke Wi-Fi, atau matikan di Pengaturan."
     }
 
     private fun checkMessage(error: DownloadError) = when (error) {
