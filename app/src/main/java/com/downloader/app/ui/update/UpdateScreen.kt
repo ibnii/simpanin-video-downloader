@@ -61,7 +61,7 @@ import java.util.Locale
 @Composable
 fun rememberUpdateViewModel(container: AppContainer): UpdateViewModel = viewModel(
     factory = viewModelFactory {
-        initializer { UpdateViewModel(container.versionName, container.updater::latest, container.updater::download) }
+        initializer { UpdateViewModel(container.versionName, container.updater::latest, container.updater::download, container::mayUseLargeDownloads) }
     },
 )
 
