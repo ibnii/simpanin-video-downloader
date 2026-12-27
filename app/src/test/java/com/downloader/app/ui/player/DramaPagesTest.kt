@@ -67,14 +67,21 @@ class DramaPagesTest {
     fun `other dramas are left out`() = assertEquals(listOf("watch:1", "gap:2"), keys(episode(1), episode(2, folder = "Lain")))
 
     @Test
-    fun `continues with the closest episode that is on the phone`() {
+    fun `continues with the first episode on the phone that is not watched yet`() {
         val episodes = listOf(episode(1), episode(2), episode(6))
         assertEquals(1L, episodeToContinue(episodes, null)?.id)
         assertEquals(2L, episodeToContinue(episodes, 2)?.id)
-        assertEquals(2L, episodeToContinue(episodes, 3)?.id)
-        assertEquals(6L, episodeToContinue(episodes, 7)?.id)
+        assertEquals(6L, episodeToContinue(episodes, 3)?.id)
         assertEquals(6L, episodeToContinue(listOf(episode(6)), 2)?.id)
     }
+
+    @Test
+    fun `starts over once every episode on the phone is watched`() =
+        assertEquals(1L, episodeToContinue(listOf(episode(1), episode(2)), 3)?.id)
+
+    @Test
+    fun `continues with the newest file of an episode, like the player`() =
+        assertEquals(9L, episodeToContinue(listOf(episode(1), episode(1, id = 9)), 1)?.id)
 
     @Test
     fun `the edges of a video are not worth remembering`() {

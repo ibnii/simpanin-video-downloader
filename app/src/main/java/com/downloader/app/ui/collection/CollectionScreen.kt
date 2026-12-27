@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -32,9 +33,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -79,9 +78,7 @@ import com.downloader.app.ui.downloads.DeleteConfirmDialog
 import com.downloader.app.ui.downloads.DownloadRecordRow
 import com.downloader.app.ui.downloads.DownloadsViewModel
 import com.downloader.app.ui.downloads.RecordActions
-import com.downloader.app.ui.downloads.episodeLabel
 import com.downloader.app.ui.downloads.rememberDownloadsViewModel
-import com.downloader.app.ui.player.episodeToContinue
 
 /** Finished downloads by platform. Shares its view model, and so its file actions, with Riwayat. */
 @Composable
@@ -90,6 +87,7 @@ fun CollectionScreen(
     platform: Platform?,
     onPlatformChange: (Platform?) -> Unit,
     onOpenHome: () -> Unit,
+    onOpenLink: (String) -> Unit,
     showMessage: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -97,15 +95,16 @@ fun CollectionScreen(
     val loaded by viewModel.collection.collectAsStateWithLifecycle()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val lastEpisodes by container.playback.lastEpisodes.collectAsStateWithLifecycle(emptyMap())
+    val progress by container.playback.progress.collectAsStateWithLifecycle(emptyMap())
     CollectionContent(
         collections = loaded ?: return,
         platform = platform,
         movingIds = state.movingIds,
-        actions = viewModel.collectionActions(),
+        actions = viewModel.collectionActions(onOpenLink),
         onPlatformChange = onPlatformChange,
         onOpenHome = onOpenHome,
         modifier = modifier,
-        lastEpisodes = lastEpisodes,
+        watch = WatchState(lastEpisodes, progress),
     )
     state.confirmDelete?.let {
         DeleteConfirmDialog(it, onConfirm = viewModel::confirmDelete, onDismiss = viewModel::dismissDeleteDialog)
@@ -116,18 +115,26 @@ internal class CollectionActions(
     val open: (StoredMedia) -> Unit,
     val share: (StoredMedia) -> Unit,
     val move: (Long, Boolean) -> Unit,
+    val moveAll: (List<Long>, Boolean) -> Unit,
     val delete: (DownloadRecord) -> Unit,
     val deleteDrama: (CollectionEntry.Drama) -> Unit,
+    val deleteWatched: (CollectionEntry.Drama, List<DownloadRecord>) -> Unit,
+    /** Reads a link again to choose more from it. */
+    val openLink: (String) -> Unit,
 )
 
-private fun DownloadsViewModel.collectionActions() = CollectionActions(
+private fun DownloadsViewModel.collectionActions(onOpenLink: (String) -> Unit) = CollectionActions(
     open = ::openMedia,
     share = ::shareMedia,
     move = ::move,
+    moveAll = ::moveAll,
     delete = ::requestDeleteRecord,
     deleteDrama = { requestDeleteEpisodes(it.title, it.episodes) },
+    deleteWatched = { drama, watched -> requestDeleteEpisodes(drama.title, watched, onlyWatched = true) },
+    openLink = onOpenLink,
 )
 
+/** Reaches up behind the status bar, where the poster of a drama is drawn. */
 @Composable
 internal fun CollectionContent(
     collections: List<PlatformCollection>,
@@ -137,8 +144,7 @@ internal fun CollectionContent(
     onPlatformChange: (Platform?) -> Unit,
     onOpenHome: () -> Unit,
     modifier: Modifier = Modifier,
-    /** Drama title to the episode it was left at. */
-    lastEpisodes: Map<String, Int> = emptyMap(),
+    watch: WatchState = WatchState(),
 ) {
     var dramaKey by rememberSaveable { mutableStateOf<String?>(null) }
     var query by rememberSaveable { mutableStateOf<String?>(null) }
@@ -173,10 +179,11 @@ internal fun CollectionContent(
     }
     BackHandler(enabled = drama != null || open != null || query != null, onBack = back)
 
+    val belowStatusBar = modifier.statusBarsPadding()
     levels.SaveableStateProvider(drama?.key ?: open?.platform?.name ?: OVERVIEW) {
         when {
-            drama != null -> DramaContent(drama, lastEpisodes[drama.folder], movingIds, actions, back, modifier)
-            open != null -> PlatformContent(open, ratios, movingIds, actions, openEntry, back, modifier)
+            drama != null -> DramaContent(drama, watch, movingIds, actions, back, modifier)
+            open != null -> PlatformContent(open, ratios, movingIds, actions, openEntry, back, belowStatusBar)
             else -> OverviewContent(
                 collections = collections,
                 query = query,
@@ -187,7 +194,7 @@ internal fun CollectionContent(
                 onOpenPlatform = onPlatformChange,
                 onOpenEntry = openEntry,
                 onOpenHome = onOpenHome,
-                modifier = modifier,
+                modifier = belowStatusBar,
             )
         }
     }
@@ -263,7 +270,7 @@ private fun SearchResults(
         items(entries, key = { it.key }) { entry ->
             when (entry) {
                 is CollectionEntry.Drama -> DramaRow(entry, { onOpenEntry(entry) }) { actions.deleteDrama(entry) }
-                is CollectionEntry.File -> FileRow(entry.record, isEpisode = false, movingIds, actions)
+                is CollectionEntry.File -> FileRow(entry.record, movingIds, actions)
             }
         }
     }
@@ -464,7 +471,7 @@ private fun DramaRow(drama: CollectionEntry.Drama, onOpen: () -> Unit, onDelete:
     }
 }
 
-private fun CollectionEntry.Drama.detail() = "${episodes.size} episode · ${formatSize(sizeBytes)}"
+internal fun CollectionEntry.Drama.detail() = "${episodes.size} episode · ${formatSize(sizeBytes)}"
 
 @Composable
 private fun DramaMenu(onDelete: () -> Unit) {
@@ -485,7 +492,12 @@ private fun DramaMenu(onDelete: () -> Unit) {
 }
 
 @Composable
-private fun FileActions(record: DownloadRecord, isMoving: Boolean, actions: CollectionActions) {
+internal fun FileActions(
+    record: DownloadRecord,
+    isMoving: Boolean,
+    actions: CollectionActions,
+    menuLabel: String = "Menu lainnya",
+) {
     RecordActions(
         record = record,
         isMoving = isMoving,
@@ -495,14 +507,15 @@ private fun FileActions(record: DownloadRecord, isMoving: Boolean, actions: Coll
         onRetry = {},
         onRequestDelete = { actions.delete(record) },
         onDeleteFromHistory = {},
+        menuLabel = menuLabel,
     )
 }
 
 @Composable
-private fun FileRow(record: DownloadRecord, isEpisode: Boolean, movingIds: Set<Long>, actions: CollectionActions) {
+private fun FileRow(record: DownloadRecord, movingIds: Set<Long>, actions: CollectionActions) {
     DownloadRecordRow(
         record = record,
-        isEpisode = isEpisode,
+        isEpisode = false,
         isMoving = record.id in movingIds,
         onOpen = actions.open,
         onShare = actions.share,
@@ -512,41 +525,6 @@ private fun FileRow(record: DownloadRecord, isEpisode: Boolean, movingIds: Set<L
         onRequestDelete = { actions.delete(record) },
         onDeleteFromHistory = {},
     )
-}
-
-@Composable
-private fun DramaContent(
-    drama: CollectionEntry.Drama,
-    lastEpisode: Int?,
-    movingIds: Set<Long>,
-    actions: CollectionActions,
-    onBack: () -> Unit,
-    modifier: Modifier,
-) {
-    Column(modifier.fillMaxSize()) {
-        BackTitle(drama.title, onBack) { DramaMenu { actions.deleteDrama(drama) } }
-        Text(
-            drama.detail(),
-            Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        episodeToContinue(drama.episodes, lastEpisode)?.let { record ->
-            Button(
-                { record.media?.let(actions.open) },
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp).heightIn(min = 48.dp),
-            ) {
-                Icon(Icons.Default.PlayArrow, contentDescription = null)
-                Text(
-                    "${if (lastEpisode == null) "Putar" else "Lanjutkan"} ${episodeLabel(record.spec)}",
-                    Modifier.padding(start = 8.dp),
-                )
-            }
-        }
-        LazyColumn(contentPadding = PaddingValues(bottom = 16.dp + LocalBottomBarSpace.current)) {
-            items(drama.episodes, key = { it.id }) { FileRow(it, isEpisode = true, movingIds, actions) }
-        }
-    }
 }
 
 private const val OVERVIEW = "overview"

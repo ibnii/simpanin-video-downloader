@@ -1,6 +1,7 @@
 package com.downloader.app.data
 
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import com.downloader.app.core.WatchProgress
 import java.io.File
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -18,10 +19,10 @@ class DataStorePlaybackStoreTest {
         val store = DataStorePlaybackStore(
             PreferenceDataStoreFactory.create(scope = backgroundScope) { File(folder.root, "test.preferences_pb") },
         )
-        store.setPosition(1, 5_000)
-        store.setPosition(2, 7_000)
-        store.setPosition(3, 9_000)
-        store.setPosition(3, 0)
+        store.setPosition(1, 5_000, 60_000)
+        store.setPosition(2, 7_000, 60_000)
+        store.setPosition(3, 9_000, 60_000)
+        store.setPosition(3, 0, 60_000)
         store.setLastEpisode("Cinta: Bagian 2", 4)
         store.keepOnly(setOf(2, 3))
 
@@ -29,5 +30,6 @@ class DataStorePlaybackStoreTest {
         assertEquals(7_000, store.position(2))
         assertEquals(0, store.position(3))
         assertEquals(mapOf("Cinta: Bagian 2" to 4), store.lastEpisodes.first())
+        assertEquals(mapOf(2L to WatchProgress(7_000, 60_000)), store.progress.first())
     }
 }

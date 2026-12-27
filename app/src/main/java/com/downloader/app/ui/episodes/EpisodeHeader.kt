@@ -16,9 +16,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,6 +36,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import coil3.compose.AsyncImage
@@ -43,21 +46,36 @@ import com.downloader.app.ui.common.MediaThumbnail
 /** Draws behind the status bar, so the screen around it must not add that space itself. */
 @Composable
 internal fun EpisodeHeader(title: String, coverUrl: String?, summary: String, onClose: () -> Unit) {
-    val screen = LocalConfiguration.current
-    // The tall poster would push the episodes out of a landscape or split screen, and stop short of a tablet's edges.
-    if (screen.screenHeightDp >= POSTER_MIN_HEIGHT_DP && screen.screenWidthDp <= POSTER_MAX_WIDTH_DP) {
+    if (fitsPoster()) {
         PosterHeader(title, coverUrl, summary, onClose)
     } else {
         CompactHeader(title, summary, onClose)
     }
 }
 
+/** The tall poster would push the episodes out of a landscape or split screen, and stop short of a tablet's edges. */
 @Composable
-private fun PosterHeader(title: String, coverUrl: String?, summary: String, onClose: () -> Unit) {
-    LightStatusBarIcons()
-    Box(Modifier.fillMaxWidth().clipToBounds().background(Backdrop)) {
+internal fun fitsPoster(): Boolean {
+    val screen = LocalConfiguration.current
+    return screen.screenHeightDp >= POSTER_MIN_HEIGHT_DP && screen.screenWidthDp <= POSTER_MAX_WIDTH_DP
+}
+
+/** [cover] is a URL or the URI of a file on the phone. */
+@Composable
+internal fun PosterHeader(
+    title: String,
+    cover: Any?,
+    summary: String,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+    coverWidth: Dp = 156.dp,
+    lightStatusBarIcons: Boolean = true,
+    action: @Composable () -> Unit = {},
+) {
+    if (lightStatusBarIcons) LightStatusBarIcons()
+    Box(modifier.fillMaxWidth().clipToBounds().background(Backdrop)) {
         AsyncImage(
-            model = coverUrl,
+            model = cover,
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = Modifier.matchParentSize().blur(24.dp),
@@ -70,8 +88,11 @@ private fun PosterHeader(title: String, coverUrl: String?, summary: String, onCl
             ),
         )
         Column(Modifier.statusBarsPadding()) {
-            IconButton(onClose, Modifier.padding(start = 4.dp)) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Kembali", tint = Color.White)
+            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                CompositionLocalProvider(LocalContentColor provides Color.White) {
+                    IconButton(onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Kembali") }
+                    action()
+                }
             }
             Row(
                 Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, bottom = 20.dp),
@@ -79,10 +100,10 @@ private fun PosterHeader(title: String, coverUrl: String?, summary: String, onCl
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 MediaThumbnail(
-                    model = coverUrl,
+                    model = cover,
                     kind = MediaKind.VIDEO,
                     modifier = Modifier
-                        .width(156.dp)
+                        .width(coverWidth)
                         .aspectRatio(3f / 4f)
                         .shadow(8.dp, MaterialTheme.shapes.medium)
                         .clip(MaterialTheme.shapes.medium),

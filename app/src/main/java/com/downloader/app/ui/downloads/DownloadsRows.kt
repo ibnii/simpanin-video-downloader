@@ -303,6 +303,7 @@ internal fun RecordActions(
     onRetry: () -> Unit,
     onRequestDelete: () -> Unit,
     onDeleteFromHistory: () -> Unit,
+    menuLabel: String = "Menu lainnya",
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
 
@@ -321,7 +322,7 @@ internal fun RecordActions(
                 }
                 Box {
                     IconButton(onClick = { menuExpanded = true }) {
-                        Icon(Icons.Default.MoreVert, contentDescription = "Menu lainnya")
+                        Icon(Icons.Default.MoreVert, contentDescription = menuLabel)
                     }
                     DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
                         DropdownMenuItem(
@@ -346,7 +347,7 @@ internal fun RecordActions(
                             strokeWidth = 2.dp,
                         )
                     } else {
-                        Icon(Icons.Default.MoreVert, contentDescription = "Menu lainnya")
+                        Icon(Icons.Default.MoreVert, contentDescription = menuLabel)
                     }
                 }
                 DropdownMenu(
@@ -438,7 +439,7 @@ internal fun DeleteConfirmDialog(
         is DeleteConfirmation.Group -> {
             val total = confirmation.allIds.size
             val done = confirmation.doneCount
-            title = "Hapus semua?"
+            title = if (confirmation.onlyWatched) "Hapus yang sudah ditonton?" else "Hapus semua?"
             body = when {
                 done > 0 && done < total ->
                     "$total episode \"${confirmation.title}\" akan dihapus dari riwayat, termasuk $done file di HP yang ikut terhapus."
@@ -447,7 +448,7 @@ internal fun DeleteConfirmDialog(
                 else ->
                     "$total unduhan \"${confirmation.title}\" akan dihapus dari riwayat."
             }
-            confirmLabel = "Hapus semua"
+            confirmLabel = if (confirmation.onlyWatched) "Hapus" else "Hapus semua"
         }
         is DeleteConfirmation.Section -> {
             val state = if (confirmation.section == DownloadSection.CANCELED) "dibatalkan" else "gagal"

@@ -50,6 +50,8 @@ fun MainScreen(container: AppContainer, sharedText: String?, onSharedTextUsed: (
     var updateOpen by rememberSaveable { mutableStateOf(false) }
     // Choosing what to download needs the whole height, so the tabs step aside.
     var homeFocused by remember { mutableStateOf(false) }
+    // A drama from Koleksi whose link is read again to choose more episodes.
+    var openedLink by rememberSaveable { mutableStateOf<String?>(null) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val saved = rememberSaveableStateHolder()
@@ -94,8 +96,8 @@ fun MainScreen(container: AppContainer, sharedText: String?, onSharedTextUsed: (
         Box(
             Modifier.fillMaxSize().padding(
                 start = padding.calculateStartPadding(direction),
-                // The pickers on Home draw behind the status bar themselves.
-                top = if (tab == Tab.HOME && homeFocused) 0.dp else padding.calculateTopPadding(),
+                // Koleksi and the pickers on Home draw behind the status bar themselves.
+                top = if (tab == Tab.COLLECTION || tab == Tab.HOME && homeFocused) 0.dp else padding.calculateTopPadding(),
                 end = padding.calculateEndPadding(direction),
                 bottom = if (showTabs) 0.dp else bottom,
             ),
@@ -108,8 +110,8 @@ fun MainScreen(container: AppContainer, sharedText: String?, onSharedTextUsed: (
                         when (tab) {
                             Tab.HOME -> HomeScreen(
                                 container = container,
-                                sharedText = sharedText,
-                                onSharedTextUsed = onSharedTextUsed,
+                                sharedText = sharedText ?: openedLink,
+                                onSharedTextUsed = { if (sharedText != null) onSharedTextUsed() else openedLink = null },
                                 onOpenDownloads = { tab = Tab.DOWNLOADS },
                                 onOpenCollection = { platform ->
                                     collectionPlatform = platform
@@ -126,6 +128,10 @@ fun MainScreen(container: AppContainer, sharedText: String?, onSharedTextUsed: (
                                     platform = collectionPlatform,
                                     onPlatformChange = { collectionPlatform = it },
                                     onOpenHome = { tab = Tab.HOME },
+                                    onOpenLink = {
+                                        openedLink = it
+                                        tab = Tab.HOME
+                                    },
                                     showMessage = showMessage,
                                     modifier = modifier,
                                 )

@@ -49,11 +49,15 @@ fun buildDramaPages(records: List<DownloadRecord>, folder: String): List<DramaPa
 
 private val DownloadRecord.isWatchable get() = status == DownloadStatus.DONE && media != null
 
-/** The episode to continue with: the one the user was at, or the closest one before it that is on the phone. */
+/**
+ * The episode to continue with: the one the user was at, or the next one that is on the phone. Starts over with the
+ * first when all of them are watched. Of an episode downloaded twice it is the newest file, as in [buildDramaPages].
+ */
 fun episodeToContinue(episodes: List<DownloadRecord>, last: Int?): DownloadRecord? {
-    if (last == null) return episodes.firstOrNull()
     val numbered = episodes.mapNotNull { record -> extractEpisodeNumber(record.spec)?.let { it to record } }
-    return numbered.filter { it.first <= last }.maxByOrNull { it.first }?.second ?: episodes.firstOrNull()
+        .sortedWith(compareBy({ it.first }, { -it.second.createdAt }))
+    val next = numbered.firstOrNull { last == null || it.first >= last } ?: numbered.firstOrNull()
+    return next?.second ?: episodes.firstOrNull()
 }
 
 /** Where to continue later. The first and last moments count as not started and finished. */

@@ -37,6 +37,7 @@ sealed interface DeleteConfirmation {
         val title: String,
         val allIds: List<Long>,
         val doneCount: Int,
+        val onlyWatched: Boolean = false,
     ) : DeleteConfirmation
 
     /** Every failed or canceled record of a section. None of them has a file. */
@@ -177,12 +178,13 @@ class DownloadsViewModel(
     }
 
     /** Only what is saved on the phone; episodes still waiting or failed stay in Riwayat. */
-    fun requestDeleteEpisodes(title: String, episodes: List<DownloadRecord>) {
+    fun requestDeleteEpisodes(title: String, episodes: List<DownloadRecord>, onlyWatched: Boolean = false) {
         confirmDelete.value = DeleteConfirmation.Group(
             groupKey = title,
             title = title,
             allIds = episodes.map { it.id },
             doneCount = episodes.size,
+            onlyWatched = onlyWatched,
         )
     }
 
@@ -244,6 +246,33 @@ class DownloadsViewModel(
                 _events.trySend(DownloadsEvent.Message(DownloadError.UNKNOWN.message()))
             } finally {
                 movingIds.update { it - id }
+            }
+        }
+    }
+
+    /** One at a time, because each move copies a whole file. */
+    fun moveAll(ids: List<Long>, toGallery: Boolean) {
+        val own = ids.filter(::tryStartMoving)
+        appScope.launch {
+            val errors = mutableListOf<DownloadError>()
+            try {
+                for (id in own) {
+                    try {
+                        withContext(Dispatchers.IO) { onMove(id, toGallery) }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: DownloadException) {
+                        errors += e.error
+                    } catch (_: Exception) {
+                        errors += DownloadError.UNKNOWN
+                    }
+                    movingIds.update { it - id }
+                }
+            } finally {
+                movingIds.update { it - own.toSet() }
+            }
+            if (errors.isNotEmpty()) {
+                _events.trySend(DownloadsEvent.Message("${errors.size} file gagal dipindahkan. ${errors.first().message()}"))
             }
         }
     }

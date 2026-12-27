@@ -182,7 +182,7 @@ class PlayerViewModel(context: Context, private val container: AppContainer, pri
         if (duration == C.TIME_UNSET || _playback.value.recordId != id || player.currentMediaItem == null) return
         val position = if (player.playbackState == Player.STATE_ENDED) 0 else positionToKeep(player.currentPosition, duration)
         if (positions.put(id, position) == position) return
-        container.scope.launch { container.playback.setPosition(id, position) }
+        container.scope.launch { container.playback.setPosition(id, position, duration) }
     }
 
     private suspend fun followPosition() {
