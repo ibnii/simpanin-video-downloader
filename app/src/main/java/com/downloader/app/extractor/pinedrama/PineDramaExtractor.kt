@@ -14,7 +14,8 @@ import kotlinx.coroutines.sync.withLock
 import okhttp3.OkHttpClient
 import java.io.File
 
-class PineDramaExtractor(private val http: OkHttpClient) : MediaExtractor {
+/** [preferredHeight] applies to every episode, because a drama offers no choice of its own. */
+class PineDramaExtractor(private val http: OkHttpClient, private val preferredHeight: suspend () -> Int) : MediaExtractor {
     override val platforms = setOf(Platform.PINEDRAMA)
 
     private val api = PineDramaApi(http)
@@ -46,7 +47,7 @@ class PineDramaExtractor(private val http: OkHttpClient) : MediaExtractor {
             ?: throw DownloadException(DownloadError.NOT_FOUND, "Episode $videoId is gone")
         if (!episode.isDownloadable) throw DownloadException(DownloadError.EPISODE_LOCKED, "Episode ${episode.number}")
 
-        val urls = api.video(videoId)?.playUrls.orEmpty()
+        val urls = api.video(videoId)?.playUrls(preferredHeight()).orEmpty()
         var failure = DownloadException(DownloadError.NOT_FOUND, "No stream for $videoId")
         for (url in urls) {
             try {
