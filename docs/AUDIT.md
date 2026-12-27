@@ -1,6 +1,6 @@
 # Hasil audit
 
-Tanggal: 27 Desember 2026, pada commit `e954a70` (setelah 1.4.3). Temuan 1–5 sudah diperbaiki; sisanya belum.
+Tanggal: 27 Desember 2026, pada commit `e954a70` (setelah 1.4.3). Temuan 1–12 dan 15–19 sudah selesai. Tersisa 13 (uji di HP) dan 14 (cadangan kunci), yang hanya bisa dikerjakan bersama pemilik.
 
 - Temuan perilaku berasal dari pembacaan kode, belum direproduksi di HP. Buktikan dulu dengan tes yang gagal sebelum memperbaiki.
 - `:app:testDebugUnitTest`: 150 tes lulus. `:app:lintDebug`: gagal, 1 error dan 25 peringatan.
@@ -43,34 +43,41 @@ Urutan yang disarankan: 1–5 beserta tesnya, lalu yang cepat (7, 9, 10, 11), la
 
 ## Prioritas sedang
 
-### [ ] 6. Kualitas bawaan tidak berlaku untuk PineDrama dan carousel
+### [x] 6. Kualitas bawaan tidak berlaku untuk PineDrama dan carousel
 - **Di mana:** `extractor/pinedrama/PineDramaApi.kt:116` (selalu resolusi tertinggi), `extractor/ytdlp/YtDlpExtractor.kt:40` (`videoOptions(null)`).
 - **Masalah:** pilihan 360p atau 480p tidak menghemat kuota untuk episode drama dan video di postingan Instagram.
 - **Perlu keputusan pemilik:** apakah kualitas terbaik di sini memang disengaja.
+- **Selesai** (commit "fix: selesaikan sisa temuan audit", belum dicoba di HP): pemilik memilih mengikuti kualitas bawaan. Nilainya dibaca saat unduhan dimulai, jadi unduhan yang masih antre ikut berubah jika pengaturannya diganti.
 
-### [ ] 7. "Coba lagi" untuk drama di tab Unduh ikut mengulang yang terkunci
+### [x] 7. "Coba lagi" untuk drama di tab Unduh ikut mengulang yang terkunci
 - **Di mana:** `ui/home/HomeRows.kt:222` memakai `item.failedIds`.
 - **Arah perbaikan:** pakai `item.retryIds` dan sembunyikan tombolnya jika kosong, seperti di `ui/downloads/DownloadsRows.kt:199`.
+- **Selesai** (commit "fix: selesaikan sisa temuan audit", belum dicoba di HP): tombol memakai `retryIds` dan hilang jika kosong.
 
-### [ ] 8. Pembaruan yt-dlp tanpa checksum dan tanpa batas waktu
+### [x] 8. Pembaruan yt-dlp tanpa checksum dan tanpa batas waktu
 - **Di mana:** `extractor/ytdlp/YtDlpEngine.kt:89`. Penyebabnya di `YoutubeDLUpdater` milik `youtubedl-android` 0.18.1, sudah dicek lewat `javap`.
 - **Masalah:** berkas dari GitHub Releases dijalankan tanpa pemeriksaan SHA-256. Pengecekan versinya memakai `ObjectMapper.readTree(URL)` tanpa batas waktu sambil menahan `lock`, jadi jaringan macet bisa menahan semua link.
 - **Arah perbaikan:** unduh sendiri dengan OkHttp dan cocokkan checksum rilisnya, atau minimal jangan menahan `lock` selama pengecekan.
+- **Selesai** (commit "fix: selesaikan sisa temuan audit", belum dicoba di HP): `YtDlpUpdater` menggantikan pembaru bawaan pustaka: ada batas waktu, dan berkas tanpa SHA-256 yang cocok ditolak. Jaringan tidak lagi dipakai sambil menahan `lock`. Berkas baru dipasang saat tidak ada unduhan berjalan. Unduhan dari GitHub yang asli sudah dicoba di Mac.
 
-### [ ] 9. Lint gagal
+### [x] 9. Lint gagal
 - **Di mana:** `ui/player/PlayerViewModel.kt:90`, `UnsafeOptInUsageError`.
 - **Arah perbaikan:** tambahkan `@OptIn(UnstableApi::class)` dari Media3. Sebagian besar dari 25 peringatan hanya soal gaya (`UseKtx`).
+- **Selesai** (commit "fix: selesaikan sisa temuan audit"): tidak ada error lagi. Peringatan gaya dibiarkan.
 
-### [ ] 10. README tidak sesuai aplikasi
+### [x] 10. README tidak sesuai aplikasi
 - `README.id.md` menulis "Tanpa akses penyimpanan", padahal aplikasi menawarkan izin akses semua file. `README.md` sudah benar di bagian ini.
 - Kedua README menyebut file di luar galeri hanya ada di dalam aplikasi dan hilang saat uninstall. Itu tidak berlaku untuk `Simpanin/Pribadi`.
+- **Selesai** (commit "fix: selesaikan sisa temuan audit"): kedua README disamakan dengan aplikasinya.
 
-### [ ] 11. `docs/desain/` ada di repo publik
+### [x] 11. `docs/desain/` ada di repo publik
 - Folder contoh desain masih terlacak git, dirujuk `HANDOFF.md`, dan dijalankan `.claude/launch.json`. Ini bertentangan dengan aturan file contoh di `CLAUDE.md`.
 - **Perlu keputusan pemilik:** hapus dari repo, atau jadikan pengecualian.
+- **Selesai** (commit "fix: selesaikan sisa temuan audit"): pemilik memilih menghapus. `.claude/launch.json` ikut dihapus.
 
-### [ ] 12. Bagian paling rawan belum punya tes
+### [x] 12. Bagian paling rawan belum punya tes
 - `DownloadRunner` dan cache metadata sudah punya tes sejak temuan 1–5 diperbaiki. Tidak ada tes unit untuk `DownloadManager`, `YtDlpEngine`, dan `HttpFiles`. CI juga belum ada.
+- **Selesai** (commit "fix: selesaikan sisa temuan audit"): ada tes untuk `DownloadManager`, `HttpFiles`, `YtDlpUpdater`, dan penyimpanan yang dibatalkan, serta CI di `.github/workflows/ci.yml` (tes, lint, build). `YtDlpEngine` tetap tanpa tes unit karena butuh Python dan FFmpeg di Android.
 
 ### [ ] 13. Banyak fitur sudah dirilis tetapi belum dicoba di HP
 - Daftarnya ada di "Belum diuji" di [HANDOFF.md](HANDOFF.md). HP dipakai pemilik sehari-hari, jadi tanya dulu.
@@ -80,11 +87,11 @@ Urutan yang disarankan: 1–5 beserta tesnya, lalu yang cepat (7, 9, 10, 11), la
 
 ## Prioritas rendah
 
-- [ ] **15. Batal tepat saat file selesai disimpan** bisa meninggalkan file tanpa catatan: `withContext` di `AndroidMediaStorage.save` membuang hasilnya jika pekerjaannya sudah dibatalkan. Lihat `download/DownloadRunner.kt:60`.
-- [ ] **16. Pembatalan unduhan langsung (PineDrama dan foto) bisa tertahan sampai 30 detik** saat jaringan macet, karena `read` tidak bisa dihentikan. Lihat `extractor/HttpFiles.kt:56`.
-- [ ] **17. "Hanya lewat Wi-Fi" hanya membatasi unduhan media.** Pembacaan link, pembaruan yt-dlp, dan APK pembaruan tetap bisa memakai data seluler.
-- [ ] **18. `dist/` berukuran 1,2 GB**, sebagian besar APK lama. Tidak masuk git. Tanya pemilik sebelum menghapus; `riwayat-lama.bundle` di sana bukan APK.
-- [ ] **19. Link uji `1080` di `SelfTest.kt:39` sudah privat**, jadi perlu diganti.
+- [x] **15. Batal tepat saat file selesai disimpan** bisa meninggalkan file tanpa catatan: `withContext` di `AndroidMediaStorage.save` membuang hasilnya jika pekerjaannya sudah dibatalkan. Lihat `download/DownloadRunner.kt:60`. Selesai: `ioOrDiscard` menghapus file yang selesai tepat saat dibatalkan.
+- [x] **16. Pembatalan unduhan langsung (PineDrama dan foto) bisa tertahan sampai 30 detik** saat jaringan macet, karena `read` tidak bisa dihentikan. Lihat `extractor/HttpFiles.kt:56`. Selesai: panggilan jaringannya ikut diputus saat dibatalkan.
+- [x] **17. "Hanya lewat Wi-Fi" hanya membatasi unduhan media.** Pembacaan link, pembaruan yt-dlp, dan APK pembaruan tetap bisa memakai data seluler. Selesai: APK pembaruan dan pembaruan yt-dlp otomatis menunggu Wi-Fi. Membaca link, pembaruan yt-dlp yang pertama, dan tombol pembaruan mesin tetap boleh memakai data seluler; layar Pengaturan menyebut soal membaca link.
+- [x] **18. `dist/` berukuran 1,2 GB**, sebagian besar APK lama. Tidak masuk git. Tanya pemilik sebelum menghapus; `riwayat-lama.bundle` di sana bukan APK. Selesai: pemilik menyetujui penghapusan APK selain 1.4.3. Catatan rilis dan `riwayat-lama.bundle` tetap ada; ukurannya sekarang 109 MB.
+- [x] **19. Link uji `1080` di `SelfTest.kt:39` sudah privat**, jadi perlu diganti. Selesai: diganti Shorts NASA `VV_JW4iCni0` (32 detik, ada 1080p saat dicek pada 27 Desember 2026).
 
 ## Bukan masalah
 
