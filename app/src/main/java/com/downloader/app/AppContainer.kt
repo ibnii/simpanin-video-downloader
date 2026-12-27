@@ -1,6 +1,7 @@
 package com.downloader.app
 
 import android.content.Context
+import android.net.ConnectivityManager
 import android.os.Build
 import android.util.Log
 import com.downloader.app.core.DownloadRepository
@@ -17,6 +18,7 @@ import com.downloader.app.data.DataStoreSettingsRepository
 import com.downloader.app.data.RoomDownloadRepository
 import com.downloader.app.download.DownloadManager
 import com.downloader.app.download.DownloadRunner
+import com.downloader.app.download.DownloadWorker
 import com.downloader.app.download.LibraryMover
 import com.downloader.app.download.LinkQueue
 import com.downloader.app.extractor.LinkExpander
@@ -49,6 +51,8 @@ class AppContainer(context: Context) {
         _storageFailures.trySend(Unit)
     }
 
+    private val connectivity = context.getSystemService(ConnectivityManager::class.java)
+
     private val http = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
@@ -59,11 +63,11 @@ class AppContainer(context: Context) {
     val downloads: DownloadRepository = RoomDownloadRepository(AppDatabase.create(context))
     val storage: MediaStorage = AndroidMediaStorage(context) { settings.settings.first().downloadFolder }
     val statuses: WhatsAppStatusSource = SafWhatsAppStatusSource(context)
-    val engine = YtDlpEngine(context)
+    val engine = YtDlpEngine(context, http, mayUpdateByItself = ::mayUseLargeDownloads)
 
     private val extractors: List<MediaExtractor> = listOf(
-        YtDlpExtractor(engine, http),
-        PineDramaExtractor(http),
+        YtDlpExtractor(engine, http, ::preferredHeight),
+        PineDramaExtractor(http, ::preferredHeight),
         WhatsAppExtractor(context),
     )
 
@@ -71,13 +75,21 @@ class AppContainer(context: Context) {
     val updater = AppUpdater(http, File(context.cacheDir, "updates"), Build.SUPPORTED_ABIS.toList())
 
     val runner = DownloadRunner(downloads, storage, extractors, File(context.cacheDir, "work"))
-    val manager = DownloadManager(context, downloads, storage, settings, runner)
+    val manager = DownloadManager(downloads, storage, settings, runner) { isLocal, network, policy ->
+        DownloadWorker.start(context, isLocal, network, policy)
+    }
     val mover = LibraryMover(scope, downloads, storage, settings)
 
     /** Completes once leftovers of a previous process are queued again. Workers wait for it. */
     val ready = scope.launch { downloads.requeueInterrupted() }
 
     val links = LinkQueue(scope, settings, ::resolve, manager::enqueue, manager::replace)
+
+    private suspend fun preferredHeight(): Int = settings.settings.first().preferredHeight
+
+    /** False on mobile data while the user wants to download over Wi-Fi only. */
+    suspend fun mayUseLargeDownloads(): Boolean =
+        !settings.settings.first().wifiOnly || !connectivity.isActiveNetworkMetered
 
     fun prepareEngine() {
         scope.launch {
