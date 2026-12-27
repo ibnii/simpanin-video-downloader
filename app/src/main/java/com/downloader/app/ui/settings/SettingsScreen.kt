@@ -186,7 +186,7 @@ private fun SettingsContent(
             HorizontalDivider()
             LinkRow("Kualitas video utama", "${settings.preferredHeight}p", { sheet = SettingsSheet.QUALITY })
             HorizontalDivider()
-            LinkRow("Subtitle saat ada dubbing", subtitleLabel(settings.subtitlesWithDub), { sheet = SettingsSheet.SUBTITLES })
+            LinkRow("Subtitle saat ada dubbing", "FreeReels · ${subtitleLabel(settings.subtitlesWithDub)}", { sheet = SettingsSheet.SUBTITLES })
             HorizontalDivider()
             SwitchRow(
                 label = "Hanya lewat Wi-Fi",
@@ -198,7 +198,7 @@ private fun SettingsContent(
         SettingsGroup("Tampilan") {
             LinkRow("Tema", settings.theme.label, { sheet = SettingsSheet.THEME })
             HorizontalDivider()
-            LinkRow("Subtitle", "Posisi, ukuran, warna, dan font di pemutar", onOpenSubtitles)
+            LinkRow("Subtitle", "Posisi, ukuran, warna, dan font untuk drama FreeReels", onOpenSubtitles)
         }
         SettingsGroup("Aplikasi") {
             LinkRow("Platform yang didukung", "Link apa saja yang bisa diunduh", onOpenPlatforms)
