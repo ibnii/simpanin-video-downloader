@@ -34,8 +34,21 @@ internal data class DramaVideo(
     val collectionId: String?,
     val collectionName: String?,
     val coverUrl: String?,
-    val playUrls: List<String>,
-)
+    val streams: List<DramaStream>,
+    /** Works without a choice of quality. */
+    val defaultUrls: List<String>,
+) {
+    /** The best stream that does not exceed [height], or the smallest one if all of them do. */
+    fun playUrls(height: Int): List<String> {
+        val fitting = streams.filter { it.height <= height }
+            .ifEmpty { streams.filter { stream -> stream.height == streams.minOf { it.height } } }
+        val best = fitting.maxWithOrNull(compareBy({ it.height }, { it.isH264 }, { it.bitRate }))
+        return (best?.urls.orEmpty() + defaultUrls).distinct()
+    }
+}
+
+/** [height] is the short side, or 0 if unknown. */
+internal data class DramaStream(val height: Int, val isH264: Boolean, val bitRate: Long, val urls: List<String>)
 
 /** Undocumented endpoints of the PineDrama app that answer without an account. */
 internal class PineDramaApi(private val http: OkHttpClient) {
@@ -113,20 +126,21 @@ internal class PineDramaApi(private val http: OkHttpClient) {
             val item = json.array("video_list").firstOrNull() ?: return null
             val aweme = item.obj("video").obj("aweme") ?: return null
             val video = aweme.obj("video")
-            val best = video.array("bit_rate")
-                .filter { it.obj("play_addr").array("url_list").isNotEmpty() }
-                .maxWithOrNull(
-                    compareBy(
-                        { minOf(it.obj("play_addr").int("width") ?: 0, it.obj("play_addr").int("height") ?: 0) },
-                        { if (it.int("is_bytevc1") == 0) 1 else 0 },
-                        { it.long("bit_rate") ?: 0L },
-                    ),
+            val streams = video.array("bit_rate").map { rate ->
+                val address = rate.obj("play_addr")
+                DramaStream(
+                    height = minOf(address.int("width") ?: 0, address.int("height") ?: 0),
+                    isH264 = rate.int("is_bytevc1") == 0,
+                    bitRate = rate.long("bit_rate") ?: 0L,
+                    urls = address.urls(),
                 )
+            }
             return DramaVideo(
                 collectionId = item.string("collection_id")?.takeIf { it != "0" },
                 collectionName = aweme.obj("paid_content_info").string("collection_name"),
                 coverUrl = video.obj("cover").urls().firstOrNull(),
-                playUrls = (best.obj("play_addr").urls() + video.obj("play_addr").urls()).distinct(),
+                streams = streams.filter { it.urls.isNotEmpty() },
+                defaultUrls = video.obj("play_addr").urls(),
             )
         }
 
