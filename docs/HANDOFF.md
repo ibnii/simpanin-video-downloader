@@ -1,6 +1,6 @@
 # Catatan serah terima
 
-Terakhir diperbarui: 28 Desember 2026, setelah versi 1.6.3.
+Terakhir diperbarui: 28 Desember 2026, versi 1.6.4.
 
 Versi 1.1.0 hanya mengganti nama aplikasi dari Downloader menjadi **Simpanin**. ID paket, kode, dan kunci rilis tetap sama, jadi bisa dipasang sebagai pembaruan. Folder galeri baru adalah `Movies/Simpanin`, `Pictures/Simpanin`, dan `Music/Simpanin`; file lama tetap di folder `Downloader` dan masih terbaca di Riwayat.
 
@@ -26,7 +26,7 @@ Versi 1.6.2: subtitle tetap di posisi dari Pengaturan, dengan atau tanpa mode fo
 
 Versi 1.6.3: jarak subtitle dihitung dari tepi bawah gambar video dan contoh di Pengaturan diberi bilah hitam; halaman unduh di pemutar drama menampilkan poster yang terisi (`ui/player/DownloadWait.kt`); episode di halaman drama bisa dipilih dengan tahan lalu geser atau diketuk satu per satu, lalu dihapus sekaligus (`ui/collection/DragToSelect.kt`). Dicoba di emulator Android 16 dengan drama FreeReels asli: subtitle di mode biasa dan fokus, unduh, batalkan, pilih, gulir otomatis, dan hapus. Belum di HP atau dengan TalkBack.
 
-Setelah 1.6.3 (belum dirilis): popup resolusi setelah link video dibaca, saklar "Tanya setiap kali unduh" di Pengaturan, kualitas per platform, bagian Drama dengan halaman FreeReels, dan tombol kualitas di samping "Tempel link" dihapus. Dicoba di emulator Android 16 dengan video YouTube asli: popup, unduh 144p, dua link sekaligus, dan saklar mati, serta popup di mode gelap, layar mendatar, dan huruf 200%. Belum di HP, dengan TalkBack, atau dengan link TikTok dan Instagram.
+Versi 1.6.4: popup resolusi setelah link video dibaca, saklar "Tanya setiap kali unduh" di Pengaturan, kualitas per platform, bagian Drama dengan halaman FreeReels, dan tombol kualitas di samping "Tempel link" dihapus. Dicoba di emulator Android 16 dengan video YouTube asli: popup, unduh 144p, dua link sekaligus, dan saklar mati, serta popup di mode gelap, layar mendatar, dan huruf 200%. Belum di HP, dengan TalkBack, atau dengan link TikTok dan Instagram.
 
 **Pekerjaan berikutnya:** mencoba daftar "Belum diuji" di HP (tanya pemilik dulu), dan memastikan pemilik punya cadangan `downloader-release.keystore` dan `keystore.properties` di luar mesinnya.
 
