@@ -1,6 +1,8 @@
 package com.downloader.app.extractor.ytdlp
 
 import android.content.Context
+import android.util.Log
+import androidx.core.content.edit
 import com.downloader.app.core.DownloadException
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
@@ -8,39 +10,116 @@ import com.yausername.youtubedl_android.YoutubeDLException
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
 import java.io.File
+import java.io.IOException
 import java.util.UUID
-import java.util.concurrent.atomic.AtomicInteger
 
-/** Owns the bundled Python, FFmpeg and yt-dlp, and keeps yt-dlp recent. */
-class YtDlpEngine(private val context: Context) {
+/**
+ * Owns the bundled Python, FFmpeg and yt-dlp, and keeps yt-dlp recent. [mayUpdateByItself] is false while the user wants
+ * to save mobile data.
+ */
+class YtDlpEngine(
+    private val context: Context,
+    http: OkHttpClient,
+    private val mayUpdateByItself: suspend () -> Boolean,
+) {
     enum class UpdateResult { UPDATED, ALREADY_LATEST, BUSY, FAILED }
 
+    private class Downloaded(val release: YtDlpRelease, val file: File)
+
     private val preferences = context.getSharedPreferences("ytdlp_engine", Context.MODE_PRIVATE)
+
+    /** Where youtubedl-android keeps the version it reports. */
+    private val libraryPreferences = context.getSharedPreferences("youtubedl-android", Context.MODE_PRIVATE)
     private val plugins = File(context.filesDir, "ytdlp-plugins")
+    private val updater = YtDlpUpdater(http, File(context.noBackupFilesDir, "ytdlp-update"))
+
+    /** Guards what is installed. Never held during network traffic. */
     private val lock = Mutex()
-    private val running = AtomicInteger()
+
+    /** One check at a time. Links wait for it only as long as yt-dlp was never updated. */
+    private val updateLock = Mutex()
+    private var running = 0
     private var initialized = false
+
+    /** Checked, and waiting until no download uses the current program. */
+    private var downloaded: Downloaded? = null
 
     fun installedVersion(): String? = YoutubeDL.getInstance().versionName(context)
 
-    suspend fun update(): UpdateResult = lock.withLock {
-        initialize()
-        // Replacing the program file would break a download that is still reading it.
-        if (running.get() > 0) UpdateResult.BUSY else updateLocked()
-    }
+    suspend fun update(): UpdateResult = updateLock.withLock { fetchUpdate() }
 
     /** Unpacks and updates ahead of time, so the first link does not have to wait for it. */
-    suspend fun prepare() = lock.withLock { prepareLocked() }
+    suspend fun prepare() {
+        lock.withLock { initialize() }
+        if (isCheckDue() && (!hasUpdated() || mayUpdateByItself())) updateLock.withLock { if (isCheckDue()) fetchUpdate() }
+    }
 
-    private suspend fun prepareLocked() {
-        initialize()
-        val age = System.currentTimeMillis() - preferences.getLong(KEY_CHECKED_AT, 0)
-        if (age !in 0..CHECK_INTERVAL && running.get() == 0) updateLocked()
+    /** The bundled version is too old for most sites, so the first update is worth waiting for, on any network. */
+    private suspend fun prepareToRun() {
+        lock.withLock { initialize() }
+        if (!hasUpdated()) updateLock.withLock { if (!hasUpdated()) fetchUpdate() }
+    }
+
+    private fun hasUpdated() = libraryPreferences.contains(KEY_VERSION)
+
+    private fun isCheckDue() = System.currentTimeMillis() - preferences.getLong(KEY_CHECKED_AT, 0) !in 0..CHECK_INTERVAL
+
+    private suspend fun fetchUpdate(): UpdateResult {
+        try {
+            lock.withLock { initialize() }
+            val release = updater.latest()
+            if (release.version == libraryPreferences.getString(KEY_VERSION, null)) {
+                preferences.edit { putLong(KEY_CHECKED_AT, System.currentTimeMillis()) }
+                return UpdateResult.ALREADY_LATEST
+            }
+            if (lock.withLock { downloaded }?.release != release) {
+                val file = updater.download(release)
+                lock.withLock { downloaded = Downloaded(release, file) }
+            }
+            return lock.withLock {
+                installDownloaded()
+                if (downloaded == null) UpdateResult.UPDATED else UpdateResult.BUSY
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // The installed version may still work; the next check tries to update again.
+            Log.w("YtDlpEngine", "yt-dlp was not updated", e)
+            return UpdateResult.FAILED
+        }
+    }
+
+    /** Replacing the program would break a download that is still reading it, so it waits until none is running. */
+    private suspend fun installDownloaded() = withContext(Dispatchers.IO) {
+        val new = downloaded ?: return@withContext
+        if (running > 0) return@withContext
+        val program = File(context.noBackupFilesDir, "youtubedl-android/yt-dlp/yt-dlp")
+        // Both are in the same storage, so this replaces the program in one step.
+        if (!new.file.renameTo(program)) {
+            downloaded = null
+            throw IOException("Cannot replace $program")
+        }
+        downloaded = null
+        libraryPreferences.edit {
+            putString(KEY_VERSION, new.release.version)
+            putString(KEY_VERSION_NAME, new.release.name)
+        }
+        preferences.edit { putLong(KEY_CHECKED_AT, System.currentTimeMillis()) }
+    }
+
+    private suspend fun installIfIdle() {
+        try {
+            installDownloaded()
+        } catch (e: IOException) {
+            Log.w("YtDlpEngine", "yt-dlp was not replaced", e)
+        }
     }
 
     /** Runs yt-dlp and returns what it printed. Cancelling the coroutine stops the process. */
@@ -49,9 +128,10 @@ class YtDlpEngine(private val context: Context) {
         onLine: ((progress: Float, line: String) -> Unit)? = null,
         options: YoutubeDLRequest.() -> Unit,
     ): String {
+        prepareToRun()
         lock.withLock {
-            prepareLocked()
-            running.incrementAndGet()
+            installIfIdle()
+            running++
         }
         try {
             val request = YoutubeDLRequest(url).apply {
@@ -73,7 +153,12 @@ class YtDlpEngine(private val context: Context) {
         } catch (e: YoutubeDLException) {
             throw DownloadException(classifyYtDlpError(e.message.orEmpty()), e.message.orEmpty(), e)
         } finally {
-            running.decrementAndGet()
+            withContext(NonCancellable) {
+                lock.withLock {
+                    running--
+                    installIfIdle()
+                }
+            }
         }
     }
 
@@ -84,17 +169,6 @@ class YtDlpEngine(private val context: Context) {
         plugins.deleteRecursively()
         copyAssets("ytdlp-plugins", plugins)
         initialized = true
-    }
-
-    private suspend fun updateLocked(): UpdateResult = withContext(Dispatchers.IO) {
-        try {
-            val status = YoutubeDL.getInstance().updateYoutubeDL(context, YoutubeDL.UpdateChannel._STABLE)
-            preferences.edit().putLong(KEY_CHECKED_AT, System.currentTimeMillis()).apply()
-            if (status == YoutubeDL.UpdateStatus.DONE) UpdateResult.UPDATED else UpdateResult.ALREADY_LATEST
-        } catch (_: YoutubeDLException) {
-            // The installed version may still work; the next run tries to update again.
-            UpdateResult.FAILED
-        }
     }
 
     private fun copyAssets(path: String, target: File) {
@@ -108,6 +182,8 @@ class YtDlpEngine(private val context: Context) {
     }
 
     private companion object {
+        const val KEY_VERSION = "dlpVersion"
+        const val KEY_VERSION_NAME = "dlpVersionName"
         const val KEY_CHECKED_AT = "checked_at"
         const val CHECK_INTERVAL = 2 * 24 * 60 * 60_000L
     }
