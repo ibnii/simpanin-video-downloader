@@ -39,6 +39,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 sealed interface VideoSource {
     /** A file from the user's own downloads. */
@@ -84,8 +85,9 @@ const val OUTSIDE_ID = -1L
 
 class PlayerViewModel(context: Context, private val container: AppContainer, source: VideoSource) : ViewModel(), Player.Listener {
     private val appContext = context.applicationContext
+    private val volume = BoostProcessor()
 
-    val player: ExoPlayer = ExoPlayer.Builder(appContext)
+    val player: ExoPlayer = ExoPlayer.Builder(appContext, BoostRenderersFactory(appContext, volume))
         .setAudioAttributes(
             AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),
             /* handleAudioFocus = */ true,
@@ -113,6 +115,9 @@ class PlayerViewModel(context: Context, private val container: AppContainer, sou
 
     // Saving takes a moment, so a video that is opened again right away reads its position from here.
     private val positions = mutableMapOf<Long, Long>()
+
+    /** Decibels per download, so a video that is opened again needs no measuring. */
+    private val boosts = mutableMapOf<Long, Float>()
 
     init {
         player.addListener(this)
@@ -200,11 +205,22 @@ class PlayerViewModel(context: Context, private val container: AppContainer, sou
         player.clearMediaItems()
         _playback.update { Playback(recordId = clip.id, wantsToPlay = true, speed = it.speed) }
         loading = viewModelScope.launch {
+            volume.setBoost(boosts[clip.id] ?: 0f)
+            val measuring = if (clip.id in boosts) null else launch { measureVolume(clip) }
+            // Before loading, because the player prepares the first second of sound right away.
+            // Rather a short wait than sound that swells at the start, but never a long one.
+            withTimeoutOrNull(MEASURE_WAIT_MS) { measuring?.join() }
             val start = if (clip.id == OUTSIDE_ID) 0 else positions[clip.id] ?: container.playback.position(clip.id)
             player.setMediaItem(MediaItem.fromUri(clip.uri), start)
             player.prepare()
             if (isStarted) player.play() else resumeOnStart = true
         }
+    }
+
+    private suspend fun measureVolume(clip: Clip) {
+        val boost = boostDb(readLoudness(appContext, clip.uri.toUri()))
+        boosts[clip.id] = boost
+        volume.setBoost(boost)
     }
 
     private fun leave() {
@@ -391,5 +407,6 @@ class PlayerViewModel(context: Context, private val container: AppContainer, sou
         const val TICK_MS = 200L
         const val SAVE_EVERY_TICKS = 25
         const val FAST_SPEED = 2f
+        const val MEASURE_WAIT_MS = 1_500L
     }
 }
