@@ -32,7 +32,7 @@ class FakeDownloads : DownloadRepository {
     override suspend fun get(id: Long) = all.value.firstOrNull { it.id == id }
 
     override suspend fun enqueue(specs: List<DownloadSpec>): List<Long> = specs.map { spec ->
-        val id = all.value.size + 1L
+        val id = (all.value.maxOfOrNull { it.id } ?: 0L) + 1
         all.update { it + DownloadRecord(id, spec, DownloadStatus.QUEUED, null, null, null, id) }
         id
     }
