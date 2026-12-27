@@ -65,11 +65,14 @@ import com.downloader.app.ui.update.rememberUpdateViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+/** Screens opened from Pengaturan that take its place. */
+enum class SettingsPage { PLATFORMS, UPDATE }
+
 @Composable
 fun SettingsScreen(
     container: AppContainer,
-    updateOpen: Boolean,
-    onUpdateOpenChange: (Boolean) -> Unit,
+    page: SettingsPage?,
+    onPageChange: (SettingsPage?) -> Unit,
     showMessage: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -95,14 +98,18 @@ fun SettingsScreen(
 
     val updates = rememberUpdateViewModel(container)
     val updateState by updates.state.collectAsStateWithLifecycle()
-    if (updateOpen) {
+    if (page == SettingsPage.PLATFORMS) {
+        PlatformsScreen({ onPageChange(null) }, modifier)
+        return
+    }
+    if (page == SettingsPage.UPDATE) {
         UpdateScreen(
             state = updateState,
             onCheck = updates::check,
             onDownload = updates::download,
             onCancelDownload = updates::cancelDownload,
             onInstallerOpened = updates::onInstallerOpened,
-            onBack = { onUpdateOpenChange(false) },
+            onBack = { onPageChange(null) },
             showMessage = showMessage,
             modifier = modifier,
             footer = {
@@ -126,7 +133,8 @@ fun SettingsScreen(
         onOpenFolder = { folderOpen = true },
         appVersion = container.versionName,
         updateAvailable = updateState.status == UpdateStatus.AVAILABLE,
-        onOpenUpdate = { onUpdateOpenChange(true) },
+        onOpenPlatforms = { onPageChange(SettingsPage.PLATFORMS) },
+        onOpenUpdate = { onPageChange(SettingsPage.UPDATE) },
         onSaveToGalleryChange = viewModel::setSaveToGallery,
         onPreferredHeightChange = viewModel::setPreferredHeight,
         onWifiOnlyChange = viewModel::setWifiOnly,
@@ -144,6 +152,7 @@ private fun SettingsContent(
     onOpenFolder: () -> Unit,
     appVersion: String,
     updateAvailable: Boolean,
+    onOpenPlatforms: () -> Unit,
     onOpenUpdate: () -> Unit,
     onSaveToGalleryChange: (Platform, Boolean) -> Unit,
     onPreferredHeightChange: (Int) -> Unit,
@@ -180,6 +189,8 @@ private fun SettingsContent(
             LinkRow("Tema", settings.theme.label, { sheet = SettingsSheet.THEME })
         }
         SettingsGroup("Aplikasi") {
+            LinkRow("Platform yang didukung", "Link apa saja yang bisa diunduh", onOpenPlatforms)
+            HorizontalDivider()
             LinkRow(
                 label = "Pembaruan",
                 detail = if (updateAvailable) "Versi baru tersedia" else "Simpanin $appVersion dan mesin unduh",
@@ -216,7 +227,7 @@ private fun SettingsContent(
 }
 
 @Composable
-private fun SettingsGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
+internal fun SettingsGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
     SectionTitle(title, Modifier.padding(start = 4.dp, top = 8.dp))
     Surface(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
@@ -422,6 +433,7 @@ private fun PreviewSettings(mode: ThemeMode) = DownloaderTheme(mode) {
             onOpenFolder = {},
             appVersion = "1.2.0",
             updateAvailable = false,
+            onOpenPlatforms = {},
             onOpenUpdate = {},
             onSaveToGalleryChange = { _, _ -> },
             onPreferredHeightChange = {},

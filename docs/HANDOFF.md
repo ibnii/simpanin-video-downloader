@@ -20,7 +20,7 @@ Versi 1.4.3: file yang tidak disimpan ke galeri ikut masuk ke folder `Simpanin` 
 
 Semua fase di `PLAN.md` selesai. APK rilis dibuat di `dist/` (tidak masuk git). HP uji pemilik adalah Xiaomi 23049PCD8G dengan Android 15; versi rilis dengan R8 (dari sebelum 1.3.0, masih bernomor 1.2.0) terpasang di sana sejak 27 Desember 2026.
 
-Lolos: 149 tes unit. 17 tes instrumentasi (Room, DataStore, penyimpanan) lolos di HP sebelum layar dibuat, dan belum diulang sejak paket debug menjadi `com.downloader.app.debug`.
+Lolos: 150 tes unit. 17 tes instrumentasi (Room, DataStore, penyimpanan) lolos di HP sebelum layar dibuat, dan belum diulang sejak paket debug menjadi `com.downloader.app.debug`.
 
 ### Terbukti di HP
 
@@ -53,6 +53,7 @@ Warna gelap baru (latar GitHub, satu aksen biru `#79B8FF`, kolom dan chip berupa
 - Koleksi berbentuk rak (`ui/collection/CollectionScreen.kt`): isi tiap platform bisa dibuka langsung, ada pencarian, hapus satu drama, tanda gembok untuk file pribadi, dan gambar memakai bentuk aslinya. Sudah dilihat dan dicoba lewat Robolectric di Mac (terang, gelap, huruf 200%), belum di HP.
 - Logo "Saku" (`res/drawable/ic_launcher_*.xml`) dan splash screen biru (`Theme.Downloader.Splash`, pustaka `core-splashscreen`). Splash ditahan sampai pengaturan terbaca supaya tema pilihan tidak berkedip. Lolos build debug, rilis, dan tes unit; gambarnya dilihat lewat render Robolectric, belum di HP.
 - Pengaturan yang diringkas (`ui/settings/SettingsScreen.kt`): satu baris per pengaturan, rincian di lembar bawah, dan "Mesin unduh" pindah ke layar Pembaruan. Sudah dilihat lewat render Robolectric di Mac (terang, gelap, lanskap, huruf 200%), belum di HP.
+- Halaman "Platform yang didukung" di Pengaturan (`ui/settings/PlatformsScreen.kt`), setelah 1.4.3: logo, isi yang bisa disimpan, dan alamat link tiap platform. Dilihat lewat render Robolectric di Mac (terang, gelap, huruf 200%), belum di HP.
 - Versi rilis dengan R8: MP3, TikTok, Instagram, PineDrama, dan APK 32-bit. Yang sudah lolos di HP (27 Desember 2026): pemasangan di atas 1.2.0, unduhan YouTube 480p utuh dengan gambar dan suara tergabung FFmpeg, serta membuka semua tab.
 - Link Shorts `2lAe1cqCOXo` di `SelfTest.kt` sekarang privat, jadi perlu diganti. yt-dlp memberi judul `youtube video #<id>` tanpa format untuk video seperti ini.
 - Mengunduh, membatalkan, dan memasang pembaruan dari layar Pembaruan, karena belum ada rilis yang lebih baru. Desain barunya (`ui/update/UpdatePanel.kt`: angka versi bergulir, panel terisi mengikuti unduhan) baru dilihat lewat render Robolectric di Mac, belum di HP.
@@ -125,6 +126,7 @@ Semua kode agy sudah dibaca, dan yang perlu sudah diperbaiki. Tugas aslinya ada 
 - Episode yang belum ada di HP digabung menjadi satu halaman. Jumlah episode drama tidak disimpan, jadi halaman terakhir membaca ulang link dramanya untuk tahu apakah sudah tamat.
 - Build debug memakai akhiran paket `.debug`, jadi bisa berdampingan dengan versi rilis.
 
+- Alamat di halaman "Platform yang didukung" ditulis manual di `Platform.info` dan dicocokkan dengan `parseLink` oleh `PlatformInfoTest`. Ubah keduanya jika ada link baru. Logo YouTube, TikTok, Instagram, dan WhatsApp memakai bentuk dari Simple Icons (CC0); logo PineDrama digambar ulang dari ikon aplikasinya karena tidak ada versi vektornya.
 - `LinkQueue` hidup selama proses aplikasi, bukan di Room: link yang masih dibaca hilang jika prosesnya mati. Daftar kualitas video juga hanya diingat selama itu, jadi tombol ganti kualitas tidak muncul lagi setelah aplikasi dimulai ulang.
 - Mengganti kualitas membuat unduhan baru dan menghapus yang lama. Jika yang lama terlanjur selesai, keduanya disimpan.
 - Pemilih album atau episode hanya terbuka sendiri jika tidak ada link lain di antrean. Selain itu pengguna menekan "Pilih" di barisnya.

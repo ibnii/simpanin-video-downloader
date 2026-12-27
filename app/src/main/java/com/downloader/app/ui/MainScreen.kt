@@ -35,6 +35,7 @@ import com.downloader.app.ui.common.LocalBottomBarSpace
 import com.downloader.app.ui.downloads.DownloadsScreen
 import com.downloader.app.ui.folder.FolderQuestion
 import com.downloader.app.ui.home.HomeScreen
+import com.downloader.app.ui.settings.SettingsPage
 import com.downloader.app.ui.settings.SettingsScreen
 import com.downloader.app.ui.status.StatusScreen
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -47,7 +48,7 @@ fun MainScreen(container: AppContainer, sharedText: String?, onSharedTextUsed: (
     var collectionPlatform by rememberSaveable { mutableStateOf<Platform?>(null) }
     // A new visit starts Koleksi from its first screen, without the search or drama left open there.
     var collectionVisit by rememberSaveable { mutableIntStateOf(0) }
-    var updateOpen by rememberSaveable { mutableStateOf(false) }
+    var settingsPage by rememberSaveable { mutableStateOf<SettingsPage?>(null) }
     // Choosing what to download needs the whole height, so the tabs step aside.
     var homeFocused by remember { mutableStateOf(false) }
     // A drama from Koleksi whose link is read again to choose more episodes.
@@ -70,7 +71,7 @@ fun MainScreen(container: AppContainer, sharedText: String?, onSharedTextUsed: (
     FolderQuestion(container, showMessage)
     // Registered before the tabs, so their own handlers win.
     BackHandler(enabled = tab != Tab.HOME) { tab = Tab.HOME }
-    val showTabs = !(tab == Tab.HOME && homeFocused) && !(tab == Tab.SETTINGS && updateOpen)
+    val showTabs = !(tab == Tab.HOME && homeFocused) && !(tab == Tab.SETTINGS && settingsPage != null)
 
     Scaffold(
         snackbarHost = {
@@ -83,7 +84,7 @@ fun MainScreen(container: AppContainer, sharedText: String?, onSharedTextUsed: (
                     if (tab == item) {
                         collectionPlatform = null
                         collectionVisit++
-                        updateOpen = false
+                        settingsPage = null
                     }
                     tab = item
                 })
@@ -138,7 +139,7 @@ fun MainScreen(container: AppContainer, sharedText: String?, onSharedTextUsed: (
                             }
                             Tab.STATUS -> StatusScreen(container, showMessage, modifier)
                             Tab.DOWNLOADS -> DownloadsScreen(container, { tab = Tab.HOME }, showMessage, modifier)
-                            Tab.SETTINGS -> SettingsScreen(container, updateOpen, { updateOpen = it }, showMessage, modifier)
+                            Tab.SETTINGS -> SettingsScreen(container, settingsPage, { settingsPage = it }, showMessage, modifier)
                         }
                     }
                 }
