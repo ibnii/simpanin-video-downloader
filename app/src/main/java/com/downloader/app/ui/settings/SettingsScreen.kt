@@ -180,7 +180,7 @@ private fun SettingsContent(
             HorizontalDivider()
             SwitchRow(
                 label = "Hanya lewat Wi-Fi",
-                detail = "Unduhan menunggu sampai ada Wi-Fi",
+                detail = "Unduhan dan pembaruan menunggu Wi-Fi. Membaca link tetap bisa lewat data seluler.",
                 checked = settings.wifiOnly,
                 onCheckedChange = onWifiOnlyChange,
             )
