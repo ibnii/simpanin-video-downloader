@@ -2,6 +2,7 @@ package com.downloader.app.ui.player
 
 import android.content.Context
 import android.provider.OpenableColumns
+import androidx.annotation.OptIn
 import androidx.core.net.toUri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -11,6 +12,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import com.downloader.app.AppContainer
 import com.downloader.app.core.DownloadError
@@ -83,6 +85,7 @@ data class Clip(val id: Long, val uri: String, val mimeType: String)
 /** Room never hands out a negative id. */
 const val OUTSIDE_ID = -1L
 
+@OptIn(UnstableApi::class)
 class PlayerViewModel(context: Context, private val container: AppContainer, source: VideoSource) : ViewModel(), Player.Listener {
     private val appContext = context.applicationContext
     private val volume = BoostProcessor()
