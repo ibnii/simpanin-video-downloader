@@ -63,6 +63,15 @@ class HomeViewModelTest {
     }
 
     @Test
+    fun lowerQualityThanPreferredIsReported() = runTest(dispatcher) {
+        settings.setPreferredHeight(2160)
+        val viewModel = viewModel { sampleVideo(it).copy(title = "Kopi") }
+        viewModel.submit("https://youtu.be/abc")
+        settle()
+        assertEquals("“Kopi” tidak tersedia dalam 2160p. Diunduh dalam 1080p.", viewModel.state.value.pendingMessage)
+    }
+
+    @Test
     fun unusableTextOpensTheFieldWithTheReason() = runTest(dispatcher) {
         val viewModel = viewModel(resolve = ::sampleVideo)
         viewModel.paste("https://example.com/video")

@@ -13,6 +13,7 @@ import com.downloader.app.core.ResolvedMedia
 import com.downloader.app.sampleVideo
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
@@ -134,5 +135,23 @@ class LinkQueueTest {
         assertEquals(listOf(1L, 2L), replaced)
         assertEquals(listOf("video:720", "video:1080", "audio:mp3"), enqueued.map { it.selector })
         assertEquals(setOf(3L), queue.videos.value.keys)
+    }
+
+    @Test
+    fun reportsOnlyVideosBelowThePreferredQuality() = runTest {
+        val queue = queue(::sampleVideo)
+        val reported = mutableListOf<LowerQuality>()
+        backgroundScope.launch { queue.lowerQuality.collect { reported += it } }
+        queue.add(youtube)
+        advanceUntilIdle()
+        runCurrent()
+        assertTrue(reported.isEmpty())
+
+        settings.setPreferredHeight(2160)
+        queue.add(tiktok)
+        advanceUntilIdle()
+        runCurrent()
+        assertEquals("video:1080", enqueued.last().selector)
+        assertEquals(listOf(1080 to 2160), reported.map { it.height to it.preferredHeight })
     }
 }

@@ -13,6 +13,7 @@ import com.downloader.app.core.SettingsRepository
 import com.downloader.app.core.link.parseLink
 import com.downloader.app.download.LinkQueue
 import com.downloader.app.download.LinkState
+import com.downloader.app.download.LowerQuality
 import com.downloader.app.ui.common.message
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -65,6 +66,9 @@ class HomeViewModel(
                 // With other links around, opening the picker by itself would interrupt the user.
                 if (new.size == 1 && all.size == 1 && isFree) openChoice(new.single().id)
             }
+        }
+        viewModelScope.launch {
+            links.lowerQuality.collect { lower -> _state.update { it.copy(pendingMessage = lower.message()) } }
         }
     }
 
@@ -164,6 +168,11 @@ class HomeViewModel(
         }
     }
 
+    private fun LowerQuality.message(): String {
+        val name = if (title.length > MAX_TITLE) title.take(MAX_TITLE).trimEnd() + "…" else title
+        return "“$name” tidak tersedia dalam ${preferredHeight}p. Diunduh dalam ${height}p."
+    }
+
     private fun launchReporting(block: suspend () -> Unit) {
         viewModelScope.launch {
             val error = try {
@@ -178,5 +187,10 @@ class HomeViewModel(
             }
             _state.update { it.copy(pendingMessage = error.message()) }
         }
+    }
+
+    private companion object {
+        /** Keeps the qualities at the end of the message in view. */
+        const val MAX_TITLE = 40
     }
 }

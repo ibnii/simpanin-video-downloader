@@ -16,10 +16,13 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
@@ -36,6 +39,9 @@ sealed interface LinkState {
 
 /** A pasted link that has not become a download yet. */
 data class PendingLink(val id: Long, val link: ParsedLink, val state: LinkState)
+
+/** A video that is not offered in the preferred quality and downloads in a lower one. */
+data class LowerQuality(val title: String, val height: Int, val preferredHeight: Int)
 
 /**
  * Reads pasted links and downloads single videos right away in the preferred quality.
@@ -57,6 +63,11 @@ class LinkQueue(
 
     /** What the downloads started here offer besides the quality they use, by download id. */
     val videos: StateFlow<Map<Long, ResolvedMedia.Single>> = _videos.asStateFlow()
+
+    private val _lowerQuality = Channel<LowerQuality>(Channel.UNLIMITED)
+
+    /** Each one is delivered once, also when nobody was listening at the time. */
+    val lowerQuality: Flow<LowerQuality> = _lowerQuality.receiveAsFlow()
 
     private val lastId = AtomicLong()
     private val jobs = ConcurrentHashMap<Long, Job>()
@@ -114,9 +125,13 @@ class LinkQueue(
         if (_pending.value.none { it.id == id }) return
         when (media) {
             is ResolvedMedia.Single -> {
-                val option = media.options.preferred(settings.settings.first().preferredHeight)
+                val preferredHeight = settings.settings.first().preferredHeight
+                val option = media.options.preferred(preferredHeight)
                     ?: throw DownloadException(DownloadError.UNKNOWN, "No format for ${media.sourceUrl}")
                 remember(enqueue(listOf(spec(media, option))).first(), media)
+                if (option.height != null && option.height < preferredHeight) {
+                    _lowerQuality.trySend(LowerQuality(media.title, option.height, preferredHeight))
+                }
                 remove(id)
             }
             is ResolvedMedia.Gallery if media.items.size == 1 -> {
