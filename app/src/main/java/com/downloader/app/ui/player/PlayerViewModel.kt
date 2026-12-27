@@ -1,6 +1,8 @@
 package com.downloader.app.ui.player
 
 import android.content.Context
+import android.provider.OpenableColumns
+import androidx.core.net.toUri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.AudioAttributes
@@ -18,7 +20,6 @@ import com.downloader.app.core.DownloadSpecs
 import com.downloader.app.core.ParsedLink
 import com.downloader.app.core.Platform
 import com.downloader.app.core.ResolvedMedia
-import com.downloader.app.core.StoredMedia
 import com.downloader.app.ui.common.message
 import com.downloader.app.ui.downloads.canRetry
 import com.downloader.app.ui.downloads.extractEpisodeNumber
@@ -37,16 +38,25 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+sealed interface VideoSource {
+    /** A file from the user's own downloads. */
+    data class Download(val uri: String) : VideoSource
+
+    /** A file another app, such as a file manager, asked to play. */
+    data class Outside(val uri: String, val mimeType: String) : VideoSource
+}
 
 sealed interface PlayerScreen {
     data object Loading : PlayerScreen
     data object Missing : PlayerScreen
-    data class Video(val record: DownloadRecord) : PlayerScreen
+    data class Video(val title: String, val uri: String) : PlayerScreen
     data class Drama(val title: String, val pages: List<DramaPage>, val startKey: String) : PlayerScreen
 }
 
 data class Playback(
-    /** The download that is loaded, or null on a page without a video. */
+    /** The download that is loaded, [OUTSIDE_ID] for a file from another app, or null on a page without a video. */
     val recordId: Long? = null,
     /** What the user asked for, also while the video is still loading. */
     val wantsToPlay: Boolean = false,
@@ -66,8 +76,16 @@ data class Playback(
 /** What is known about the missing episodes of the open drama. */
 data class SeriesInfo(val isBusy: Boolean = false, val lastEpisode: Int? = null)
 
-class PlayerViewModel(context: Context, private val container: AppContainer, private val uri: String) : ViewModel(), Player.Listener {
-    val player: ExoPlayer = ExoPlayer.Builder(context.applicationContext)
+/** What the player has loaded. */
+data class Clip(val id: Long, val uri: String, val mimeType: String)
+
+/** Room never hands out a negative id. */
+const val OUTSIDE_ID = -1L
+
+class PlayerViewModel(context: Context, private val container: AppContainer, source: VideoSource) : ViewModel(), Player.Listener {
+    private val appContext = context.applicationContext
+
+    val player: ExoPlayer = ExoPlayer.Builder(appContext)
         .setAudioAttributes(
             AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),
             /* handleAudioFocus = */ true,
@@ -87,8 +105,7 @@ class PlayerViewModel(context: Context, private val container: AppContainer, pri
     private val _messages = Channel<String>(Channel.BUFFERED)
     val messages = _messages.receiveAsFlow()
 
-    var current: DownloadRecord? = null
-        private set
+    private var current: Clip? = null
     private var loading: Job? = null
     private var resolved: ResolvedMedia.Series? = null
     private var resumeOnStart = false
@@ -99,11 +116,32 @@ class PlayerViewModel(context: Context, private val container: AppContainer, pri
 
     init {
         player.addListener(this)
-        viewModelScope.launch { open() }
+        viewModelScope.launch {
+            when (source) {
+                is VideoSource.Download -> open(source.uri)
+                is VideoSource.Outside -> open(source)
+            }
+        }
         viewModelScope.launch { followPosition() }
     }
 
-    private suspend fun open() {
+    private suspend fun open(file: VideoSource.Outside) {
+        _screen.value = PlayerScreen.Video(fileName(file.uri), file.uri)
+        play(Clip(OUTSIDE_ID, file.uri, file.mimeType))
+    }
+
+    private suspend fun fileName(uri: String): String = withContext(Dispatchers.IO) {
+        try {
+            appContext.contentResolver.query(uri.toUri(), arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+                if (it.moveToFirst()) it.getString(0) else null
+            }
+        } catch (_: Exception) {
+            // The other app decides what it answers; the video may still play without a name.
+            null
+        } ?: "Video"
+    }
+
+    private suspend fun open(uri: String) {
         val records = container.downloads.observeAll().first()
         container.scope.launch { container.playback.keepOnly(records.mapTo(mutableSetOf()) { it.id }) }
         val record = records.firstOrNull { it.media?.uri == uri }
@@ -111,7 +149,7 @@ class PlayerViewModel(context: Context, private val container: AppContainer, pri
         when {
             record == null -> _screen.value = PlayerScreen.Missing
             folder == null -> {
-                _screen.value = PlayerScreen.Video(record)
+                _screen.value = PlayerScreen.Video(record.spec.title, uri)
                 play(record)
             }
             else -> {
@@ -151,15 +189,19 @@ class PlayerViewModel(context: Context, private val container: AppContainer, pri
 
     private fun play(record: DownloadRecord) {
         val media = record.media ?: return
+        play(Clip(record.id, media.uri, media.mimeType))
+    }
+
+    private fun play(clip: Clip) {
         leave()
-        current = record
+        current = clip
         // Otherwise the previous video would report its own position for this one.
         player.stop()
         player.clearMediaItems()
-        _playback.update { Playback(recordId = record.id, wantsToPlay = true, speed = it.speed) }
+        _playback.update { Playback(recordId = clip.id, wantsToPlay = true, speed = it.speed) }
         loading = viewModelScope.launch {
-            val start = positions[record.id] ?: container.playback.position(record.id)
-            player.setMediaItem(MediaItem.fromUri(media.uri), start)
+            val start = if (clip.id == OUTSIDE_ID) 0 else positions[clip.id] ?: container.playback.position(clip.id)
+            player.setMediaItem(MediaItem.fromUri(clip.uri), start)
             player.prepare()
             if (isStarted) player.play() else resumeOnStart = true
         }
@@ -177,6 +219,8 @@ class PlayerViewModel(context: Context, private val container: AppContainer, pri
 
     private fun savePosition() {
         val id = current?.id ?: return
+        // Positions are kept per download.
+        if (id == OUTSIDE_ID) return
         val duration = player.duration
         // Not loaded yet, so the player does not know where it is.
         if (duration == C.TIME_UNSET || _playback.value.recordId != id || player.currentMediaItem == null) return
@@ -245,9 +289,9 @@ class PlayerViewModel(context: Context, private val container: AppContainer, pri
     }
 
     /** Pauses here, because the other app plays the same video. */
-    fun mediaForOtherApp(): StoredMedia? {
+    fun clipForOtherApp(): Clip? {
         player.pause()
-        return current?.media
+        return current
     }
 
     /** Downloads the first episode of [gap]. */

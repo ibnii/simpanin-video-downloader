@@ -42,12 +42,21 @@
             </intent-filter>
         </activity>
 
-        <!-- Handles turning the screen itself, so the video does not stop. -->
+        <!-- Handles turning the screen itself, so the video does not stop. File managers open videos here too;
+             without an affinity such a video stays out of the tabs' task, and Back returns to the file manager. -->
         <activity
             android:name=".ui.player.PlayerActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode|keyboard|keyboardHidden|navigation"
-            android:exported="false"
-            android:theme="@style/Theme.Downloader.Player" />
+            android:exported="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Downloader.Player">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:mimeType="video/*" />
+            </intent-filter>
+        </activity>
 
         <provider
             android:name="androidx.core.content.FileProvider"

@@ -1,6 +1,7 @@
 package com.downloader.app.ui.downloads
 
 import android.content.ActivityNotFoundException
+import android.content.ComponentName
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
@@ -82,7 +83,7 @@ fun rememberDownloadsViewModel(container: AppContainer, showMessage: (String) ->
                 is DownloadsEvent.Open -> if (event.media.meta.kind == MediaKind.VIDEO) {
                     PlayerActivity.open(context, event.media)
                 } else {
-                    openInOtherApp(context, event.media, currentShowMessage)
+                    openInOtherApp(context, event.media.uri, event.media.mimeType, currentShowMessage)
                 }
                 is DownloadsEvent.Share -> shareMediaIntent(context, event.media, currentShowMessage)
             }
@@ -292,20 +293,28 @@ internal fun DownloadsContent(
 
 internal fun openInOtherApp(
     context: Context,
-    media: StoredMedia,
+    uri: String,
+    mimeType: String,
     showMessage: (String) -> Unit,
 ) {
-    val uri = Uri.parse(media.uri)
     val intent = Intent(Intent.ACTION_VIEW).apply {
-        setDataAndType(uri, media.mimeType)
+        setDataAndType(Uri.parse(uri), mimeType)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
     try {
-        context.startActivity(intent)
+        context.startActivity(if (mimeType.startsWith("video/")) otherPlayers(context, intent) else intent)
     } catch (_: ActivityNotFoundException) {
         showMessage("Tidak ada aplikasi untuk membuka file ini")
+    } catch (_: SecurityException) {
+        // The app this file came from does not allow it to be passed on.
+        showMessage("File ini tidak bisa dibuka di aplikasi lain")
     }
 }
+
+/** Simpanin plays videos from other apps too, and may be the default, so it has to be left out. */
+private fun otherPlayers(context: Context, intent: Intent): Intent =
+    Intent.createChooser(intent, null)
+        .putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, arrayOf(ComponentName(context, PlayerActivity::class.java)))
 
 private fun shareMediaIntent(
     context: Context,

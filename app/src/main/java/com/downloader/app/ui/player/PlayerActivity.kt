@@ -30,7 +30,13 @@ class PlayerActivity : ComponentActivity() {
     private val viewModel: PlayerViewModel by viewModels {
         viewModelFactory {
             initializer {
-                PlayerViewModel(applicationContext, (application as DownloaderApp).container, intent.getStringExtra(EXTRA_URI).orEmpty())
+                val outside = intent.data?.takeIf { intent.action == Intent.ACTION_VIEW }
+                val source = if (outside != null) {
+                    VideoSource.Outside(outside.toString(), intent.type ?: "video/*")
+                } else {
+                    VideoSource.Download(intent.getStringExtra(EXTRA_URI).orEmpty())
+                }
+                PlayerViewModel(applicationContext, (application as DownloaderApp).container, source)
             }
         }
     }
@@ -58,8 +64,8 @@ class PlayerActivity : ComponentActivity() {
                         DramaPlayer(shown, viewModel, onBack = ::finish, onOpenInOtherApp = ::openInOther)
                     }
                     is PlayerScreen.Video -> VideoPlayer(
-                        title = shown.record.spec.title,
-                        poster = shown.record.media?.uri,
+                        title = shown.title,
+                        poster = shown.uri,
                         viewModel = viewModel,
                         onBack = ::finish,
                         onOpenInOtherApp = ::openInOther,
@@ -87,7 +93,7 @@ class PlayerActivity : ComponentActivity() {
     }
 
     private fun openInOther() {
-        viewModel.mediaForOtherApp()?.let { openInOtherApp(this, it, ::showMessage) }
+        viewModel.clipForOtherApp()?.let { openInOtherApp(this, it.uri, it.mimeType, ::showMessage) }
     }
 
     private fun showMessage(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
