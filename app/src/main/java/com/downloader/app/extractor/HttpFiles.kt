@@ -2,8 +2,13 @@ package com.downloader.app.extractor
 
 import com.downloader.app.core.DownloadError
 import com.downloader.app.core.DownloadException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import okhttp3.Call
@@ -13,6 +18,7 @@ import okhttp3.Request
 import okhttp3.Response
 import java.io.File
 import java.io.IOException
+import java.security.MessageDigest
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -31,6 +37,23 @@ internal suspend fun Call.await(): Response = suspendCancellableCoroutine { cont
     })
 }
 
+/** Reading blocks and does not notice a cancelled coroutine by itself, so a stalled server is cut off here. */
+private suspend fun <T> Call.readCancellable(read: suspend CoroutineScope.(Response) -> T): T = coroutineScope {
+    val response = await()
+    var isDone = false
+    val watcher = launch(start = CoroutineStart.UNDISPATCHED) {
+        try {
+            awaitCancellation()
+        } finally {
+            if (!isDone) this@readCancellable.cancel()
+        }
+    }
+    response.use { read(it) }.also {
+        isDone = true
+        watcher.cancel()
+    }
+}
+
 /** Streams [url] to a file named by [nameFor], which receives the response's content type. */
 internal suspend fun OkHttpClient.downloadTo(
     url: String,
@@ -38,7 +61,7 @@ internal suspend fun OkHttpClient.downloadTo(
     onProgress: (Int?) -> Unit,
     nameFor: (contentType: String?) -> File,
 ): File = withContext(Dispatchers.IO) {
-    newCall(Request.Builder().url(url).header("User-Agent", userAgent).build()).await().use { response ->
+    newCall(Request.Builder().url(url).header("User-Agent", userAgent).build()).readCancellable { response ->
         if (!response.isSuccessful) throw DownloadException(errorForStatus(response.code), "HTTP ${response.code}")
         val target = nameFor(response.header("Content-Type"))
         val length = response.body.contentLength()
@@ -62,6 +85,8 @@ internal suspend fun OkHttpClient.downloadTo(
                 }
             }
         } catch (e: IOException) {
+            // A cancelled call fails like a lost connection.
+            ensureActive()
             val error = if (e.message.orEmpty().contains("ENOSPC")) DownloadError.STORAGE_FULL else DownloadError.NO_INTERNET
             throw DownloadException(error, e.message.orEmpty(), e)
         }
@@ -70,6 +95,19 @@ internal suspend fun OkHttpClient.downloadTo(
         }
         target
     }
+}
+
+internal fun File.sha256(): String {
+    val digest = MessageDigest.getInstance("SHA-256")
+    inputStream().use { input ->
+        val buffer = ByteArray(64 * 1024)
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            digest.update(buffer, 0, read)
+        }
+    }
+    return digest.digest().joinToString("") { "%02x".format(it) }
 }
 
 internal fun errorForStatus(code: Int): DownloadError = when (code) {
