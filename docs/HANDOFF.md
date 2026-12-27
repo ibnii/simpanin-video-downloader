@@ -1,6 +1,6 @@
 # Catatan serah terima
 
-Terakhir diperbarui: 27 Desember 2026, versi 1.4.2.
+Terakhir diperbarui: 27 Desember 2026, versi 1.4.3.
 
 Versi 1.1.0 hanya mengganti nama aplikasi dari Downloader menjadi **Simpanin**. ID paket, kode, dan kunci rilis tetap sama, jadi bisa dipasang sebagai pembaruan. Folder galeri baru adalah `Movies/Simpanin`, `Pictures/Simpanin`, dan `Music/Simpanin`; file lama tetap di folder `Downloader` dan masih terbaca di Riwayat.
 
@@ -13,6 +13,8 @@ Versi 1.4.0: pemutar video di dalam aplikasi (`ui/player/`), dan semua unduhan y
 Versi 1.4.1: halaman drama baru di Koleksi, folder `Simpanin` otomatis di memori utama, mode fokus di pemutar drama, dan pemberitahuan saat kualitas unduhan lebih rendah dari setelan. Semuanya belum dicoba di HP; lihat "Belum diuji".
 
 Versi 1.4.2: volume otomatis untuk video pelan di pemutar (terbukti di HP dengan versi debug), dan membuka video dari file manager dengan pemutar Simpanin.
+
+Versi 1.4.3: file yang tidak disimpan ke galeri ikut masuk ke folder `Simpanin` di memori utama, di subfolder `Pribadi`. Belum dicoba di HP; lihat "Belum diuji".
 
 ## Keadaan sekarang
 
