@@ -1,12 +1,7 @@
 package com.downloader.app.download
 
-import android.content.Context
-import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
-import androidx.work.OneTimeWorkRequestBuilder
-import androidx.work.WorkManager
-import androidx.work.workDataOf
 import com.downloader.app.core.DownloadRepository
 import com.downloader.app.core.DownloadSpec
 import com.downloader.app.core.DownloadStatus
@@ -16,14 +11,12 @@ import kotlinx.coroutines.flow.first
 
 /** The one entry point the screens use to change downloads. */
 class DownloadManager(
-    context: Context,
     private val repository: DownloadRepository,
     private val storage: MediaStorage,
     private val settings: SettingsRepository,
     private val runner: DownloadRunner,
+    private val startWork: (isLocal: Boolean, NetworkType, ExistingWorkPolicy) -> Unit,
 ) {
-    private val work = WorkManager.getInstance(context)
-
     /** Returns the ids of the new downloads, in the order of [specs]. */
     suspend fun enqueue(specs: List<DownloadSpec>): List<Long> {
         if (specs.isEmpty()) return emptyList()
@@ -79,10 +72,6 @@ class DownloadManager(
             settings.settings.first().wifiOnly -> NetworkType.UNMETERED
             else -> NetworkType.CONNECTED
         }
-        val request = OneTimeWorkRequestBuilder<DownloadWorker>()
-            .setInputData(workDataOf(DownloadWorker.KEY_LOCAL to local))
-            .setConstraints(Constraints(requiredNetworkType = network))
-            .build()
-        work.enqueueUniqueWork(if (local) "downloads-local" else "downloads", policy, request)
+        startWork(local, network, policy)
     }
 }
