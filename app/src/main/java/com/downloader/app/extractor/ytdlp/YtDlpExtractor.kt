@@ -46,7 +46,7 @@ class YtDlpExtractor(
                     videoOptions(height)
                 }
             }
-            is Selector.Audio -> fetch(spec, workDir, onProgress) {
+            is Selector.Audio -> fetch(spec, workDir, onProgress, convertsTo = selector.format) {
                 addOption("--no-playlist")
                 addOption("-f", "ba[ext=m4a]/ba/b")
                 addOption("-x")
@@ -68,22 +68,20 @@ class YtDlpExtractor(
         spec: DownloadSpec,
         workDir: File,
         onProgress: (Int?) -> Unit,
+        convertsTo: String? = null,
         options: YoutubeDLRequest.() -> Unit,
     ): File = retryWhenRefused {
-        workDir.listFiles()?.forEach(File::deleteRecursively)
+        dropStaleResults(workDir, convertsTo)
         val progress = StreamProgress(onProgress)
         // Reading a YouTube page takes many seconds on a phone, so reuse what the preview already read once.
         // yt-dlp reads the page again by itself when the saved addresses no longer work.
         val infoFile = cache.peek(spec.sourceUrl, METADATA_MAX_AGE)?.let { File(workDir, "info.json").apply { writeText(it) } }
         engine.run(spec.sourceUrl, progress::onLine) {
             if (infoFile != null) addOption("--load-info-json", infoFile.absolutePath)
-            addOption("--concurrent-fragments", 4)
-            addOption("--no-mtime")
-            addOption("-o", "${workDir.absolutePath}/media.%(ext)s")
+            continueIn(workDir)
             options()
         }
-        workDir.listFiles()?.singleOrNull { it.nameWithoutExtension == "media" && it.length() > 0 }
-            ?: throw DownloadException(DownloadError.UNKNOWN, "yt-dlp left ${workDir.list()?.toList()}")
+        finishedFile(workDir)
     }
 
     private suspend fun metadata(url: String, maxAgeMillis: Long): JsonObject = parseMetadata(cache.get(url, maxAgeMillis))
@@ -91,8 +89,9 @@ class YtDlpExtractor(
     private suspend fun readMetadata(url: String): String = retryWhenRefused {
         val output = engine.run(url) {
             addOption("--no-playlist")
-            // Photo posts have no formats; their pictures arrive as thumbnails.
-            addOption("--ignore-no-formats-error")
+            // Photo posts have no formats; their pictures arrive as thumbnails. YouTube has none, and there the option
+            // would hide why a video cannot be downloaded.
+            if (!isYouTube(url)) addOption("--ignore-no-formats-error")
             addOption("--skip-download")
             addOption("-J")
         }
@@ -115,13 +114,59 @@ class YtDlpExtractor(
     }
 }
 
+private const val RESULT_FILE = "result.txt"
+
+/** The only form a YouTube link has here. Elsewhere "youtube.com" can be part of a user name. */
+internal fun isYouTube(url: String) = url.startsWith("https://www.youtube.com/")
+
+/** Makes yt-dlp continue what an interrupted attempt left in [workDir]. Afterwards [finishedFile] knows the result. */
+internal fun YoutubeDLRequest.continueIn(workDir: File) {
+    addOption("--concurrent-fragments", 4)
+    // By default pieces that cannot be fetched are left out, and the next attempt takes the shorter stream for complete.
+    addOption("--abort-on-unavailable-fragments")
+    addOption("--no-mtime")
+    // yt-dlp continues any unfinished file with the right name, so another format must never find it.
+    addOption("-o", "${workDir.absolutePath}/%(format_id)s/media.%(ext)s")
+    // Otherwise a stream that was complete before the interruption is never repaired.
+    addOption("--fixup", "force")
+    addCommands(listOf("--print-to-file", "after_move:filepath", File(workDir, RESULT_FILE).absolutePath))
+}
+
+/**
+ * Removes what an interrupted attempt left and yt-dlp cannot continue. A conversion to [convertsTo] writes straight to
+ * its final name and deletes its source last, so it was cut off when both are there.
+ */
+internal fun dropStaleResults(workDir: File, convertsTo: String? = null) {
+    File(workDir, RESULT_FILE).delete()
+    workDir.listFiles().orEmpty().forEach { folder ->
+        val files = folder.listFiles().orEmpty()
+        files.filter { it.nameWithoutExtension == "media.temp" }.forEach(File::delete)
+        // yt-dlp may note a piece as saved before it is. After it was killed, only a new start is certain to have them all.
+        files.filter { it.extension == "ytdl" }.forEach { note ->
+            files.filter { it == note || it.name.startsWith("${note.nameWithoutExtension}.part") }.forEach(File::delete)
+        }
+        val complete = files.filter { it.nameWithoutExtension == "media" }
+        if (complete.size > 1) complete.filter { it.extension == convertsTo }.forEach(File::delete)
+    }
+}
+
+/** The file yt-dlp reported as finished. The folder may also hold parts and files of earlier attempts. */
+internal fun finishedFile(workDir: File): File {
+    val path = File(workDir, RESULT_FILE).takeIf { it.exists() }?.readLines()?.lastOrNull { it.isNotBlank() }
+    return path?.let { File(it) }?.takeIf { it.length() > 0 } ?: throw DownloadException(
+        DownloadError.UNKNOWN,
+        "yt-dlp left ${workDir.walk().filter { it.isFile }.map { it.name }.toList()}",
+    )
+}
+
 /** yt-dlp counts to 100 once per stream; picture and sound together should count only once. */
 internal class StreamProgress(private val report: (Int?) -> Unit) {
     private var stream = 0
     private var last = 0
 
     fun onLine(progress: Float, line: String) {
-        if (line.startsWith("[download] Destination:")) {
+        // A stream that an earlier attempt completed is only mentioned.
+        if (line.startsWith("[download] Destination:") || line.endsWith(" has already been downloaded")) {
             // The value that comes with this line still belongs to the previous stream.
             stream++
             return

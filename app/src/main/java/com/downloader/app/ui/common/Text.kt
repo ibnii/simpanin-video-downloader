@@ -12,6 +12,7 @@ fun DownloadError.message(): String = when (this) {
     DownloadError.REGION_BLOCKED -> "Konten ini tidak tersedia di wilayah Anda."
     DownloadError.EPISODE_LOCKED -> "Episode ini sedang terkunci di aplikasi asalnya."
     DownloadError.NOT_FOUND -> "Konten tidak ditemukan. Mungkin sudah dihapus."
+    DownloadError.LIVE_STREAM -> "Siaran ini masih berlangsung atau belum dimulai. Coba lagi setelah siarannya selesai."
     DownloadError.RATE_LIMITED -> "Server menolak untuk sementara. Coba lagi beberapa menit lagi."
     DownloadError.NO_INTERNET -> "Koneksi terputus. Periksa internet, lalu coba lagi."
     DownloadError.STORAGE_FULL -> "Penyimpanan HP penuh. Kosongkan ruang, lalu coba lagi."
@@ -26,7 +27,8 @@ fun deleteFailedMessage(count: Int): String =
 
 /** False when the same link would only fail again with the same message. */
 fun DownloadError.canRetry(): Boolean = when (this) {
-    DownloadError.RATE_LIMITED, DownloadError.NO_INTERNET, DownloadError.STORAGE_FULL, DownloadError.UNKNOWN -> true
+    DownloadError.LIVE_STREAM, DownloadError.RATE_LIMITED, DownloadError.NO_INTERNET, DownloadError.STORAGE_FULL,
+    DownloadError.UNKNOWN -> true
     DownloadError.UNSUPPORTED_LINK, DownloadError.PRIVATE, DownloadError.LOGIN_REQUIRED,
     DownloadError.REGION_BLOCKED, DownloadError.EPISODE_LOCKED, DownloadError.NOT_FOUND -> false
 }

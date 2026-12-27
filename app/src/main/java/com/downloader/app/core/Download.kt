@@ -22,6 +22,9 @@ enum class DownloadStatus { QUEUED, RUNNING, DONE, FAILED, CANCELED }
 
 enum class DownloadError {
     UNSUPPORTED_LINK, PRIVATE, LOGIN_REQUIRED, REGION_BLOCKED, EPISODE_LOCKED, NOT_FOUND,
+
+    /** A broadcast that is still going on or has not started. Once it is over it is an ordinary video. */
+    LIVE_STREAM,
     RATE_LIMITED, NO_INTERNET, STORAGE_FULL, UNKNOWN,
 }
 

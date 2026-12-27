@@ -1,0 +1,133 @@
+package com.downloader.app.extractor
+
+import com.downloader.app.core.DownloadError
+import com.downloader.app.core.DownloadException
+import com.downloader.app.extractor.ytdlp.continueIn
+import com.downloader.app.extractor.ytdlp.dropStaleResults
+import com.downloader.app.extractor.ytdlp.finishedFile
+import com.downloader.app.extractor.ytdlp.isOrphan
+import com.downloader.app.extractor.ytdlp.isYouTube
+import com.yausername.youtubedl_android.YoutubeDLRequest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+
+class YtDlpFilesTest {
+    @get:Rule
+    val temporary = TemporaryFolder()
+
+    private val workDir get() = temporary.root
+
+    private fun file(path: String, content: String = "x") = File(workDir, path).apply {
+        parentFile!!.mkdirs()
+        writeText(content)
+    }
+
+    private fun report(vararg files: File) = file("result.txt", files.joinToString("") { "${it.absolutePath}\n" })
+
+    private fun failure(): DownloadError? = try {
+        finishedFile(workDir)
+        null
+    } catch (e: DownloadException) {
+        e.error
+    }
+
+    @Test
+    fun `the finished file is the one yt-dlp reported`() {
+        file("info.json")
+        file("136+140/media.mp4")
+        file("136+140/media.f136.mp4")
+        file("137+140/media.f137.mp4.part")
+        file("137+140/media.temp.mp4")
+        val finished = file("137+140/media.mp4")
+        report(finished)
+        assertEquals(finished, finishedFile(workDir))
+    }
+
+    @Test
+    fun `leftovers are never taken for the finished file`() {
+        file("136+140/media.mp4")
+        file("137+140/media.mp4.part")
+        assertEquals(DownloadError.UNKNOWN, failure())
+        report(file("137+140/media.mp4", content = ""))
+        assertEquals("empty", DownloadError.UNKNOWN, failure())
+        report(File(workDir, "137+140/gone.mp4"))
+        assertEquals("missing", DownloadError.UNKNOWN, failure())
+    }
+
+    @Test
+    fun `the result of an earlier attempt is forgotten but its files stay`() {
+        val finished = file("137+140/media.mp4")
+        val part = file("136+140/media.f136.mp4.part")
+        report(finished)
+        dropStaleResults(workDir)
+        assertEquals(DownloadError.UNKNOWN, failure())
+        assertTrue(finished.exists())
+        assertTrue(part.exists())
+    }
+
+    @Test
+    fun `a conversion that was cut off starts again from its source`() {
+        val source = file("140/media.m4a")
+        val half = file("140/media.mp3")
+        dropStaleResults(workDir, convertsTo = "mp3")
+        assertTrue(source.exists())
+        assertFalse(half.exists())
+    }
+
+    @Test
+    fun `a merge that was cut off starts again from both streams`() {
+        val streams = listOf(file("137+140/media.f137.mp4"), file("137+140/media.f140.m4a"))
+        val half = file("137+140/media.temp.mp4")
+        dropStaleResults(workDir)
+        assertFalse(half.exists())
+        assertTrue(streams.all(File::exists))
+    }
+
+    @Test
+    fun `only programs without a parent are orphans`() {
+        assertTrue(isOrphan("4321 (libffmpeg.so) R 1 900 0 0 -1"))
+        assertFalse("its python still runs", isOrphan("4321 (libffmpeg.so) R 4300 900 0 0 -1"))
+        assertFalse("already ended", isOrphan("4321 (libffmpeg.so) Z 1 900 0 0 -1"))
+        assertFalse("another program", isOrphan("77 (some (odd) name) S 1 77 0 0 -1"))
+        assertFalse(isOrphan(""))
+    }
+
+    @Test
+    fun `complete sound is kept`() {
+        val converted = file("140/media.mp3")
+        val source = file("251/media.m4a")
+        dropStaleResults(workDir, convertsTo = "mp3")
+        dropStaleResults(workDir, convertsTo = "m4a")
+        assertTrue(converted.exists())
+        assertTrue(source.exists())
+    }
+
+    @Test
+    fun `a stream in pieces starts over but complete streams stay`() {
+        val complete = file("500+301/media.f500.mp4")
+        val single = file("137+140/media.f137.mp4.part")
+        val pieces = listOf("media.f301.m4a.part", "media.f301.m4a.ytdl", "media.f301.m4a.part-Frag7", "media.f301.m4a.part-Frag8.part")
+            .map { file("500+301/$it") }
+        dropStaleResults(workDir)
+        assertTrue(complete.exists())
+        assertTrue(single.exists())
+        assertEquals(emptyList<File>(), pieces.filter(File::exists))
+    }
+
+    @Test
+    fun `a stream with missing pieces is never accepted`() {
+        val request = YoutubeDLRequest("https://x").apply { continueIn(workDir) }
+        assertTrue("--abort-on-unavailable-fragments" in request.buildCommand())
+    }
+
+    @Test
+    fun `only links to youtube itself count as youtube`() {
+        assertTrue(isYouTube("https://www.youtube.com/watch?v=jNQXAC9IVRw"))
+        assertFalse(isYouTube("https://www.instagram.com/youtube.com/p/DW1nEqGEbhB/"))
+    }
+}

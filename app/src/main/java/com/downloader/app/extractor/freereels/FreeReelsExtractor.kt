@@ -16,6 +16,9 @@ import com.downloader.app.extractor.retryWhenRefused
 import com.downloader.app.extractor.string
 import com.downloader.app.extractor.ytdlp.StreamProgress
 import com.downloader.app.extractor.ytdlp.YtDlpEngine
+import com.downloader.app.extractor.ytdlp.continueIn
+import com.downloader.app.extractor.ytdlp.dropStaleResults
+import com.downloader.app.extractor.ytdlp.finishedFile
 import java.io.File
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -67,7 +70,7 @@ class FreeReelsExtractor(
         }
         val height = preferredHeight()
         return retryWhenRefused {
-            workDir.listFiles()?.forEach(File::deleteRecursively)
+            dropStaleResults(workDir)
             fetch(playlist, episode.subtitleUrl, selector.wantsSubtitles, height, workDir, onProgress)
         }
     }
@@ -95,9 +98,7 @@ class FreeReelsExtractor(
         val output = engine.run(playlist, StreamProgress(onProgress)::onLine) {
             addOption("--load-info-json", infoFile.absolutePath)
             addOption("--no-playlist")
-            addOption("--concurrent-fragments", 4)
-            addOption("--no-mtime")
-            addOption("-o", "${workDir.absolutePath}/media.%(ext)s")
+            continueIn(workDir)
             addOption("-f", if (isDubbed) "bv*+ba[format_id$=$DUB]" else "bv*+ba/b")
             addOption("-S", "res:$height,vcodec:h264,acodec:aac")
             addOption("--merge-output-format", "mp4")
@@ -111,8 +112,7 @@ class FreeReelsExtractor(
         if (srt != null && "[EmbedSubtitle] Embedding subtitles" !in output) {
             throw DownloadException(DownloadError.UNKNOWN, "The subtitle was not embedded")
         }
-        return File(workDir, "media.mp4").takeIf { it.length() > 0 }
-            ?: throw DownloadException(DownloadError.UNKNOWN, "yt-dlp left ${workDir.list()?.toList()}")
+        return finishedFile(workDir)
     }
 
     private suspend fun drama(id: String, maxAgeMillis: Long): FreeReelsDrama = dramaLock.withLock {

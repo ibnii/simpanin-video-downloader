@@ -1,6 +1,7 @@
 package com.downloader.app.extractor.ytdlp
 
 import android.content.Context
+import android.os.Process
 import android.util.Log
 import androidx.core.content.edit
 import com.downloader.app.core.DownloadException
@@ -11,7 +12,11 @@ import com.yausername.youtubedl_android.YoutubeDLRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -122,7 +127,7 @@ class YtDlpEngine(
         }
     }
 
-    /** Runs yt-dlp and returns what it printed. Cancelling the coroutine stops the process. */
+    /** Runs yt-dlp and returns what it printed. Cancelling the coroutine stops the process and waits until it is gone. */
     suspend fun run(
         url: String,
         onLine: ((progress: Float, line: String) -> Unit)? = null,
@@ -136,21 +141,19 @@ class YtDlpEngine(
         try {
             val request = YoutubeDLRequest(url).apply {
                 // The YouTube plugin loads a lot of code, so other sites do not pay for it.
-                addOption("--plugin-dirs", File(plugins, if ("youtube.com/" in url) "youtube" else "other").absolutePath)
+                addOption("--plugin-dirs", File(plugins, if (isYouTube(url)) "youtube" else "other").absolutePath)
                 // Keeps the prepared YouTube player, which takes a phone over ten seconds to work out.
                 addOption("--cache-dir", File(context.cacheDir, "ytdlp").absolutePath)
                 addOption("--socket-timeout", 20)
                 addOption("--retries", 3)
                 options()
             }
-            return runInterruptible(Dispatchers.IO) {
-                YoutubeDL.getInstance().execute(request, UUID.randomUUID().toString()) { progress, _, line ->
-                    onLine?.invoke(progress, line)
-                }.out
-            }
+            return execute(request, onLine)
         } catch (e: YoutubeDL.CanceledException) {
             throw CancellationException("yt-dlp was stopped", e)
         } catch (e: YoutubeDLException) {
+            // A process that could not start while it was being stopped did not fail.
+            currentCoroutineContext().ensureActive()
             throw DownloadException(classifyYtDlpError(e.message.orEmpty()), e.message.orEmpty(), e)
         } finally {
             withContext(NonCancellable) {
@@ -160,6 +163,48 @@ class YtDlpEngine(
                 }
             }
         }
+    }
+
+    /**
+     * An interrupted thread would leave Python and FFmpeg running for a while, and the next attempt may continue the
+     * files they write. So Python is stopped from outside, and this returns only after both are gone.
+     */
+    private suspend fun execute(request: YoutubeDLRequest, onLine: ((progress: Float, line: String) -> Unit)?): String =
+        coroutineScope {
+            val id = UUID.randomUUID().toString()
+            val execution = async(Dispatchers.IO) {
+                YoutubeDL.getInstance().execute(request, id) { progress, _, line -> onLine?.invoke(progress, line) }.out
+            }
+            try {
+                execution.await()
+            } finally {
+                withContext(NonCancellable + Dispatchers.IO) {
+                    // Only a process that has already started can be stopped, so keep trying.
+                    while (!execution.isCompleted) {
+                        YoutubeDL.getInstance().destroyProcessById(id)
+                        delay(20)
+                    }
+                    stopOrphans()
+                }
+            }
+        }
+
+    /** FFmpeg outlives the Python that started it. The library tries to stop it too, but looks for the wrong process id. */
+    private suspend fun stopOrphans() {
+        repeat(50) {
+            val orphans = File("/proc").listFiles().orEmpty().filter { process ->
+                process.name.toIntOrNull() != null && try {
+                    isOrphan(File(process, "stat").readText())
+                } catch (_: IOException) {
+                    // It ended in the meantime.
+                    false
+                }
+            }
+            if (orphans.isEmpty()) return
+            orphans.forEach { Process.killProcess(it.name.toInt()) }
+            delay(20)
+        }
+        Log.w("YtDlpEngine", "FFmpeg is still running")
     }
 
     private suspend fun initialize() = withContext(Dispatchers.IO) {
@@ -187,4 +232,14 @@ class YtDlpEngine(
         const val KEY_CHECKED_AT = "checked_at"
         const val CHECK_INTERVAL = 2 * 24 * 60 * 60_000L
     }
+}
+
+/**
+ * Reads /proc/<pid>/stat: "pid (name) state parent ...". Programs of this app are named like libffmpeg.so, and Android's
+ * first process adopts them once their parent is gone. One in state Z has ended.
+ */
+internal fun isOrphan(stat: String): Boolean {
+    val name = stat.substringAfter('(').substringBeforeLast(')')
+    val (state, parent) = stat.substringAfterLast(") ", "").split(' ').takeIf { it.size > 1 } ?: return false
+    return name.startsWith("lib") && name.endsWith(".so") && parent == "1" && state != "Z"
 }

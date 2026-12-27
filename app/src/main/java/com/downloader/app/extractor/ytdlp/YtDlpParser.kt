@@ -1,5 +1,7 @@
 package com.downloader.app.extractor.ytdlp
 
+import com.downloader.app.core.DownloadError
+import com.downloader.app.core.DownloadException
 import com.downloader.app.core.GalleryItem
 import com.downloader.app.core.MediaKind
 import com.downloader.app.core.ParsedLink
@@ -7,6 +9,7 @@ import com.downloader.app.core.Platform
 import com.downloader.app.core.QualityOption
 import com.downloader.app.core.ResolvedMedia
 import com.downloader.app.extractor.array
+import com.downloader.app.extractor.bool
 import com.downloader.app.extractor.int
 import com.downloader.app.extractor.long
 import com.downloader.app.extractor.string
@@ -43,7 +46,9 @@ internal sealed interface Selector {
     }
 }
 
+/** Null when there is nothing to download. Throws [DownloadException] for a YouTube link that is not a finished video. */
 internal fun parseMedia(json: JsonObject, link: ParsedLink): ResolvedMedia? {
+    if (link.platform == Platform.YOUTUBE) requireFinishedVideo(json)
     val isPost = json.string("_type") == "playlist"
     val entries = if (isPost) json.array("entries") else listOf(json)
     val title = listOfNotNull(json.string("description"), json.string("title"))
@@ -79,6 +84,14 @@ internal fun parseMedia(json: JsonObject, link: ParsedLink): ResolvedMedia? {
     }
     if (items.isEmpty()) return null
     return ResolvedMedia.Gallery(link.platform, link.url, title, items.first().thumbnailUrl, items)
+}
+
+/** YouTube has no photo posts, so without a video its thumbnails are only the cover of something that failed. */
+private fun requireFinishedVideo(json: JsonObject) {
+    if (json.bool("is_live") == true || json.string("live_status") in setOf("is_live", "is_upcoming")) {
+        throw DownloadException(DownloadError.LIVE_STREAM, "The broadcast is not over")
+    }
+    if (!json.hasVideo()) throw DownloadException(DownloadError.UNKNOWN, "YouTube offered no video format")
 }
 
 internal fun imageUrl(json: JsonObject, selector: Selector.Image): String? {

@@ -117,6 +117,38 @@ class ExtractorParsingTest {
         assertEquals("https://10", imageUrl(post, Selector.decode(media.items[1].selector) as Selector.Image))
     }
 
+    private fun failure(block: () -> Unit): DownloadError? = try {
+        block()
+        null
+    } catch (e: DownloadException) {
+        e.error
+    }
+
+    @Test
+    fun `a youtube link without a video never becomes its cover picture`() {
+        val storyboard = """{"format_id":"sb0","ext":"mhtml","vcodec":"none","acodec":"none"}"""
+        listOf("", storyboard).forEach { formats ->
+            val answer = json("""{"title":"T","formats":[$formats],"thumbnails":[{"id":"0","url":"https://cover"}]}""")
+            assertEquals(DownloadError.UNKNOWN, failure { parseMedia(answer, ParsedLink("https://x", Platform.YOUTUBE)) })
+            assertTrue(parseMedia(answer, ParsedLink("https://x", Platform.INSTAGRAM)) is ResolvedMedia.Gallery)
+        }
+    }
+
+    @Test
+    fun `a youtube broadcast is refused until it is over`() {
+        val link = ParsedLink("https://x", Platform.YOUTUBE)
+        val video = """"title":"T","formats":[{"vcodec":"avc1","acodec":"mp4a","width":640,"height":360,"ext":"mp4"}]"""
+        listOf(
+            """$video,"live_status":"is_live","is_live":true""",
+            """$video,"is_live":true""",
+            """"title":"T","formats":[],"live_status":"is_upcoming","is_live":false""",
+        ).forEach { assertEquals(it, DownloadError.LIVE_STREAM, failure { parseMedia(json("{$it}"), link) }) }
+        listOf("was_live", "post_live", "not_live").forEach {
+            val media = parseMedia(json("""{$video,"live_status":"$it","is_live":false}"""), link)
+            assertTrue(it, media is ResolvedMedia.Single)
+        }
+    }
+
     @Test
     fun `selectors survive a round trip`() {
         listOf(
@@ -132,9 +164,33 @@ class ExtractorParsingTest {
             "Instagram sent an empty media response. use --cookies" to DownloadError.RATE_LIMITED,
             "[TikTok] 1: Your IP address is blocked from accessing this post" to DownloadError.REGION_BLOCKED,
             "Unable to download API page: [Errno 7] No address associated with hostname" to DownloadError.NO_INTERNET,
+            "ERROR: [download] Got error: [Errno 103] Software caused connection abort. Giving up after 3 retries\nERROR: fragment 41 not found, unable to continue" to
+                DownloadError.NO_INTERNET,
+            "ERROR: ('Connection aborted.', RemoteDisconnected('Remote end closed connection without response'))" to
+                DownloadError.NO_INTERNET,
             "You do not have permission to view this post. Log into an account" to DownloadError.PRIVATE,
             "Unsupported URL: https://x" to DownloadError.UNSUPPORTED_LINK,
             "Video unavailable" to DownloadError.NOT_FOUND,
+            "ERROR: [youtube] aaaaaaaaaaa: This video is unavailable" to DownloadError.NOT_FOUND,
+            "$SIGN_IN_WARNING\nERROR: [youtube] yZIXLfi8CZQ: Private video. If the owner of this video has granted you " +
+                "access, please sign in. Use --cookies-from-browser or --cookies" to DownloadError.PRIVATE,
+            "$SIGN_IN_WARNING\nERROR: [youtube] aaaaaaaaaaa: This video is unavailable" to DownloadError.NOT_FOUND,
+            "ERROR: [youtube] Tq92D6wQ1mg: Sign in to confirm your age. This video may be inappropriate for some users. " +
+                "Use --cookies-from-browser or --cookies for the authentication" to DownloadError.LOGIN_REQUIRED,
+            "ERROR: [youtube] JEbXbOF-LwA: This video is available to this channel's members on level: LTT Members Plus " +
+                "(or any higher level). Join this channel to get access to members-only content and other exclusive perks." to
+                DownloadError.LOGIN_REQUIRED,
+            "ERROR: [youtube] jfKfPfyJRdk: This live stream recording is not available." to DownloadError.NOT_FOUND,
+            "ERROR: [youtube] q4VMCe9NDug: This live event will begin in 3 days." to DownloadError.LIVE_STREAM,
+            "ERROR: [youtube] czPFzRb0bIg: Premieres in 10 hours" to DownloadError.LIVE_STREAM,
+            "ERROR: [youtube] sJL6WA-aGkQ: The uploader has not made this video available in your country\n" +
+                "This video is available in Japan." to DownloadError.REGION_BLOCKED,
+            "ERROR: [youtube] 6SJNVb0GnPI: This video has been removed for violating YouTube's policy on hate speech. " +
+                "Learn more about combating hate speech in your country." to DownloadError.NOT_FOUND,
+            "ERROR: [youtube] aqz-KE-bpKQ: Requested format is not available. Use --list-formats for a list of available " +
+                "formats" to DownloadError.UNKNOWN,
+            "ERROR: [youtube] aqz-KE-bpKQ: No video formats found!; please report this issue on  " +
+                "https://github.com/yt-dlp/yt-dlp/issues?q=" to DownloadError.UNKNOWN,
             "[Errno 28] No space left on device" to DownloadError.STORAGE_FULL,
             "something else" to DownloadError.UNKNOWN,
         ).forEach { (message, expected) -> assertEquals(message, expected, classifyYtDlpError(message)) }
@@ -154,6 +210,18 @@ class ExtractorParsingTest {
     }
 
     @Test
+    fun `a stream that was already complete still counts as the first one`() {
+        val seen = mutableListOf<Int?>()
+        val progress = StreamProgress(seen::add)
+        progress.onLine(-1f, "[download] /work/133+140/media.f133.mp4 has already been downloaded")
+        progress.onLine(100f, "[download] 100% of    9.37MiB")
+        progress.onLine(100f, "[download] Resuming download at byte 14496003")
+        progress.onLine(100f, "[download] Destination: /work/133+140/media.f140.m4a")
+        progress.onLine(50f, "[download]  50.0% of   29.34MiB")
+        assertEquals(listOf<Int?>(90, 90, 95), seen)
+    }
+
+    @Test
     fun `only refusals are retried`() = runTest {
         var calls = 0
         assertEquals("ok", retryWhenRefused { if (++calls < 3) throw DownloadException(DownloadError.RATE_LIMITED, "") else "ok" })
@@ -161,5 +229,10 @@ class ExtractorParsingTest {
         val failure = runCatching { retryWhenRefused { calls++; throw DownloadException(DownloadError.PRIVATE, "") } }
         assertTrue(failure.isFailure)
         assertEquals(1, calls)
+    }
+
+    private companion object {
+        const val SIGN_IN_WARNING = "WARNING: [youtube] yZIXLfi8CZQ: One or more player clients are being asked to sign in; " +
+            "some (or all) formats may be missing without authentication. Use --cookies-from-browser or --cookies"
     }
 }
