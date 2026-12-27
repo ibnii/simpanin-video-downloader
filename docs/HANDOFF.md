@@ -1,10 +1,10 @@
 # Catatan serah terima
 
-Terakhir diperbarui: 27 Desember 2026, versi 1.4.3.
+Terakhir diperbarui: 27 Desember 2026, versi 1.5.0.
 
 Versi 1.1.0 hanya mengganti nama aplikasi dari Downloader menjadi **Simpanin**. ID paket, kode, dan kunci rilis tetap sama, jadi bisa dipasang sebagai pembaruan. Folder galeri baru adalah `Movies/Simpanin`, `Pictures/Simpanin`, dan `Music/Simpanin`; file lama tetap di folder `Downloader` dan masih terbaca di Riwayat.
 
-Versi 1.2.0: tampilan memakai arah "Rapi", dengan mode gelap berpalet GitHub, tab Koleksi per platform, dan layar Pembaruan di Pengaturan. Hasil audit dan contoh desainnya ada di `docs/desain/` (`python3 docs/desain/serve.py`).
+Versi 1.2.0: tampilan memakai arah "Rapi", dengan mode gelap berpalet GitHub, tab Koleksi per platform, dan layar Pembaruan di Pengaturan.
 
 Versi 1.3.0: desain ulang Unduh, Koleksi, Riwayat, Pengaturan, Pembaruan, dan pemilih episode, navbar kapsul, logo "Saku" dengan splash screen, dan APK yang dikecilkan dengan R8. Sebagian besar layar barunya belum dicoba di HP; lihat "Belum diuji".
 
@@ -16,13 +16,15 @@ Versi 1.4.2: volume otomatis untuk video pelan di pemutar (terbukti di HP dengan
 
 Versi 1.4.3: file yang tidak disimpan ke galeri ikut masuk ke folder `Simpanin` di memori utama, di subfolder `Pribadi`. Belum dicoba di HP; lihat "Belum diuji".
 
-**Pekerjaan berikutnya:** temuan 6–19 di [AUDIT.md](AUDIT.md). Temuan 1–5 (prioritas tinggi) sudah diperbaiki setelah 1.4.3, tetapi belum dicoba di HP. Baca sebelum mengubah unduhan, penyimpanan, atau ekstraktor.
+Versi 1.5.0: perbaikan hasil audit (hapus, pindah, koneksi putus, beberapa link sekaligus, pembaruan mesin unduh, kualitas drama dan carousel) dan halaman "Platform yang didukung". Belum dicoba di HP; lihat "Belum diuji".
+
+**Pekerjaan berikutnya:** mencoba daftar "Belum diuji" di HP (tanya pemilik dulu), dan memastikan pemilik punya cadangan `downloader-release.keystore` dan `keystore.properties` di luar mesinnya.
 
 ## Keadaan sekarang
 
 Semua fase di `PLAN.md` selesai. APK rilis dibuat di `dist/` (tidak masuk git). HP uji pemilik adalah Xiaomi 23049PCD8G dengan Android 15; versi rilis dengan R8 (dari sebelum 1.3.0, masih bernomor 1.2.0) terpasang di sana sejak 27 Desember 2026.
 
-Lolos: 168 tes unit. 17 tes instrumentasi (Room, DataStore, penyimpanan) lolos di HP sebelum layar dibuat, dan belum diulang sejak paket debug menjadi `com.downloader.app.debug`.
+Lolos: 182 tes unit dan lint tanpa error. 17 tes instrumentasi (Room, DataStore, penyimpanan) lolos di HP sebelum layar dibuat, dan belum diulang sejak paket debug menjadi `com.downloader.app.debug`.
 
 ### Terbukti di HP
 
@@ -42,7 +44,8 @@ Warna gelap baru (latar GitHub, satu aksen biru `#79B8FF`, kolom dan chip berupa
 
 ### Belum diuji
 
-- Perbaikan audit 1–5, setelah 1.4.3. Lolos tes unit, dan penghapusan yang gagal dicoba lewat Robolectric di Mac. Yang perlu dicoba di HP: menghapus file setelah izin folder dicabut (harus muncul pesan dan catatannya tetap ada), mematikan internet di tengah unduhan lalu menyalakannya lagi (harus lanjut sendiri), beberapa link YouTube sekaligus, dan pindah galeri/pribadi.
+- Pembaruan mesin, kualitas, pembatalan, dan Wi-Fi di 1.5.0. Yang perlu dicoba di HP: pembaruan mesin unduh (dari Pengaturan, dan otomatis di pemasangan baru), episode drama dan carousel dengan kualitas 480p, membatalkan episode drama saat jaringan macet, serta "Hanya lewat Wi-Fi" dengan data seluler untuk unduhan dan APK pembaruan.
+- Hapus, pindah, dan koneksi putus di 1.5.0. Lolos tes unit, dan penghapusan yang gagal dicoba lewat Robolectric di Mac. Yang perlu dicoba di HP: menghapus file setelah izin folder dicabut (harus muncul pesan dan catatannya tetap ada), mematikan internet di tengah unduhan lalu menyalakannya lagi (harus lanjut sendiri), beberapa link YouTube sekaligus, dan pindah galeri/pribadi.
 - File di luar galeri ikut masuk ke folder `Simpanin` di memori utama, di `Simpanin/Pribadi` dengan `.nomedia` (`storage/HomeFolder.kt`), setelah 1.4.2. Menyimpan, memindah dua arah, dan membawa file lama lolos lewat Robolectric di Mac, belum di HP. Yang perlu dicoba di HP: videonya tidak muncul di galeri Xiaomi, "Pindah ke galeri" memunculkannya, dan "Pindahkan ke folder ini" membawa file lama dari folder pribadi aplikasi.
 - Folder `Simpanin` otomatis di memori utama (`storage/HomeFolder.kt`), setelah 1.4.0. Menyimpan, membaca, memindahkan, menghapus, dan izin yang dicabut lolos lewat Robolectric di Mac, tetapi layar izin Android yang asli belum pernah dibuka. Yang perlu dicoba di HP: tombol "Buka izin" di pertanyaan awal dan "Buat Simpanin di memori HP" di Pengaturan, kembali tanpa menyalakan izin (harus ke `Download/Simpanin`), hasilnya muncul di galeri, memutar dan membagikan file, serta mencabut izinnya lagi.
 - Satu folder unduhan (`storage/PickedFolder.kt`, `download/LibraryMover.kt`, `ui/folder/`). Logikanya lolos di Mac dengan penyedia dokumen tiruan, tetapi belum pernah memakai pemilih folder Android yang asli. Yang perlu dicoba di HP: pertanyaan saat pertama dibuka, membuat dan memilih folder `Simpanin`, menolaknya (harus ke `Download/Simpanin`), hasilnya muncul di galeri, memutar dan membagikan file, menghapus foldernya, dan tombol "Pindahkan ke folder ini".
@@ -58,7 +61,6 @@ Warna gelap baru (latar GitHub, satu aksen biru `#79B8FF`, kolom dan chip berupa
 - Pengaturan yang diringkas (`ui/settings/SettingsScreen.kt`): satu baris per pengaturan, rincian di lembar bawah, dan "Mesin unduh" pindah ke layar Pembaruan. Sudah dilihat lewat render Robolectric di Mac (terang, gelap, lanskap, huruf 200%), belum di HP.
 - Halaman "Platform yang didukung" di Pengaturan (`ui/settings/PlatformsScreen.kt`), setelah 1.4.3: logo, isi yang bisa disimpan, dan alamat link tiap platform. Dilihat lewat render Robolectric di Mac (terang, gelap, huruf 200%), belum di HP.
 - Versi rilis dengan R8: MP3, TikTok, Instagram, PineDrama, dan APK 32-bit. Yang sudah lolos di HP (27 Desember 2026): pemasangan di atas 1.2.0, unduhan YouTube 480p utuh dengan gambar dan suara tergabung FFmpeg, serta membuka semua tab.
-- Link Shorts `2lAe1cqCOXo` di `SelfTest.kt` sekarang privat, jadi perlu diganti. yt-dlp memberi judul `youtube video #<id>` tanpa format untuk video seperti ini.
 - Mengunduh, membatalkan, dan memasang pembaruan dari layar Pembaruan, karena belum ada rilis yang lebih baru. Desain barunya (`ui/update/UpdatePanel.kt`: angka versi bergulir, panel terisi mengikuti unduhan) baru dilihat lewat render Robolectric di Mac, belum di HP.
 - Menyimpan status WhatsApp dari folder asli. Pemilih folder sudah terbuka di `.Statuses`, tetapi izinnya harus ditekan pemilik HP.
 - Video YouTube 1080p utuh lewat aplikasi. Opsi yang sama lolos di Mac.
@@ -129,6 +131,9 @@ Semua kode agy sudah dibaca, dan yang perlu sudah diperbaiki. Tugas aslinya ada 
 - Episode yang belum ada di HP digabung menjadi satu halaman. Jumlah episode drama tidak disimpan, jadi halaman terakhir membaca ulang link dramanya untuk tahu apakah sudah tamat.
 - Catatan hanya dihapus jika filenya benar-benar hilang. Jika izin folder dicabut atau kartu SD dilepas, catatannya tetap ada sampai file bisa dijangkau lagi.
 - Koneksi putus dicoba ulang di dalam unduhan yang sama (5 kali, sekitar 2 menit) sambil menahan satu slot unduhan, supaya antrean berikutnya tidak ikut gagal.
+- Kualitas bawaan juga berlaku untuk episode PineDrama dan video di carousel, dibaca saat unduhan dimulai.
+- "Hanya lewat Wi-Fi" menahan unduhan, APK pembaruan, dan pembaruan mesin otomatis. Membaca link tetap lewat data seluler, dan pembaruan mesin yang pertama juga, karena versi bawaannya terlalu tua.
+- CI (`.github/workflows/ci.yml`) menjalankan tes unit, lint, dan build debug di setiap push ke `main`. Rilis tetap dibuat di mesin pemilik, karena kuncinya hanya ada di sana.
 - Build debug memakai akhiran paket `.debug`, jadi bisa berdampingan dengan versi rilis.
 
 - Alamat di halaman "Platform yang didukung" ditulis manual di `Platform.info` dan dicocokkan dengan `parseLink` oleh `PlatformInfoTest`. Ubah keduanya jika ada link baru. Logo YouTube, TikTok, Instagram, dan WhatsApp memakai bentuk dari Simple Icons (CC0); logo PineDrama digambar ulang dari ikon aplikasinya karena tidak ada versi vektornya.
@@ -140,7 +145,8 @@ Semua kode agy sudah dibaca, dan yang perlu sudah diperbaiki. Tugas aslinya ada 
 ## Jebakan yang sudah ditemukan
 
 **yt-dlp di Android**
-- `youtubedl-android` 0.18.1 membawa Python 3.12, QuickJS, dan yt-dlp 2025.11.12 yang terlalu tua. `YtDlpEngine` memperbaruinya saat aplikasi dibuka, lalu mengecek tiap 2 hari.
+- `youtubedl-android` 0.18.1 membawa Python 3.12, QuickJS, dan yt-dlp 2025.11.12 yang terlalu tua. `YtDlpEngine` memperbaruinya saat aplikasi dibuka, lalu mengecek tiap 2 hari lewat `YtDlpUpdater`. Jangan kembali ke `updateYoutubeDL` milik pustaka: tanpa batas waktu dan tanpa checksum. Versi terpasang dicatat di preferensi `youtubedl-android` (`dlpVersion`), yang juga dibaca pustaka.
+- yt-dlp memberi judul `youtube video #<id>` tanpa format untuk video YouTube yang privat.
 - `curl_cffi` tidak ada di Android. Uji link di Mac harus tanpa pustaka itu supaya mewakili HP.
 - Bug FFmpeg `libc++_shared.so` (issue 369) tidak muncul jika FFmpeg dijalankan lewat yt-dlp, karena file itu ada di paket Python.
 - Membaca link YouTube butuh sekitar 30 detik di HP karena QuickJS. `ytplayercache.py` menyalakan cache bawaan yt-dlp yang nonaktif, hasilnya sekitar 11 detik. Plugin ini hanya dimuat untuk YouTube.
