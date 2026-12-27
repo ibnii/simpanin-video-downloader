@@ -11,8 +11,6 @@ import com.downloader.app.extractor.downloadTo
 import com.downloader.app.extractor.parseObject
 import com.downloader.app.extractor.retryWhenRefused
 import com.yausername.youtubedl_android.YoutubeDLRequest
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonObject
 import okhttp3.OkHttpClient
 import java.io.File
@@ -20,8 +18,7 @@ import java.io.File
 class YtDlpExtractor(private val engine: YtDlpEngine, private val http: OkHttpClient) : MediaExtractor {
     override val platforms = setOf(Platform.YOUTUBE, Platform.TIKTOK, Platform.INSTAGRAM)
 
-    private val metadataLock = Mutex()
-    private var cached: CachedMetadata? = null
+    private val cache = MetadataCache(load = ::readMetadata)
 
     override suspend fun resolve(link: ParsedLink): ResolvedMedia = parseMedia(metadata(link.url, maxAgeMillis = 0), link)
         ?: throw DownloadException(DownloadError.NOT_FOUND, "Nothing to download at ${link.url}")
@@ -69,8 +66,7 @@ class YtDlpExtractor(private val engine: YtDlpEngine, private val http: OkHttpCl
         val progress = StreamProgress(onProgress)
         // Reading a YouTube page takes many seconds on a phone, so reuse what the preview already read once.
         // yt-dlp reads the page again by itself when the saved addresses no longer work.
-        val saved = metadataLock.withLock { cached?.takeIf { it.url == spec.sourceUrl && it.isFresh(METADATA_MAX_AGE) } }
-        val infoFile = saved?.let { File(workDir, "info.json").apply { writeText(it.json.toString()) } }
+        val infoFile = cache.peek(spec.sourceUrl, METADATA_MAX_AGE)?.let { File(workDir, "info.json").apply { writeText(it) } }
         engine.run(spec.sourceUrl, progress::onLine) {
             if (infoFile != null) addOption("--load-info-json", infoFile.absolutePath)
             addOption("--concurrent-fragments", 4)
@@ -82,22 +78,22 @@ class YtDlpExtractor(private val engine: YtDlpEngine, private val http: OkHttpCl
             ?: throw DownloadException(DownloadError.UNKNOWN, "yt-dlp left ${workDir.list()?.toList()}")
     }
 
-    private suspend fun metadata(url: String, maxAgeMillis: Long): JsonObject = metadataLock.withLock {
-        cached?.takeIf { it.url == url && it.isFresh(maxAgeMillis) }?.json ?: retryWhenRefused {
-            val output = engine.run(url) {
-                addOption("--no-playlist")
-                // Photo posts have no formats; their pictures arrive as thumbnails.
-                addOption("--ignore-no-formats-error")
-                addOption("--skip-download")
-                addOption("-J")
-            }
-            parseObject(output) ?: throw DownloadException(DownloadError.UNKNOWN, "yt-dlp printed no metadata")
-        }.also { cached = CachedMetadata(url, System.currentTimeMillis(), it) }
+    private suspend fun metadata(url: String, maxAgeMillis: Long): JsonObject = parseMetadata(cache.get(url, maxAgeMillis))
+
+    private suspend fun readMetadata(url: String): String = retryWhenRefused {
+        val output = engine.run(url) {
+            addOption("--no-playlist")
+            // Photo posts have no formats; their pictures arrive as thumbnails.
+            addOption("--ignore-no-formats-error")
+            addOption("--skip-download")
+            addOption("-J")
+        }
+        // Checked before it is kept, so an unusable answer is not handed out again.
+        parseMetadata(output).toString()
     }
 
-    private class CachedMetadata(val url: String, val loadedAt: Long, val json: JsonObject) {
-        fun isFresh(maxAgeMillis: Long) = System.currentTimeMillis() - loadedAt < maxAgeMillis
-    }
+    private fun parseMetadata(text: String): JsonObject =
+        parseObject(text) ?: throw DownloadException(DownloadError.UNKNOWN, "yt-dlp printed no metadata")
 
     private companion object {
         const val METADATA_MAX_AGE = 10 * 60_000L

@@ -5,6 +5,7 @@ import com.downloader.app.core.DownloadException
 import com.downloader.app.core.DownloadRecord
 import com.downloader.app.core.DownloadRepository
 import com.downloader.app.core.MediaStorage
+import java.io.IOException
 import java.lang.reflect.Proxy
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Dispatchers
@@ -35,11 +36,11 @@ class MoveAllTest {
     private inline fun <reified T> stub(crossinline answer: (String) -> Any?): T =
         Proxy.newProxyInstance(T::class.java.classLoader, arrayOf(T::class.java)) { _, method, _ -> answer(method.name) } as T
 
-    private fun TestScope.viewModel(onMove: suspend (Long, Boolean) -> Unit) = DownloadsViewModel(
+    private fun TestScope.viewModel(onDelete: suspend (Long) -> Unit = {}, onMove: suspend (Long, Boolean) -> Unit) = DownloadsViewModel(
         repository = stub<DownloadRepository> { if (it == "observeAll") flowOf(emptyList<DownloadRecord>()) else error(it) },
         storage = stub<MediaStorage> { error(it) },
         appScope = backgroundScope,
-        onCancel = {}, onRetry = {}, onDelete = {}, onMove = onMove,
+        onCancel = {}, onRetry = {}, onDelete = onDelete, onMove = onMove,
     )
 
     @Test
@@ -72,5 +73,17 @@ class MoveAllTest {
         val message = viewModel.events.first() as DownloadsEvent.Message
         assertEquals(true, message.text.startsWith("2 file gagal dipindahkan."))
         assertEquals(listOf(3L), moved)
+    }
+
+    @Test
+    fun `files that could not be deleted are reported once`() = runTest {
+        val deleted = mutableListOf<Long>()
+        val viewModel = viewModel(onDelete = { if (it < 3) throw IOException() else deleted += it }) { _, _ -> }
+        viewModel.requestClearSection(DownloadSection.ATTENTION, listOf(1, 2, 3))
+        viewModel.confirmDelete()
+
+        val message = viewModel.events.first() as DownloadsEvent.Message
+        assertEquals(true, message.text.startsWith("2 file belum terhapus."))
+        assertEquals(listOf(3L), deleted)
     }
 }

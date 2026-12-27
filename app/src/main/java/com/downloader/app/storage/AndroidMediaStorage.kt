@@ -12,7 +12,6 @@ import java.io.FileNotFoundException
 import java.io.OutputStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 
 /** [folder] gives [AppSettings.downloadFolder][com.downloader.app.core.AppSettings.downloadFolder]. */
@@ -43,26 +42,6 @@ class AndroidMediaStorage(
             }
         }
 
-    override suspend fun move(media: StoredMedia, toGallery: Boolean): StoredMedia =
-        withContext(Dispatchers.IO) {
-            if (media.inGallery == toGallery) return@withContext media
-
-            try {
-                val copied = copy(media, toGallery)
-                try {
-                    placeOf(media).deleteStrictly(media.uri)
-                } catch (e: Throwable) {
-                    withContext(NonCancellable) {
-                        deleteQuietly(copied)
-                    }
-                    throw e
-                }
-                copied
-            } catch (e: Throwable) {
-                throw mapStorageError(e)
-            }
-        }
-
     override suspend fun isInCurrentFolder(media: StoredMedia): Boolean = withContext(Dispatchers.IO) {
         // Without the home folder, files outside the gallery have no better place than where they are.
         if (!media.inGallery) return@withContext placeOf(media) == home || !HomeFolder.isInUse(folder())
@@ -74,9 +53,12 @@ class AndroidMediaStorage(
         }
     }
 
-    override suspend fun copyToCurrentFolder(media: StoredMedia): StoredMedia = withContext(Dispatchers.IO) {
+    override suspend fun copy(media: StoredMedia, toGallery: Boolean): StoredMedia = withContext(Dispatchers.IO) {
         try {
-            copy(media, media.inGallery)
+            val mimeType = media.mimeType.ifBlank { MediaMimeTypes.fromExtension(media.meta.extension) }
+            writeToDestination(media.meta, mimeType, toGallery) { output ->
+                placeOf(media).openInputStream(media.uri).use { copyCancellable(it, output) }
+            }
         } catch (e: Throwable) {
             throw mapStorageError(e)
         }
@@ -119,13 +101,6 @@ class AndroidMediaStorage(
     private suspend fun usableFolder(): String? =
         folder()?.takeIf { if (it == HOME_FOLDER) HomeFolder.hasAccess() else picked.isUsable(it) }
 
-    private suspend fun copy(media: StoredMedia, toGallery: Boolean): StoredMedia {
-        val mimeType = media.mimeType.ifBlank { MediaMimeTypes.fromExtension(media.meta.extension) }
-        return writeToDestination(media.meta, mimeType, toGallery) { output ->
-            placeOf(media).openInputStream(media.uri).use { copyCancellable(it, output) }
-        }
-    }
-
     private suspend fun writeToDestination(
         meta: MediaMeta,
         mimeType: String,
@@ -138,16 +113,6 @@ class AndroidMediaStorage(
             !toGallery -> privateFiles.write(meta, mimeType, writer)
             folder == null -> gallery.write(meta, mimeType, writer)
             else -> picked.write(folder, meta, mimeType, writer)
-        }
-    }
-
-    private fun deleteQuietly(media: StoredMedia) {
-        try {
-            placeOf(media).delete(media.uri)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            // Best-effort rollback so original error is preserved.
         }
     }
 }

@@ -32,6 +32,7 @@ import com.downloader.app.core.DownloadStatus
 import com.downloader.app.core.Platform
 import com.downloader.app.ui.collection.CollectionScreen
 import com.downloader.app.ui.common.LocalBottomBarSpace
+import com.downloader.app.ui.common.SAVE_FAILED
 import com.downloader.app.ui.downloads.DownloadsScreen
 import com.downloader.app.ui.folder.FolderQuestion
 import com.downloader.app.ui.home.HomeScreen
@@ -67,6 +68,7 @@ fun MainScreen(container: AppContainer, sharedText: String?, onSharedTextUsed: (
             snackbar.showSnackbar(text)
         }
     }
+    LaunchedEffect(container) { container.storageFailures.collect { showMessage(SAVE_FAILED) } }
     LaunchedEffect(sharedText) { if (sharedText != null) tab = Tab.HOME }
     FolderQuestion(container, showMessage)
     // Registered before the tabs, so their own handlers win.

@@ -24,6 +24,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.downloader.app.AppContainer
 import com.downloader.app.core.AppSettings
+import com.downloader.app.ui.common.deleteFailedMessage
 import com.downloader.app.core.Platform
 import com.downloader.app.core.ResolvedMedia
 import com.downloader.app.download.LinkState
@@ -32,6 +33,7 @@ import com.downloader.app.ui.episodes.EpisodePicker
 import com.downloader.app.ui.episodes.EpisodeProgress
 import com.downloader.app.ui.episodes.episodeProgress
 import com.downloader.app.ui.folder.privateFilesHint
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
@@ -140,7 +142,17 @@ fun HomeScreen(
                     onChangeQuality = { viewModel.openSheet(HomeSheet.Quality(it)) },
                     onCancel = { launch { container.manager.cancel(listOf(it)) } },
                     onRetry = { launch { container.manager.retry(it) } },
-                    onDelete = { launch { container.manager.delete(it) } },
+                    onDelete = { id ->
+                        launch {
+                            try {
+                                container.manager.delete(id)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                showMessage(deleteFailedMessage(1))
+                            }
+                        }
+                    },
                     onOpenDownloads = onOpenDownloads,
                     onOpenCollection = onOpenCollection,
                 ),

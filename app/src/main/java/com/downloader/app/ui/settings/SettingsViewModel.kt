@@ -7,6 +7,8 @@ import com.downloader.app.core.Platform
 import com.downloader.app.core.SettingsRepository
 import com.downloader.app.core.ThemeMode
 import com.downloader.app.extractor.ytdlp.YtDlpEngine
+import com.downloader.app.ui.common.SAVE_FAILED
+import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -44,28 +46,24 @@ class SettingsViewModel(
         }
     }
 
-    fun setSaveToGallery(platform: Platform, enabled: Boolean) {
-        viewModelScope.launch {
-            settingsRepository.setSaveToGallery(platform, enabled)
-        }
+    fun setSaveToGallery(platform: Platform, enabled: Boolean) = save { settingsRepository.setSaveToGallery(platform, enabled) }
+
+    fun setPreferredHeight(height: Int) = save { settingsRepository.setPreferredHeight(height) }
+
+    fun setWifiOnly(enabled: Boolean) = save {
+        settingsRepository.setWifiOnly(enabled)
+        applyNetworkSetting()
     }
 
-    fun setPreferredHeight(height: Int) {
-        viewModelScope.launch {
-            settingsRepository.setPreferredHeight(height)
-        }
-    }
+    fun setTheme(theme: ThemeMode) = save { settingsRepository.setTheme(theme) }
 
-    fun setWifiOnly(enabled: Boolean) {
+    private fun save(change: suspend () -> Unit) {
         viewModelScope.launch {
-            settingsRepository.setWifiOnly(enabled)
-            applyNetworkSetting()
-        }
-    }
-
-    fun setTheme(theme: ThemeMode) {
-        viewModelScope.launch {
-            settingsRepository.setTheme(theme)
+            try {
+                change()
+            } catch (_: IOException) {
+                _state.update { it.copy(pendingMessage = SAVE_FAILED) }
+            }
         }
     }
 

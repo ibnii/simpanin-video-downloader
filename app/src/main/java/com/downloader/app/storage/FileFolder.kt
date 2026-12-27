@@ -29,21 +29,11 @@ internal abstract class FileFolder(private val context: Context) : MediaPlace {
         return FileInputStream(file)
     }
 
-    override fun delete(uriString: String) {
-        val file = try {
-            resolveFile(uriString)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            null
-        }
-        file?.delete()
-    }
+    /** False while Android hides the files of this place from the app, so that they look deleted. */
+    protected open fun isReachable(): Boolean = true
 
-    override fun deleteStrictly(uriString: String) {
-        val file = resolveFile(uriString) ?: throw IOException("Invalid file URI: $uriString")
-        if (file.exists() && !file.delete()) throw IOException("Failed to delete ${file.name}")
-    }
+    override fun delete(uriString: String) =
+        deleteFile(resolveFile(uriString) ?: throw IOException("Cannot reach $uriString"), ::isReachable)
 
     override fun exists(uriString: String): Boolean = try {
         resolveFile(uriString)?.isFile == true
@@ -62,6 +52,11 @@ internal abstract class FileFolder(private val context: Context) : MediaPlace {
         val target = segments.drop(1).fold(root, ::File).canonicalFile
         return target.takeIf { it.path.startsWith(root.path + File.separator) }
     }
+}
+
+internal fun deleteFile(file: File, isReachable: () -> Boolean) {
+    if (file.delete()) return
+    if (file.exists() || !isReachable()) throw IOException("Failed to delete ${file.name}")
 }
 
 internal class SavedFile(val file: File, val sizeBytes: Long)

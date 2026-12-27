@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
+import android.provider.MediaStore
 import com.downloader.app.core.MediaMeta
 import com.downloader.app.core.StoredMedia
 import com.downloader.app.core.link.sanitizeFileName
@@ -21,7 +22,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** Shared files in a folder the user picked, such as Simpanin next to DCIM and Download. */
-internal class PickedFolder(context: Context) : MediaPlace {
+internal class PickedFolder(private val context: Context) : MediaPlace {
     private val resolver = context.contentResolver
 
     /**
@@ -50,7 +51,17 @@ internal class PickedFolder(context: Context) : MediaPlace {
     /** False once the folder is deleted or its access is taken away. */
     fun isUsable(tree: String): Boolean {
         val uri = Uri.parse(tree)
-        return resolver.persistedUriPermissions.any { it.uri == uri && it.isWritePermission } && exists(rootOf(uri).toString())
+        return isGranted(uri) && exists(rootOf(uri).toString())
+    }
+
+    private fun isGranted(tree: Uri) = resolver.persistedUriPermissions.any { it.uri == tree && it.isWritePermission }
+
+    /** False without access to the folder or without its SD card, when a file that exists looks deleted. */
+    private fun isReachable(uri: Uri): Boolean {
+        val folderId = DocumentsContract.getTreeDocumentId(uri)
+        val volume = folderId.substringBefore(':')
+        return isGranted(DocumentsContract.buildTreeDocumentUri(uri.authority, folderId)) &&
+            (volume in INTERNAL_VOLUMES || MediaStore.getExternalVolumeNames(context).any { it.equals(volume, ignoreCase = true) })
     }
 
     suspend fun write(
@@ -72,7 +83,7 @@ internal class PickedFolder(context: Context) : MediaPlace {
             file = nameLock.withLock { DocumentsContract.renameDocument(resolver, file, name) } ?: throw IOException("Failed to name $file")
             return StoredMedia(file.toString(), inGallery = true, sizeBytes, mimeType, meta)
         } catch (e: Throwable) {
-            withContext(NonCancellable) { delete(file.toString()) }
+            withContext(NonCancellable) { deleteQuietly(file) }
             throw e
         }
     }
@@ -81,18 +92,19 @@ internal class PickedFolder(context: Context) : MediaPlace {
         resolver.openInputStream(Uri.parse(uriString)) ?: throw FileNotFoundException("Failed to open $uriString")
 
     override fun delete(uriString: String) {
+        val uri = Uri.parse(uriString)
+        deleteQuietly(uri)
+        if (exists(uriString) || !isReachable(uri)) throw IOException("Failed to delete $uriString")
+    }
+
+    private fun deleteQuietly(uri: Uri) {
         try {
-            DocumentsContract.deleteDocument(resolver, Uri.parse(uriString))
+            DocumentsContract.deleteDocument(resolver, uri)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
             // Already removed, or its folder is.
         }
-    }
-
-    override fun deleteStrictly(uriString: String) {
-        delete(uriString)
-        if (exists(uriString)) throw IOException("Failed to delete $uriString")
     }
 
     override fun exists(uriString: String): Boolean = try {
@@ -121,6 +133,9 @@ internal class PickedFolder(context: Context) : MediaPlace {
     }
 
     companion object {
+        /** The phone's own storage, and the Documents folder in it. */
+        private val INTERNAL_VOLUMES = setOf("primary", "home")
+
         private const val PART_MIME_TYPE = "application/octet-stream"
 
         /** Opens the picker at the top of the phone's storage. */

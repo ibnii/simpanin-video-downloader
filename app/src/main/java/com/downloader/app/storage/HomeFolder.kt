@@ -33,6 +33,8 @@ internal class HomeFolder(private val context: Context) : FileFolder(context) {
 
     override fun rootNamed(pathName: String): File? = if (pathName == PATH_NAME) root() else null
 
+    override fun isReachable(): Boolean = hasAccess()
+
     companion object {
         private const val NAME = "Simpanin"
         private const val PRIVATE_NAME = "Pribadi"

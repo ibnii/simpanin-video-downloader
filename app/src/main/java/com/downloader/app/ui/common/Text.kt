@@ -18,6 +18,12 @@ fun DownloadError.message(): String = when (this) {
     DownloadError.UNKNOWN -> "Terjadi kesalahan. Coba lagi, atau perbarui mesin unduh lewat Pengaturan, Pembaruan."
 }
 
+const val SAVE_FAILED = "Perubahan belum tersimpan. Periksa ruang kosong di HP, lalu coba lagi."
+
+/** The files are still on the phone, so they stay in the list as well. */
+fun deleteFailedMessage(count: Int): String =
+    (if (count == 1) "File" else "$count file") + " belum terhapus. Pastikan izin foldernya masih menyala, lalu coba lagi."
+
 /** False when the same link would only fail again with the same message. */
 fun DownloadError.canRetry(): Boolean = when (this) {
     DownloadError.RATE_LIMITED, DownloadError.NO_INTERNET, DownloadError.STORAGE_FULL, DownloadError.UNKNOWN -> true

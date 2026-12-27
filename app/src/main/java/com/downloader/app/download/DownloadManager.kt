@@ -49,7 +49,7 @@ class DownloadManager(
         schedule(setOf(true, false))
     }
 
-    /** Deletes the record and its file. */
+    /** Deletes the record and its file. Throws and keeps the record if the file cannot be deleted. */
     suspend fun delete(id: Long) {
         cancel(listOf(id))
         repository.get(id)?.media?.let { storage.delete(it) }
@@ -58,7 +58,7 @@ class DownloadManager(
 
     suspend fun move(id: Long, toGallery: Boolean) {
         val media = repository.get(id)?.media ?: return
-        repository.updateMedia(id, storage.move(media, toGallery))
+        if (media.inGallery != toGallery) swapFile(repository, storage, id, media, storage.copy(media, toGallery))
     }
 
     /** Continues what was left when the app was closed. */

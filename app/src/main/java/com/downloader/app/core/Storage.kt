@@ -26,16 +26,16 @@ interface MediaStorage {
     /** Publishes a finished file and deletes [temp]. On failure nothing partial is left behind and [temp] stays. */
     suspend fun save(temp: File, meta: MediaMeta, toGallery: Boolean): StoredMedia
 
-    /** Moves a file in or out of the gallery. Returns [media] unchanged if it is already there. */
-    suspend fun move(media: StoredMedia, toGallery: Boolean): StoredMedia
-
     /** Whether [media] already sits where a file saved now would go. */
     suspend fun isInCurrentFolder(media: StoredMedia): Boolean
 
-    /** Copies a file to the current folder, in or out of the gallery as before. The original stays. */
-    suspend fun copyToCurrentFolder(media: StoredMedia): StoredMedia
+    /** Copies a file to the current folder, in or out of the gallery. The original stays. */
+    suspend fun copy(media: StoredMedia, toGallery: Boolean): StoredMedia
 
-    /** Deleting a file that is already gone is not an error. */
+    /**
+     * Deleting a file that is already gone is not an error. Throws if the file is still there, or if it cannot be
+     * reached to find out, such as after its folder was closed off.
+     */
     suspend fun delete(media: StoredMedia)
     suspend fun exists(media: StoredMedia): Boolean
 }

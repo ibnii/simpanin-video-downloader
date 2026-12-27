@@ -9,6 +9,7 @@ import com.downloader.app.core.MediaExtractor
 import com.downloader.app.core.MediaMeta
 import com.downloader.app.core.MediaStorage
 import com.downloader.app.core.Platform
+import com.downloader.app.extractor.retryWhenOffline
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -52,10 +53,12 @@ class DownloadRunner(
         val spec = record.spec
         val workDir = File(workRoot, record.id.toString())
         try {
-            workDir.deleteRecursively()
-            if (!workDir.mkdirs()) throw DownloadException(DownloadError.STORAGE_FULL, "Cannot create $workDir")
             val extractor = extractors.first { spec.platform in it.platforms }
-            val file = reportingProgress(record.id) { report -> extractor.download(spec, workDir, report) }
+            val file = retryWhenOffline {
+                workDir.deleteRecursively()
+                if (!workDir.mkdirs()) throw DownloadException(DownloadError.STORAGE_FULL, "Cannot create $workDir")
+                reportingProgress(record.id) { report -> extractor.download(spec, workDir, report) }
+            }
             val meta = MediaMeta(spec.platform, spec.kind, spec.folder, spec.fileName, file.extension.lowercase())
             val media = storage.save(file, meta, spec.toGallery)
             withContext(NonCancellable) {

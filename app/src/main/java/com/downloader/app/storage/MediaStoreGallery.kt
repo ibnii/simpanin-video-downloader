@@ -79,31 +79,26 @@ internal class MediaStoreGallery(context: Context) : MediaPlace {
     }
 
     override fun delete(uriString: String) {
-        val uri = parseContentUri(uriString) ?: return
+        val uri = parseContentUri(uriString) ?: throw IOException("Invalid gallery URI: $uriString")
         deleteQuietly(uri)
-    }
-
-    override fun deleteStrictly(uriString: String) {
-        val uri = parseContentUri(uriString)
-            ?: throw IOException("Invalid gallery URI: $uriString")
-        val deleted = resolver.delete(uri, null, null)
-        if (deleted == 0 && exists(uriString)) {
-            throw IOException("Failed to delete gallery entry: $uriString")
-        }
+        // Android refuses to delete a missing file just like a foreign one, so only a look tells them apart.
+        if (isListed(uri)) throw IOException("Failed to delete gallery entry: $uriString")
     }
 
     override fun exists(uriString: String): Boolean {
         val uri = parseContentUri(uriString) ?: return false
         return try {
-            resolver.query(uri, arrayOf(MediaStore.MediaColumns._ID), null, null, null)?.use { cursor ->
-                cursor.moveToFirst()
-            } ?: false
+            isListed(uri)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
             false
         }
     }
+
+    private fun isListed(uri: Uri): Boolean =
+        resolver.query(uri, arrayOf(MediaStore.MediaColumns._ID), null, null, null)?.use { it.moveToFirst() }
+            ?: throw IOException("The gallery does not answer")
 
     private fun deleteQuietly(uri: Uri) {
         try {
@@ -115,7 +110,7 @@ internal class MediaStoreGallery(context: Context) : MediaPlace {
         } catch (_: IllegalArgumentException) {
             // Unknown or already deleted MediaStore row.
         } catch (_: SecurityException) {
-            // Saved before a reinstall: Android no longer treats the file as ours.
+            // Already deleted, or no longer ours.
         }
     }
 

@@ -11,6 +11,7 @@ import com.downloader.app.core.Platform
 import com.downloader.app.core.StoredMedia
 import com.downloader.app.ui.collection.PlatformCollection
 import com.downloader.app.ui.collection.buildCollection
+import com.downloader.app.ui.common.deleteFailedMessage
 import com.downloader.app.ui.common.message
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -157,7 +158,7 @@ class DownloadsViewModel(
     }
 
     fun deleteFromHistory(id: Long) {
-        launchSafely { onDelete(id) }
+        appScope.launch { deleteAll(listOf(id)) }
     }
 
     fun requestDeleteRecord(record: DownloadRecord) {
@@ -200,9 +201,7 @@ class DownloadsViewModel(
         }
         appScope.launch {
             when (target) {
-                is DeleteConfirmation.Single -> runCatchingDownloadError {
-                    withContext(Dispatchers.IO) { onDelete(target.id) }
-                }
+                is DeleteConfirmation.Single -> deleteAll(listOf(target.id))
                 is DeleteConfirmation.Group -> deleteAll(target.allIds)
                 is DeleteConfirmation.Section -> deleteAll(target.ids)
             }
@@ -211,26 +210,16 @@ class DownloadsViewModel(
 
     private suspend fun deleteAll(ids: List<Long>) {
         var failedCount = 0
-        var firstError: DownloadError? = null
         for (id in ids) {
             try {
                 withContext(Dispatchers.IO) { onDelete(id) }
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: DownloadException) {
-                failedCount++
-                if (firstError == null) firstError = e.error
             } catch (_: Exception) {
                 failedCount++
-                if (firstError == null) firstError = DownloadError.UNKNOWN
             }
         }
-        if (failedCount == 1) {
-            _events.trySend(DownloadsEvent.Message((firstError ?: DownloadError.UNKNOWN).message()))
-        } else if (failedCount > 1) {
-            val reason = (firstError ?: DownloadError.UNKNOWN).message()
-            _events.trySend(DownloadsEvent.Message("$failedCount file gagal dihapus. $reason"))
-        }
+        if (failedCount > 0) _events.trySend(DownloadsEvent.Message(deleteFailedMessage(failedCount)))
     }
 
     fun move(id: Long, toGallery: Boolean) {

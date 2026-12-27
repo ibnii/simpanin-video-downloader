@@ -29,16 +29,25 @@ import com.downloader.app.whatsapp.SafWhatsAppStatusSource
 import com.downloader.app.whatsapp.WhatsAppExtractor
 import com.yausername.youtubedl_android.YoutubeDLException
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.TimeUnit
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 
 class AppContainer(context: Context) {
-    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val _storageFailures = Channel<Unit>(Channel.CONFLATED)
+
+    /** Something could not be saved, and nobody else told the user. */
+    val storageFailures: Flow<Unit> = _storageFailures.receiveAsFlow()
+
+    val scope = appScope { error ->
+        Log.e("AppContainer", "Could not save", error)
+        _storageFailures.trySend(Unit)
+    }
 
     private val http = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
@@ -75,10 +84,16 @@ class AppContainer(context: Context) {
             try {
                 engine.prepare()
             } catch (e: YoutubeDLException) {
-                // The first download tries again and reports the problem to the user.
-                Log.w("AppContainer", "Engine is not ready yet", e)
+                onEngineNotReady(e)
+            } catch (e: IOException) {
+                onEngineNotReady(e)
             }
         }
+    }
+
+    /** The first download tries again and reports the problem to the user. */
+    private fun onEngineNotReady(error: Exception) {
+        Log.w("AppContainer", "Engine is not ready yet", error)
     }
 
     private val expander = LinkExpander(http)

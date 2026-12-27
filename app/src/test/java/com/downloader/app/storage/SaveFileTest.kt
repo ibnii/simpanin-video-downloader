@@ -68,4 +68,27 @@ class SaveFileTest {
 
         assertEquals(listOf(".nomedia"), dir.list()!!.toList())
     }
+
+    @Test
+    fun `deleting reports a file that stays, but not one that is already gone`() = runTest {
+        val file = save("isi").file
+        val dir = file.parentFile!!
+
+        dir.setWritable(false)
+        try {
+            assertTrue(runCatching { deleteFile(file) { true } }.exceptionOrNull() is IOException)
+        } finally {
+            dir.setWritable(true)
+        }
+        deleteFile(file) { true }
+        assertEquals(0, dir.list()!!.size)
+        deleteFile(file) { true }
+    }
+
+    @Test
+    fun `a file that looks gone because its folder is closed off is not taken for deleted`() {
+        val hidden = File(root, "tidak-terlihat.mp4")
+
+        assertTrue(runCatching { deleteFile(hidden) { false } }.exceptionOrNull() is IOException)
+    }
 }

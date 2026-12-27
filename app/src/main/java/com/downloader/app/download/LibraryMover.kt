@@ -61,7 +61,7 @@ class LibraryMover(
                     if ((_state.value as? MoveState.Running)?.isStopping == true) break
                     _state.value = MoveState.Running(moved + failed, files.size)
                     try {
-                        if (bring(id, media)) moved++ else failed++
+                        if (swapFile(repository, storage, id, media, storage.copy(media, media.inGallery))) moved++ else failed++
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: DownloadException) {
@@ -92,20 +92,4 @@ class LibraryMover(
 
     private suspend fun elsewhere(files: Map<Long, StoredMedia>) =
         files.filterValues { !storage.isInCurrentFolder(it) && storage.exists(it) }
-
-    /** The record points to the copy before the original goes, so the file is never lost halfway. */
-    private suspend fun bring(id: Long, media: StoredMedia): Boolean {
-        val copy = storage.copyToCurrentFolder(media)
-        if (repository.get(id)?.media != media) {
-            // Deleted or moved by the user in the meantime.
-            storage.delete(copy)
-            return false
-        }
-        repository.updateMedia(id, copy)
-        storage.delete(media)
-        if (!storage.exists(media)) return true
-        repository.updateMedia(id, media)
-        storage.delete(copy)
-        return false
-    }
 }

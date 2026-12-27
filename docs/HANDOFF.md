@@ -16,11 +16,13 @@ Versi 1.4.2: volume otomatis untuk video pelan di pemutar (terbukti di HP dengan
 
 Versi 1.4.3: file yang tidak disimpan ke galeri ikut masuk ke folder `Simpanin` di memori utama, di subfolder `Pribadi`. Belum dicoba di HP; lihat "Belum diuji".
 
+**Pekerjaan berikutnya:** temuan 6–19 di [AUDIT.md](AUDIT.md). Temuan 1–5 (prioritas tinggi) sudah diperbaiki setelah 1.4.3, tetapi belum dicoba di HP. Baca sebelum mengubah unduhan, penyimpanan, atau ekstraktor.
+
 ## Keadaan sekarang
 
 Semua fase di `PLAN.md` selesai. APK rilis dibuat di `dist/` (tidak masuk git). HP uji pemilik adalah Xiaomi 23049PCD8G dengan Android 15; versi rilis dengan R8 (dari sebelum 1.3.0, masih bernomor 1.2.0) terpasang di sana sejak 27 Desember 2026.
 
-Lolos: 150 tes unit. 17 tes instrumentasi (Room, DataStore, penyimpanan) lolos di HP sebelum layar dibuat, dan belum diulang sejak paket debug menjadi `com.downloader.app.debug`.
+Lolos: 168 tes unit. 17 tes instrumentasi (Room, DataStore, penyimpanan) lolos di HP sebelum layar dibuat, dan belum diulang sejak paket debug menjadi `com.downloader.app.debug`.
 
 ### Terbukti di HP
 
@@ -40,6 +42,7 @@ Warna gelap baru (latar GitHub, satu aksen biru `#79B8FF`, kolom dan chip berupa
 
 ### Belum diuji
 
+- Perbaikan audit 1–5, setelah 1.4.3. Lolos tes unit, dan penghapusan yang gagal dicoba lewat Robolectric di Mac. Yang perlu dicoba di HP: menghapus file setelah izin folder dicabut (harus muncul pesan dan catatannya tetap ada), mematikan internet di tengah unduhan lalu menyalakannya lagi (harus lanjut sendiri), beberapa link YouTube sekaligus, dan pindah galeri/pribadi.
 - File di luar galeri ikut masuk ke folder `Simpanin` di memori utama, di `Simpanin/Pribadi` dengan `.nomedia` (`storage/HomeFolder.kt`), setelah 1.4.2. Menyimpan, memindah dua arah, dan membawa file lama lolos lewat Robolectric di Mac, belum di HP. Yang perlu dicoba di HP: videonya tidak muncul di galeri Xiaomi, "Pindah ke galeri" memunculkannya, dan "Pindahkan ke folder ini" membawa file lama dari folder pribadi aplikasi.
 - Folder `Simpanin` otomatis di memori utama (`storage/HomeFolder.kt`), setelah 1.4.0. Menyimpan, membaca, memindahkan, menghapus, dan izin yang dicabut lolos lewat Robolectric di Mac, tetapi layar izin Android yang asli belum pernah dibuka. Yang perlu dicoba di HP: tombol "Buka izin" di pertanyaan awal dan "Buat Simpanin di memori HP" di Pengaturan, kembali tanpa menyalakan izin (harus ke `Download/Simpanin`), hasilnya muncul di galeri, memutar dan membagikan file, serta mencabut izinnya lagi.
 - Satu folder unduhan (`storage/PickedFolder.kt`, `download/LibraryMover.kt`, `ui/folder/`). Logikanya lolos di Mac dengan penyedia dokumen tiruan, tetapi belum pernah memakai pemilih folder Android yang asli. Yang perlu dicoba di HP: pertanyaan saat pertama dibuka, membuat dan memilih folder `Simpanin`, menolaknya (harus ke `Download/Simpanin`), hasilnya muncul di galeri, memutar dan membagikan file, menghapus foldernya, dan tombol "Pindahkan ke folder ini".
@@ -108,7 +111,7 @@ Semua kode agy sudah dibaca, dan yang perlu sudah diperbaiki. Tugas aslinya ada 
 - Folder `Simpanin` di memori utama dibuat aplikasi sendiri dengan izin akses semua file (`MANAGE_EXTERNAL_STORAGE`), atas permintaan pemilik proyek. Kode hanya boleh menyentuh folder itu. Izinnya tidak wajib: tanpa izin, unduhan masuk ke `Download/Simpanin`. Folder lain, dan Android 10 yang tidak punya izin ini, tetap lewat pemilih folder Android (SAF). Izin folder lama tidak pernah dilepas, karena file di dalamnya masih ada di Koleksi.
 - `StoredMedia.inGallery` bernilai true untuk file di folder bersama yang terlihat galeri: MediaStore (`Download/Simpanin`, atau `Movies`/`Pictures`/`Music` untuk file dari 1.3.0 ke bawah), folder pilihan, atau `Simpanin` di memori utama (lewat FileProvider `home_folder`). Tempatnya dibedakan dari URI-nya, bukan dari `inGallery`, karena `home_folder` juga berisi `Pribadi`.
 - File ditulis ke folder pilihan dengan nama tersembunyi `.<uuid>.part`, lalu diganti namanya di bawah kunci, karena Android tidak menjaga nama yang sama dari dua unduhan bersamaan. Jika proses mati di tengah, file `.part` itu tertinggal.
-- Pemindahan file lama menyalin dulu, memperbarui catatan, baru menghapus aslinya. Folder lama yang kosong tidak ikut dihapus.
+- Pemindahan file lama dan pindah galeri/pribadi (`download/SwapFile.kt`) menyalin dulu, memperbarui catatan, baru menghapus aslinya. Folder lama yang kosong tidak ikut dihapus.
 - "Bersihkan" di Riwayat hanya menghapus catatan yang gagal atau dibatalkan. Episode selesai dari drama di bagian yang sama tidak ikut terhapus.
 - "Coba lagi" di Riwayat hanya muncul jika `canRetry()`, jadi konten privat atau terkunci hanya bisa dihapus dari daftar.
 - "Hapus semua episode" di Koleksi hanya menghapus yang sudah selesai. Episode yang menunggu atau gagal tetap di Riwayat.
@@ -124,6 +127,8 @@ Semua kode agy sudah dibaca, dan yang perlu sudah diperbaiki. Tugas aslinya ada 
 - Durasi video disimpan bersama posisinya. Posisi dari versi lama tidak punya durasi, jadi sisa waktunya baru muncul setelah video itu diputar lagi.
 - Posisi tonton ada di DataStore `playback`, bukan di Room, supaya database tidak perlu migrasi. Posisi milik unduhan yang sudah dihapus dibuang saat pemutar dibuka.
 - Episode yang belum ada di HP digabung menjadi satu halaman. Jumlah episode drama tidak disimpan, jadi halaman terakhir membaca ulang link dramanya untuk tahu apakah sudah tamat.
+- Catatan hanya dihapus jika filenya benar-benar hilang. Jika izin folder dicabut atau kartu SD dilepas, catatannya tetap ada sampai file bisa dijangkau lagi.
+- Koneksi putus dicoba ulang di dalam unduhan yang sama (5 kali, sekitar 2 menit) sambil menahan satu slot unduhan, supaya antrean berikutnya tidak ikut gagal.
 - Build debug memakai akhiran paket `.debug`, jadi bisa berdampingan dengan versi rilis.
 
 - Alamat di halaman "Platform yang didukung" ditulis manual di `Platform.info` dan dicocokkan dengan `parseLink` oleh `PlatformInfoTest`. Ubah keduanya jika ada link baru. Logo YouTube, TikTok, Instagram, dan WhatsApp memakai bentuk dari Simple Icons (CC0); logo PineDrama digambar ulang dari ikon aplikasinya karena tidak ada versi vektornya.

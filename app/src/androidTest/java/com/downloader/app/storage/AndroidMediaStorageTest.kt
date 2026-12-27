@@ -140,7 +140,7 @@ class AndroidMediaStorageTest {
     }
 
     @Test
-    fun moveBothDirectionsPreservesMetaAndRemovesSource(): Unit = runBlocking {
+    fun copyBothDirectionsPreservesMetaAndKeepsSource(): Unit = runBlocking {
         val payload = ByteArray(8192) { ((it * 7) % 256).toByte() }
         val meta = MediaMeta(
             platform = Platform.TIKTOK,
@@ -152,19 +152,18 @@ class AndroidMediaStorageTest {
 
         val initial = storage.save(createTempFileWith(payload, "png"), meta, toGallery = false)
             .also(createdMedia::add)
-        assertEquals(initial, storage.move(initial, toGallery = false))
 
-        val inGallery = storage.move(initial, toGallery = true).also(createdMedia::add)
+        val inGallery = storage.copy(initial, toGallery = true).also(createdMedia::add)
         assertTrue(inGallery.inGallery)
         assertEquals(meta, inGallery.meta)
-        assertFalse(storage.exists(initial))
+        assertTrue(storage.exists(initial))
         assertTrue(storage.exists(inGallery))
         assertArrayEquals(payload, readBytes(inGallery.uri))
 
-        val backToPrivate = storage.move(inGallery, toGallery = false).also(createdMedia::add)
+        val backToPrivate = storage.copy(inGallery, toGallery = false).also(createdMedia::add)
         assertFalse(backToPrivate.inGallery)
         assertEquals(meta, backToPrivate.meta)
-        assertFalse(storage.exists(inGallery))
+        assertTrue(storage.exists(inGallery))
         assertTrue(storage.exists(backToPrivate))
         assertArrayEquals(payload, readBytes(backToPrivate.uri))
     }
