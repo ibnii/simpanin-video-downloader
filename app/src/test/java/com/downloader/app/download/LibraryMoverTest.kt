@@ -73,6 +73,20 @@ class LibraryMoverTest {
     }
 
     @Test
+    fun `a file whose deletion cannot be confirmed counts as moved`() = runTest {
+        records.addDone(1, "old/a")
+        files.present += "old/a"
+        files.unconfirmed += "old/a"
+        val mover = mover()
+        mover.start()
+        advanceUntilIdle()
+
+        assertEquals(MoveState.Finished(moved = 1, failed = 0), mover.state.value)
+        assertEquals(listOf("new/a"), records.uris())
+        assertEquals(setOf("new/a"), files.present)
+    }
+
+    @Test
     fun `stops at the first file when the storage is full`() = runTest {
         listOf("old/a", "old/b").forEachIndexed { i, uri -> records.addDone(i + 1L, uri); files.present += uri }
         files.copyErrors["old/a"] = DownloadException(DownloadError.STORAGE_FULL, "full")
@@ -105,6 +119,9 @@ class LibraryMoverTest {
         val present = mutableSetOf<String>()
         val copyErrors = mutableMapOf<String, Exception>()
         val undeletable = mutableSetOf<String>()
+
+        /** These are deleted, but the check afterwards fails. */
+        val unconfirmed = mutableSetOf<String>()
         var gate: CompletableDeferred<Unit>? = null
 
         override suspend fun save(temp: File, meta: MediaMeta, toGallery: Boolean) = error("Unused")
@@ -117,6 +134,7 @@ class LibraryMoverTest {
         override suspend fun delete(media: StoredMedia) {
             if (media.uri in undeletable) throw IOException()
             present -= media.uri
+            if (media.uri in unconfirmed) throw IOException()
         }
         override suspend fun exists(media: StoredMedia) = media.uri in present
     }
