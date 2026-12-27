@@ -38,6 +38,13 @@
             </intent-filter>
         </activity>
 
+        <!-- Handles turning the screen itself, so the video does not stop. -->
+        <activity
+            android:name=".ui.player.PlayerActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode|keyboard|keyboardHidden|navigation"
+            android:exported="false"
+            android:theme="@style/Theme.Downloader.Player" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.files"

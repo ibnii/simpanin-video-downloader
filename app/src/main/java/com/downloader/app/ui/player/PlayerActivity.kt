@@ -1,0 +1,101 @@
+package com.downloader.app.ui.player
+
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.graphics.Color
+import android.os.Bundle
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.downloader.app.DownloaderApp
+import com.downloader.app.core.StoredMedia
+import com.downloader.app.core.ThemeMode
+import com.downloader.app.ui.common.DownloaderTheme
+import com.downloader.app.ui.downloads.openInOtherApp
+
+/** Its own activity, so it can turn the screen and hide the system bars without touching the tabs behind it. */
+class PlayerActivity : ComponentActivity() {
+    private val viewModel: PlayerViewModel by viewModels {
+        viewModelFactory {
+            initializer {
+                PlayerViewModel(applicationContext, (application as DownloaderApp).container, intent.getStringExtra(EXTRA_URI).orEmpty())
+            }
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val bars = SystemBarStyle.dark(Color.TRANSPARENT)
+        enableEdgeToEdge(bars, bars)
+        WindowCompat.getInsetsController(window, window.decorView).run {
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            hide(WindowInsetsCompat.Type.systemBars())
+        }
+        setContent {
+            val screen by viewModel.screen.collectAsStateWithLifecycle()
+            LaunchedEffect(Unit) { viewModel.messages.collect(::showMessage) }
+            DownloaderTheme(ThemeMode.DARK) {
+                when (val shown = screen) {
+                    PlayerScreen.Loading -> Unit
+                    PlayerScreen.Missing -> LaunchedEffect(Unit) {
+                        showMessage("File sudah tidak ada di HP ini")
+                        finish()
+                    }
+                    is PlayerScreen.Drama -> {
+                        LaunchedEffect(Unit) { requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT }
+                        DramaPlayer(shown, viewModel, onBack = ::finish, onOpenInOtherApp = ::openInOther)
+                    }
+                    is PlayerScreen.Video -> VideoPlayer(
+                        title = shown.record.spec.title,
+                        poster = shown.record.media?.uri,
+                        viewModel = viewModel,
+                        onBack = ::finish,
+                        onOpenInOtherApp = ::openInOther,
+                        onTurn = { landscape ->
+                            requestedOrientation = if (landscape) {
+                                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                            } else {
+                                ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                            }
+                        },
+                    )
+                }
+            }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        viewModel.onStart()
+    }
+
+    override fun onStop() {
+        viewModel.onStop()
+        super.onStop()
+    }
+
+    private fun openInOther() {
+        viewModel.mediaForOtherApp()?.let { openInOtherApp(this, it, ::showMessage) }
+    }
+
+    private fun showMessage(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
+
+    companion object {
+        private const val EXTRA_URI = "uri"
+
+        fun open(context: Context, media: StoredMedia) =
+            context.startActivity(Intent(context, PlayerActivity::class.java).putExtra(EXTRA_URI, media.uri))
+    }
+}

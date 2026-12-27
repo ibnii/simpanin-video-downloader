@@ -52,6 +52,7 @@ import com.downloader.app.ui.common.EmptyState
 import com.downloader.app.ui.common.LocalBottomBarSpace
 import com.downloader.app.ui.common.ScreenTitle
 import com.downloader.app.ui.common.SearchField
+import com.downloader.app.ui.player.PlayerActivity
 
 /** One instance serves Riwayat and Koleksi. Only the visible one collects its events. */
 @Composable
@@ -78,7 +79,11 @@ fun rememberDownloadsViewModel(container: AppContainer, showMessage: (String) ->
         viewModel.events.collect { event ->
             when (event) {
                 is DownloadsEvent.Message -> currentShowMessage(event.text)
-                is DownloadsEvent.Open -> openMediaIntent(context, event.media, currentShowMessage)
+                is DownloadsEvent.Open -> if (event.media.meta.kind == MediaKind.VIDEO) {
+                    PlayerActivity.open(context, event.media)
+                } else {
+                    openInOtherApp(context, event.media, currentShowMessage)
+                }
                 is DownloadsEvent.Share -> shareMediaIntent(context, event.media, currentShowMessage)
             }
         }
@@ -285,7 +290,7 @@ internal fun DownloadsContent(
     }
 }
 
-private fun openMediaIntent(
+internal fun openInOtherApp(
     context: Context,
     media: StoredMedia,
     showMessage: (String) -> Unit,

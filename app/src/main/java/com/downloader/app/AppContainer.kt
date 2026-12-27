@@ -7,10 +7,12 @@ import com.downloader.app.core.DownloadRepository
 import com.downloader.app.core.MediaExtractor
 import com.downloader.app.core.MediaStorage
 import com.downloader.app.core.ParsedLink
+import com.downloader.app.core.PlaybackStore
 import com.downloader.app.core.ResolvedMedia
 import com.downloader.app.core.SettingsRepository
 import com.downloader.app.core.WhatsAppStatusSource
 import com.downloader.app.data.AppDatabase
+import com.downloader.app.data.DataStorePlaybackStore
 import com.downloader.app.data.DataStoreSettingsRepository
 import com.downloader.app.data.RoomDownloadRepository
 import com.downloader.app.download.DownloadManager
@@ -42,6 +44,7 @@ class AppContainer(context: Context) {
         .build()
 
     val settings: SettingsRepository = DataStoreSettingsRepository(context)
+    val playback: PlaybackStore = DataStorePlaybackStore(context)
     val downloads: DownloadRepository = RoomDownloadRepository(AppDatabase.create(context))
     val storage: MediaStorage = AndroidMediaStorage(context)
     val statuses: WhatsAppStatusSource = SafWhatsAppStatusSource(context)

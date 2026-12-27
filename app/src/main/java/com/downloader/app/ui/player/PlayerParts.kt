@@ -1,0 +1,229 @@
+package com.downloader.app.ui.player
+
+import android.view.SurfaceView
+import android.view.TextureView
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.Player
+import coil3.compose.AsyncImage
+import com.downloader.app.ui.common.formatDuration
+
+/**
+ * The moving picture, with [poster] on top until the first frame is there.
+ * [inPager] picks the kind of view that can move along with a swipe; the other one is easier on the battery.
+ */
+@Composable
+internal fun VideoPicture(player: Player, playback: Playback, isActive: Boolean, poster: Any?, inPager: Boolean) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        if (isActive) {
+            val size = playback.aspect?.let { Modifier.aspectRatio(it) } ?: Modifier.fillMaxSize()
+            if (inPager) {
+                AndroidView(
+                    factory = { TextureView(it).also(player::setVideoTextureView) },
+                    modifier = size,
+                    onRelease = player::clearVideoTextureView,
+                )
+            } else {
+                AndroidView(
+                    factory = { SurfaceView(it).also(player::setVideoSurfaceView) },
+                    modifier = size,
+                    onRelease = player::clearVideoSurfaceView,
+                )
+            }
+        }
+        if (!isActive || !playback.hasPicture) {
+            AsyncImage(poster, contentDescription = null, Modifier.fillMaxSize().background(Color.Black), contentScale = ContentScale.Fit)
+        }
+    }
+}
+
+@Composable
+internal fun KeepScreenOn(enabled: Boolean) {
+    val view = LocalView.current
+    DisposableEffect(view, enabled) {
+        view.keepScreenOn = enabled
+        onDispose { view.keepScreenOn = false }
+    }
+}
+
+/** Taps, and holding down for double speed. Swipes are left to whatever is around it. */
+@Composable
+internal fun Modifier.playerGestures(onTap: (PointerInputChange, IntSize) -> Unit, onHold: (Boolean) -> Unit): Modifier {
+    val currentOnTap by rememberUpdatedState(onTap)
+    val currentOnHold by rememberUpdatedState(onHold)
+    return pointerInput(Unit) {
+        awaitEachGesture {
+            awaitFirstDown()
+            var tap: PointerInputChange? = null
+            val released = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                tap = waitForUpOrCancellation()?.also { it.consume() }
+                true
+            }
+            if (released != null) {
+                tap?.let { currentOnTap(it, size) }
+                return@awaitEachGesture
+            }
+            currentOnHold(true)
+            try {
+                do {
+                    val event = awaitPointerEvent()
+                    event.changes.forEach { it.consume() }
+                } while (event.changes.any { it.pressed })
+            } finally {
+                currentOnHold(false)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun PlayerTopBar(
+    title: String?,
+    onBack: () -> Unit,
+    onOpenInOtherApp: () -> Unit,
+    modifier: Modifier = Modifier,
+    actions: @Composable () -> Unit = {},
+) {
+    var menuOpen by remember { mutableStateOf(false) }
+    Row(modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Kembali", tint = Color.White) }
+        Text(
+            title.orEmpty(),
+            Modifier.weight(1f).padding(horizontal = 4.dp),
+            color = Color.White,
+            style = MaterialTheme.typography.titleMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        actions()
+        Box {
+            IconButton({ menuOpen = true }) { Icon(Icons.Default.MoreVert, contentDescription = "Menu video", tint = Color.White) }
+            DropdownMenu(menuOpen, onDismissRequest = { menuOpen = false }) {
+                DropdownMenuItem(
+                    text = { Text("Buka di aplikasi lain") },
+                    onClick = {
+                        menuOpen = false
+                        onOpenInOtherApp()
+                    },
+                )
+            }
+        }
+    }
+}
+
+/** Seeks when the finger is lifted. [onDrag] gets the time under the finger, then null. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun TimeLine(playback: Playback, onSeek: (Long) -> Unit, modifier: Modifier = Modifier, onDrag: (Long?) -> Unit = {}) {
+    val slider = remember { SliderState() }
+    var isDragging by remember { mutableStateOf(false) }
+    val duration = playback.durationMs
+    val played = if (duration > 0) (playback.positionMs.toFloat() / duration).coerceIn(0f, 1f) else 0f
+    LaunchedEffect(played, isDragging) { if (!isDragging) slider.value = played }
+    Slider(
+        state = slider,
+        onValueChange = {
+            isDragging = true
+            slider.value = it
+            onDrag((it * duration).toLong())
+        },
+        onValueChangeFinished = {
+            if (isDragging) onSeek((slider.value * duration).toLong())
+            isDragging = false
+            onDrag(null)
+        },
+        enabled = duration > 0,
+        modifier = modifier.semantics {
+            contentDescription = "Posisi video"
+            stateDescription = "${time((slider.value * duration).toLong())} dari ${time(duration)}"
+        },
+        thumb = { Box(Modifier.size(20.dp), Alignment.Center) { Box(Modifier.size(12.dp).background(Color.White, CircleShape)) } },
+        track = {
+            Box(Modifier.fillMaxWidth().height(3.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.35f))) {
+                Box(Modifier.fillMaxWidth(slider.value).height(3.dp).background(Color.White))
+            }
+        },
+    )
+}
+
+internal fun time(ms: Long) = formatDuration((ms / 1_000).toInt())
+
+@Composable
+internal fun FastBadge(modifier: Modifier = Modifier) = Text(
+    "Kecepatan 2x",
+    modifier.background(Color.Black.copy(alpha = 0.6f), CircleShape).padding(horizontal = 14.dp, vertical = 6.dp),
+    color = Color.White,
+    style = MaterialTheme.typography.labelLarge,
+)
+
+@Composable
+internal fun PlayerNotice(title: String, body: String?, modifier: Modifier = Modifier, action: @Composable () -> Unit = {}) {
+    Column(
+        modifier.padding(horizontal = 32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(title, color = Color.White, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+        if (body != null) {
+            Text(body, color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+        }
+        action()
+    }
+}
+
+@Composable
+internal fun CannotPlay(onOpenInOtherApp: () -> Unit, modifier: Modifier = Modifier) = PlayerNotice(
+    title = "Video ini tidak bisa diputar di sini",
+    body = "Format videonya mungkin tidak didukung HP ini. Coba aplikasi pemutar lain.",
+    modifier = modifier,
+) { Button(onOpenInOtherApp) { Text("Buka di aplikasi lain") } }

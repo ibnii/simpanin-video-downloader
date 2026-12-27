@@ -33,6 +33,7 @@
 - **Unduh lewat tombol Bagikan** dari aplikasi lain, atau salin link lalu tekan *Tempel link*.
 - **Lanjutkan drama dengan mudah.** Episode yang sudah diunduh diberi tanda, dan enam berikutnya bisa dipilih sekali tekan.
 - **Koleksi per platform.** Semua yang tersimpan terbagi menurut asalnya, dan drama dikelompokkan per judul.
+- **Tonton langsung di aplikasi.** Geser untuk pindah episode drama. Di video lain, ketuk dua kali untuk lompat 5 detik.
 - **Unduhan tetap jalan di latar belakang**, juga saat layar mati. Dua berjalan sekaligus, sisanya antre.
 - **Satu episode gagal tidak menghentikan yang lain.** Cukup ulangi yang gagal.
 - **Mesin unduh memperbarui dirinya sendiri**, jadi banyak perubahan situs tidak butuh APK baru.

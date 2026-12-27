@@ -1,0 +1,351 @@
+package com.downloader.app.ui.player
+
+import android.content.Context
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
+import androidx.media3.exoplayer.ExoPlayer
+import com.downloader.app.AppContainer
+import com.downloader.app.core.DownloadError
+import com.downloader.app.core.DownloadException
+import com.downloader.app.core.DownloadRecord
+import com.downloader.app.core.DownloadSpecs
+import com.downloader.app.core.ParsedLink
+import com.downloader.app.core.Platform
+import com.downloader.app.core.ResolvedMedia
+import com.downloader.app.core.StoredMedia
+import com.downloader.app.ui.common.message
+import com.downloader.app.ui.downloads.canRetry
+import com.downloader.app.ui.downloads.extractEpisodeNumber
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+sealed interface PlayerScreen {
+    data object Loading : PlayerScreen
+    data object Missing : PlayerScreen
+    data class Video(val record: DownloadRecord) : PlayerScreen
+    data class Drama(val title: String, val pages: List<DramaPage>, val startKey: String) : PlayerScreen
+}
+
+data class Playback(
+    /** The download that is loaded, or null on a page without a video. */
+    val recordId: Long? = null,
+    /** What the user asked for, also while the video is still loading. */
+    val wantsToPlay: Boolean = false,
+    /** False until the first picture is on the screen. */
+    val hasPicture: Boolean = false,
+    val ended: Boolean = false,
+    val failed: Boolean = false,
+    /** Width over height. */
+    val aspect: Float? = null,
+    val positionMs: Long = 0,
+    val durationMs: Long = 0,
+    val speed: Float = 1f,
+    /** While the screen is held down. */
+    val isFast: Boolean = false,
+)
+
+/** What is known about the missing episodes of the open drama. */
+data class SeriesInfo(val isBusy: Boolean = false, val lastEpisode: Int? = null)
+
+class PlayerViewModel(context: Context, private val container: AppContainer, private val uri: String) : ViewModel(), Player.Listener {
+    val player: ExoPlayer = ExoPlayer.Builder(context.applicationContext)
+        .setAudioAttributes(
+            AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),
+            /* handleAudioFocus = */ true,
+        )
+        .setHandleAudioBecomingNoisy(true)
+        .build()
+
+    private val _screen = MutableStateFlow<PlayerScreen>(PlayerScreen.Loading)
+    val screen: StateFlow<PlayerScreen> = _screen.asStateFlow()
+
+    private val _playback = MutableStateFlow(Playback())
+    val playback: StateFlow<Playback> = _playback.asStateFlow()
+
+    private val _series = MutableStateFlow(SeriesInfo())
+    val series: StateFlow<SeriesInfo> = _series.asStateFlow()
+
+    private val _messages = Channel<String>(Channel.BUFFERED)
+    val messages = _messages.receiveAsFlow()
+
+    var current: DownloadRecord? = null
+        private set
+    private var loading: Job? = null
+    private var resolved: ResolvedMedia.Series? = null
+    private var resumeOnStart = false
+    private var isStarted = false
+
+    // Saving takes a moment, so a video that is opened again right away reads its position from here.
+    private val positions = mutableMapOf<Long, Long>()
+
+    init {
+        player.addListener(this)
+        viewModelScope.launch { open() }
+        viewModelScope.launch { followPosition() }
+    }
+
+    private suspend fun open() {
+        val records = container.downloads.observeAll().first()
+        container.scope.launch { container.playback.keepOnly(records.mapTo(mutableSetOf()) { it.id }) }
+        val record = records.firstOrNull { it.media?.uri == uri }
+        val folder = record?.spec?.folder?.trim()?.takeIf { it.isNotEmpty() && record.spec.platform == Platform.PINEDRAMA }
+        when {
+            record == null -> _screen.value = PlayerScreen.Missing
+            folder == null -> {
+                _screen.value = PlayerScreen.Video(record)
+                play(record)
+            }
+            else -> {
+                // The opened file may be an older copy of an episode that was downloaded twice.
+                val number = extractEpisodeNumber(record.spec)
+                container.downloads.observeAll()
+                    .map { buildDramaPages(it, folder) }
+                    .distinctUntilChanged()
+                    .flowOn(Dispatchers.Default)
+                    .collect { pages ->
+                        val start = pages.firstOrNull { it is DramaPage.Watch && (it.record.id == record.id || number != null && it.number == number) }
+                        _screen.value = PlayerScreen.Drama(folder, pages, start?.key ?: pages.firstOrNull()?.key.orEmpty())
+                    }
+            }
+        }
+    }
+
+    /** Called when a page of a drama comes to rest. */
+    fun show(key: String) {
+        val drama = _screen.value as? PlayerScreen.Drama ?: return
+        when (val page = drama.pages.firstOrNull { it.key == key }) {
+            is DramaPage.Watch -> {
+                page.number?.let { rememberEpisode(drama.title, it) }
+                if (page.record.id != current?.id) play(page.record)
+            }
+            is DramaPage.Gap -> {
+                rememberEpisode(drama.title, page.first)
+                leave()
+                player.stop()
+                player.clearMediaItems()
+                _playback.update { Playback(speed = it.speed) }
+                if (page.last == null) checkEnd(drama)
+            }
+            null -> Unit
+        }
+    }
+
+    private fun play(record: DownloadRecord) {
+        val media = record.media ?: return
+        leave()
+        current = record
+        // Otherwise the previous video would report its own position for this one.
+        player.stop()
+        player.clearMediaItems()
+        _playback.update { Playback(recordId = record.id, wantsToPlay = true, speed = it.speed) }
+        loading = viewModelScope.launch {
+            val start = positions[record.id] ?: container.playback.position(record.id)
+            player.setMediaItem(MediaItem.fromUri(media.uri), start)
+            player.prepare()
+            if (isStarted) player.play() else resumeOnStart = true
+        }
+    }
+
+    private fun leave() {
+        loading?.cancel()
+        savePosition()
+        current = null
+    }
+
+    private fun rememberEpisode(folder: String, number: Int) {
+        container.scope.launch { container.playback.setLastEpisode(folder, number) }
+    }
+
+    private fun savePosition() {
+        val id = current?.id ?: return
+        val duration = player.duration
+        // Not loaded yet, so the player does not know where it is.
+        if (duration == C.TIME_UNSET || _playback.value.recordId != id || player.currentMediaItem == null) return
+        val position = if (player.playbackState == Player.STATE_ENDED) 0 else positionToKeep(player.currentPosition, duration)
+        if (positions.put(id, position) == position) return
+        container.scope.launch { container.playback.setPosition(id, position) }
+    }
+
+    private suspend fun followPosition() {
+        var ticks = 0
+        while (true) {
+            if (player.isPlaying) {
+                updatePosition()
+                if (++ticks % SAVE_EVERY_TICKS == 0) savePosition()
+            }
+            delay(TICK_MS)
+        }
+    }
+
+    private fun updatePosition() = _playback.update {
+        it.copy(positionMs = player.currentPosition, durationMs = player.duration.coerceAtLeast(0))
+    }
+
+    fun togglePlay() {
+        when {
+            player.playbackState == Player.STATE_ENDED -> {
+                player.seekTo(0)
+                player.play()
+            }
+            player.playWhenReady -> player.pause()
+            else -> player.play()
+        }
+    }
+
+    fun seekTo(positionMs: Long) {
+        val duration = player.duration
+        if (duration == C.TIME_UNSET) return
+        player.seekTo(positionMs.coerceIn(0, duration))
+        updatePosition()
+    }
+
+    fun skip(seconds: Int) = seekTo(player.currentPosition + seconds * 1_000L)
+
+    fun setSpeed(speed: Float) {
+        player.setPlaybackSpeed(speed)
+        _playback.update { it.copy(speed = speed) }
+    }
+
+    fun setFast(fast: Boolean) {
+        if (fast && !player.isPlaying) return
+        player.setPlaybackSpeed(if (fast) FAST_SPEED else _playback.value.speed)
+        _playback.update { it.copy(isFast = fast) }
+    }
+
+    fun onStart() {
+        isStarted = true
+        if (resumeOnStart) player.play()
+        resumeOnStart = false
+    }
+
+    fun onStop() {
+        isStarted = false
+        resumeOnStart = player.playWhenReady && player.playbackState != Player.STATE_ENDED
+        player.pause()
+        savePosition()
+    }
+
+    /** Pauses here, because the other app plays the same video. */
+    fun mediaForOtherApp(): StoredMedia? {
+        player.pause()
+        return current?.media
+    }
+
+    /** Downloads the first episode of [gap]. */
+    fun download(gap: DramaPage.Gap) {
+        val drama = _screen.value as? PlayerScreen.Drama ?: return
+        if (_series.value.isBusy) return
+        withSeries(reportErrors = true, prepare = {
+            val record = gap.record
+            if (record != null && record.canRetry()) {
+                container.manager.retry(listOf(record.id))
+                false
+            } else {
+                true
+            }
+        }) { series ->
+            val episode = series.episodes.firstOrNull { it.number == gap.first }
+            when {
+                episode == null && gap.first > series.lastEpisode() -> Unit // The page now says that the drama is over.
+                episode == null -> _messages.send(DownloadError.NOT_FOUND.message())
+                !episode.isDownloadable -> _messages.send(DownloadError.EPISODE_LOCKED.message())
+                else -> {
+                    val toGallery = Platform.PINEDRAMA in container.settings.settings.first().galleryPlatforms
+                    // Keeps the episode in this drama even if its title changed since.
+                    container.manager.enqueue(DownloadSpecs.series(series.copy(title = drama.title), listOf(episode), toGallery))
+                }
+            }
+        }
+    }
+
+    /** Finds out whether the drama is over. Without internet the page just keeps offering the next episode. */
+    private fun checkEnd(drama: PlayerScreen.Drama) {
+        if (resolved == null && !_series.value.isBusy && drama.pages.isNotEmpty()) withSeries(reportErrors = false) {}
+    }
+
+    private fun withSeries(
+        reportErrors: Boolean,
+        prepare: suspend () -> Boolean = { true },
+        use: suspend (ResolvedMedia.Series) -> Unit,
+    ) {
+        viewModelScope.launch {
+            _series.update { it.copy(isBusy = true) }
+            try {
+                if (!prepare()) return@launch
+                val series = resolved ?: loadSeries().also { resolved = it }
+                _series.update { it.copy(lastEpisode = series.lastEpisode()) }
+                use(series)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: DownloadException) {
+                if (reportErrors) _messages.send(e.error.message())
+            } catch (_: Exception) {
+                if (reportErrors) _messages.send(DownloadError.UNKNOWN.message())
+            } finally {
+                _series.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    private suspend fun loadSeries(): ResolvedMedia.Series {
+        val drama = _screen.value as? PlayerScreen.Drama
+        val source = drama?.pages?.filterIsInstance<DramaPage.Watch>()?.maxByOrNull { it.record.createdAt }?.record?.spec
+            ?: throw DownloadException(DownloadError.NOT_FOUND, "No episode to start from")
+        return container.resolve(ParsedLink(source.sourceUrl, source.platform)) as? ResolvedMedia.Series
+            ?: throw DownloadException(DownloadError.NOT_FOUND, "Not a drama: ${source.sourceUrl}")
+    }
+
+    private fun ResolvedMedia.Series.lastEpisode() = episodes.maxOf { it.number }
+
+    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+        _playback.update { it.copy(wantsToPlay = playWhenReady) }
+        if (!playWhenReady) savePosition()
+    }
+
+    override fun onPlaybackStateChanged(playbackState: Int) {
+        val ended = playbackState == Player.STATE_ENDED && player.currentMediaItem != null
+        if (playbackState == Player.STATE_READY || ended) updatePosition()
+        _playback.update { it.copy(ended = ended) }
+        if (ended) savePosition()
+    }
+
+    override fun onVideoSizeChanged(videoSize: VideoSize) {
+        if (videoSize.width == 0 || videoSize.height == 0) return
+        val aspect = videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height
+        _playback.update { it.copy(aspect = aspect) }
+    }
+
+    override fun onRenderedFirstFrame() = _playback.update { it.copy(hasPicture = true) }
+
+    override fun onPlayerError(error: PlaybackException) = _playback.update { it.copy(failed = true) }
+
+    override fun onCleared() {
+        savePosition()
+        player.release()
+    }
+
+    private companion object {
+        const val TICK_MS = 200L
+        const val SAVE_EVERY_TICKS = 25
+        const val FAST_SPEED = 2f
+    }
+}

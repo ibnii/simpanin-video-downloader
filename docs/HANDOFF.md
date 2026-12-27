@@ -8,11 +8,13 @@ Versi 1.2.0: tampilan memakai arah "Rapi", dengan mode gelap berpalet GitHub, ta
 
 Versi 1.3.0: desain ulang Unduh, Koleksi, Riwayat, Pengaturan, Pembaruan, dan pemilih episode, navbar kapsul, logo "Saku" dengan splash screen, dan APK yang dikecilkan dengan R8. Sebagian besar layar barunya belum dicoba di HP; lihat "Belum diuji".
 
+**Setelah 1.3.0 (belum dirilis):** pemutar video di dalam aplikasi (`ui/player/`).
+
 ## Keadaan sekarang
 
 Semua fase di `PLAN.md` selesai. APK rilis dibuat di `dist/` (tidak masuk git). HP uji pemilik adalah Xiaomi 23049PCD8G dengan Android 15; versi rilis dengan R8 (dari sebelum 1.3.0, masih bernomor 1.2.0) terpasang di sana sejak 27 Desember 2026.
 
-Lolos: 101 tes unit. 17 tes instrumentasi (Room, DataStore, penyimpanan) lolos di HP sebelum layar dibuat, dan belum diulang sejak paket debug menjadi `com.downloader.app.debug`.
+Lolos: 115 tes unit. 17 tes instrumentasi (Room, DataStore, penyimpanan) lolos di HP sebelum layar dibuat, dan belum diulang sejak paket debug menjadi `com.downloader.app.debug`.
 
 ### Terbukti di HP
 
@@ -32,6 +34,7 @@ Warna gelap baru (latar GitHub, satu aksen biru `#79B8FF`, kolom dan chip berupa
 
 ### Belum diuji
 
+- Pemutar video (`ui/player/`): PineDrama digeser per episode seperti TikTok, video lain memakai ketuk dua kali untuk lompat 5 detik seperti YouTube. Lolos tes unit, dan geseran, ketukan, serta tampilannya dicoba lewat Robolectric di Mac. **Video sungguhan belum pernah diputar**, karena Robolectric tidak punya dekoder. Yang perlu dicoba di HP: gambar dan suara, kelancaran saat geser, lanjut dari posisi terakhir, putar layar, unduh episode dari halaman "belum diunduh", dan TalkBack.
 - Halaman Unduh yang baru (`ui/home/`, `download/LinkQueue.kt`): tombol "Tempel link" di atas navbar langsung mengunduh dengan kualitas bawaan, bagian kanannya mengatur kualitas dan galeri untuk unduhan berikutnya, dan kualitas unduhan yang berjalan bisa diganti dari barisnya. Lolos tes unit serta dilihat dan ditekan lewat Robolectric di Mac (terang, gelap, lanskap, huruf 200%), belum di HP. Yang perlu dicoba di HP: tempel beberapa link berturut-turut, ganti kualitas saat berjalan, Bagikan dari aplikasi lain, album, dan PineDrama.
 - Riwayat yang dirapikan (`ui/downloads/`): bagian Berjalan, Gagal, Dibatalkan, dan Selesai (tiga teratas), tombol "Coba lagi semua" dan "Bersihkan" di judul bagian, serta episode drama sebagai kisi angka yang membuka lembar pilihan. Lolos tes unit serta dilihat dan ditekan lewat Robolectric di Mac (terang, gelap, lanskap, huruf 200%), belum di HP dan belum dicoba dengan TalkBack.
 - Pemilih episode arah "Poster" (`ui/episodes/`): sampul 156 dp di atas latar sampul yang diburamkan sampai ke belakang bilah status, episode berbentuk lingkaran, pintasan "6 berikutnya", "Rentang", dan "Semua", serta tombol Galeri/Pribadi di samping tombol unduh. Lanskap, layar terbagi, dan tablet memakai bagian atas yang ringkas tanpa sampul. Lolos tes unit serta dilihat dan ditekan lewat Robolectric di Mac (terang, gelap, lanskap, huruf 200%), belum di HP. Yang perlu dilihat di HP: warna ikon bilah status di mode terang (saat dibuka dan setelah ditutup), jarak atas pemilih album, sampul asli PineDrama, dialog "Rentang" (Robolectric tidak bisa menguji kolom teks di dalam dialog), dan TalkBack.
@@ -69,6 +72,7 @@ link → parseLink → LinkQueue → AppContainer.resolve (LinkExpander → extr
 | `ui/downloads` | Riwayat | agy B4 |
 | `update/`, `ui/update` | Cek dan unduh rilis dari GitHub | Claude |
 | `ui/collection` | Koleksi per platform | Claude |
+| `ui/player` | Pemutar drama dan video | Claude |
 | `ui/common`, `ui/MainScreen.kt` | Tema, komponen, navigasi | Claude |
 
 Semua kode agy sudah dibaca, dan yang perlu sudah diperbaiki. Tugas aslinya ada di `docs/tasks/`.
@@ -91,6 +95,10 @@ Semua kode agy sudah dibaca, dan yang perlu sudah diperbaiki. Tugas aslinya ada 
 - "Bersihkan" di Riwayat hanya menghapus catatan yang gagal atau dibatalkan. Episode selesai dari drama di bagian yang sama tidak ikut terhapus.
 - "Coba lagi" di Riwayat hanya muncul jika `canRetry()`, jadi konten privat atau terkunci hanya bisa dihapus dari daftar.
 - "Hapus semua episode" di Koleksi hanya menghapus yang sudah selesai. Episode yang menunggu atau gagal tetap di Riwayat.
+- Pemutar memakai Media3 ExoPlayer dalam activity sendiri (`PlayerActivity`), supaya arah layar dan bilah sistem tidak mengganggu tab di belakangnya. Hanya video yang dibuka di sini; foto dan audio tetap ke aplikasi lain.
+- Pemutar drama memakai satu ExoPlayer yang berganti file saat halaman berhenti bergeser. Sebelum gambar pertama siap, yang terlihat adalah sampul videonya.
+- Posisi tonton ada di DataStore `playback`, bukan di Room, supaya database tidak perlu migrasi. Posisi milik unduhan yang sudah dihapus dibuang saat pemutar dibuka.
+- Episode yang belum ada di HP digabung menjadi satu halaman. Jumlah episode drama tidak disimpan, jadi halaman terakhir membaca ulang link dramanya untuk tahu apakah sudah tamat.
 - Build debug memakai akhiran paket `.debug`, jadi bisa berdampingan dengan versi rilis.
 
 - `LinkQueue` hidup selama proses aplikasi, bukan di Room: link yang masih dibaca hilang jika prosesnya mati. Daftar kualitas video juga hanya diingat selama itu, jadi tombol ganti kualitas tidak muncul lagi setelah aplikasi dimulai ulang.

@@ -35,6 +35,7 @@ The app itself is in Indonesian.
 - **Share to download.** Use the Share button in another app, or copy a link and tap *Tempel link*.
 - **Easy to continue a drama.** Episodes you already have are marked, and one tap selects the next six.
 - **A collection by platform.** Everything you saved is sorted by where it came from, with dramas grouped by title.
+- **Watch inside the app.** Swipe to change drama episodes. In other videos, double-tap to skip 5 seconds.
 - **Downloads continue in the background**, also with the screen off. Two run at a time and the rest wait in line.
 - **One failed episode does not stop the others.** Retry only the ones that failed.
 - **The download engine updates itself**, so many site changes do not need a new APK.
