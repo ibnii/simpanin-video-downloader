@@ -1,6 +1,6 @@
 # Catatan serah terima
 
-Terakhir diperbarui: 27 Desember 2026, versi 1.6.1.
+Terakhir diperbarui: 27 Desember 2026, versi 1.6.2.
 
 Versi 1.1.0 hanya mengganti nama aplikasi dari Downloader menjadi **Simpanin**. ID paket, kode, dan kunci rilis tetap sama, jadi bisa dipasang sebagai pembaruan. Folder galeri baru adalah `Movies/Simpanin`, `Pictures/Simpanin`, dan `Music/Simpanin`; file lama tetap di folder `Downloader` dan masih terbaca di Riwayat.
 
@@ -22,13 +22,15 @@ Versi 1.6.0: platform FreeReels, popup bahasa sebelum mengunduh, subtitle di pem
 
 Versi 1.6.1: halaman Subtitle dirombak (contoh layar tegak yang teksnya bisa digeser, serta tab Teks, Warna, dan Posisi), ditambah pemilih warna bebas (`ui/settings/ColorSheet.kt`). Baris subtitle di Pengaturan menyebut FreeReels, karena hanya platform itu yang menyediakannya. Dicoba di emulator Android 16, termasuk mode gelap, layar mendatar, dan huruf 200%; belum di HP, dengan TalkBack, atau pada video yang sedang diputar.
 
+Versi 1.6.2: subtitle tetap di posisi dari Pengaturan, dengan atau tanpa mode fokus, dan ada di belakang judul serta kontrol. Halaman "Platform yang didukung" tidak lagi menampilkan alamat link. Lolos tes unit, lint, dan build rilis; belum dilihat di emulator atau HP.
+
 **Pekerjaan berikutnya:** mencoba daftar "Belum diuji" di HP (tanya pemilik dulu), dan memastikan pemilik punya cadangan `downloader-release.keystore` dan `keystore.properties` di luar mesinnya.
 
 ## Keadaan sekarang
 
 Semua fase di `PLAN.md` selesai. APK rilis dibuat di `dist/` (tidak masuk git). HP uji pemilik adalah Xiaomi 23049PCD8G dengan Android 15; versi rilis dengan R8 (dari sebelum 1.3.0, masih bernomor 1.2.0) terpasang di sana sejak 27 Desember 2026.
 
-Lolos: 219 tes unit dan lint tanpa error. 17 tes instrumentasi (Room, DataStore, penyimpanan) dan `SubtitleTrackTest` lolos di emulator Android 16. Di HP, tes itu lolos sebelum layar dibuat dan belum diulang sejak paket debug menjadi `com.downloader.app.debug`.
+Lolos: 218 tes unit dan lint tanpa error. 17 tes instrumentasi (Room, DataStore, penyimpanan) dan `SubtitleTrackTest` lolos di emulator Android 16. Di HP, tes itu lolos sebelum layar dibuat dan belum diulang sejak paket debug menjadi `com.downloader.app.debug`.
 
 ### Terbukti di HP
 
@@ -64,7 +66,7 @@ Warna gelap baru (latar GitHub, satu aksen biru `#79B8FF`, kolom dan chip berupa
 - Koleksi berbentuk rak (`ui/collection/CollectionScreen.kt`): isi tiap platform bisa dibuka langsung, ada pencarian, hapus satu drama, tanda gembok untuk file pribadi, dan gambar memakai bentuk aslinya. Sudah dilihat dan dicoba lewat Robolectric di Mac (terang, gelap, huruf 200%), belum di HP.
 - Logo "Saku" (`res/drawable/ic_launcher_*.xml`) dan splash screen biru (`Theme.Downloader.Splash`, pustaka `core-splashscreen`). Splash ditahan sampai pengaturan terbaca supaya tema pilihan tidak berkedip. Lolos build debug, rilis, dan tes unit; gambarnya dilihat lewat render Robolectric, belum di HP.
 - Pengaturan yang diringkas (`ui/settings/SettingsScreen.kt`): satu baris per pengaturan, rincian di lembar bawah, dan "Mesin unduh" pindah ke layar Pembaruan. Sudah dilihat lewat render Robolectric di Mac (terang, gelap, lanskap, huruf 200%), belum di HP.
-- Halaman "Platform yang didukung" di Pengaturan (`ui/settings/PlatformsScreen.kt`), setelah 1.4.3: logo, isi yang bisa disimpan, dan alamat link tiap platform. Dilihat lewat render Robolectric di Mac (terang, gelap, huruf 200%), belum di HP.
+- Halaman "Platform yang didukung" di Pengaturan (`ui/settings/PlatformsScreen.kt`), setelah 1.4.3: logo dan isi yang bisa disimpan dari tiap platform (alamat linknya dihapus setelah 1.6.1). Dilihat lewat render Robolectric di Mac (terang, gelap, huruf 200%), belum di HP.
 - Versi rilis dengan R8: MP3, TikTok, Instagram, PineDrama, dan APK 32-bit. Yang sudah lolos di HP (27 Desember 2026): pemasangan di atas 1.2.0, unduhan YouTube 480p utuh dengan gambar dan suara tergabung FFmpeg, serta membuka semua tab.
 - Mengunduh, membatalkan, dan memasang pembaruan dari layar Pembaruan, karena belum ada rilis yang lebih baru. Desain barunya (`ui/update/UpdatePanel.kt`: angka versi bergulir, panel terisi mengikuti unduhan) baru dilihat lewat render Robolectric di Mac, belum di HP.
 - Menyimpan status WhatsApp dari folder asli. Pemilih folder sudah terbuka di `.Statuses`, tetapi izinnya harus ditekan pemilik HP.
@@ -111,7 +113,7 @@ Semua kode agy sudah dibaca, dan yang perlu sudah diperbaiki. Tugas aslinya ada 
 - Bahasa FreeReels: dubbing Indonesia dulu, lalu subtitle Indonesia. Pilihan "tanpa subtitle" disimpan sebagai akhiran `:nosub` di `selector`, supaya Room tidak perlu migrasi. Episode yang ternyata tanpa dubbing tetap diberi subtitle.
 - Subtitle yang gagal diambil menggagalkan unduhannya, supaya bisa dicoba lagi dan tidak diam-diam tanpa teks.
 - Drama dibedakan dari platform dan judulnya (`dramaKey`). Kecuali `lastEpisodes` di DataStore, yang tetap memakai judul saja: dua drama berjudul sama dari dua platform berbagi tanda episode terakhir.
-- Gaya subtitle (`core/Subtitles.kt`) hanya memengaruhi cara pemutar menggambar teks, bukan filenya. Posisi dihitung dari bawah layar tegak; di layar mendatar dipakai setengahnya. Fontnya bawaan Android, jadi di HP yang tidak punya font itu tampil font standar.
+- Gaya subtitle (`core/Subtitles.kt`) hanya memengaruhi cara pemutar menggambar teks, bukan filenya. Posisi dihitung dari bawah layar tegak; di layar mendatar dipakai setengahnya. Kontrol pemutar tidak menggeser subtitle (setelah 1.6.1, permintaan pemilik): posisinya selalu persis seperti di Pengaturan, dan jika bertumpuk, subtitle ada di belakang judul dan kontrol. Fontnya bawaan Android, jadi di HP yang tidak punya font itu tampil font standar.
 - Warna subtitle bawaan disimpan dengan namanya, seperti sejak 1.6.0; warna bebas disimpan sebagai `#RRGGBB`. Nama itu ada di `COLOR_NAMES` dan jangan diganti.
 - Sampul drama di Koleksi, halaman drama, dan Unduh adalah poster dari `thumbnailUrl`. Jika tidak bisa dimuat, misalnya tanpa internet, dipakai gambar dari videonya.
 - Status WhatsApp memakai pekerjaan WorkManager terpisah (`downloads-local`) yang tidak menunggu internet.
@@ -149,7 +151,7 @@ Semua kode agy sudah dibaca, dan yang perlu sudah diperbaiki. Tugas aslinya ada 
 - CI (`.github/workflows/ci.yml`) menjalankan tes unit, lint, dan build debug di setiap push ke `main`. Rilis tetap dibuat di mesin pemilik, karena kuncinya hanya ada di sana.
 - Build debug memakai akhiran paket `.debug`, jadi bisa berdampingan dengan versi rilis.
 
-- Alamat di halaman "Platform yang didukung" ditulis manual di `Platform.info` dan dicocokkan dengan `parseLink` oleh `PlatformInfoTest`. Ubah keduanya jika ada link baru. Logo YouTube, TikTok, Instagram, dan WhatsApp memakai bentuk dari Simple Icons (CC0); logo PineDrama digambar ulang dari ikon aplikasinya karena tidak ada versi vektornya.
+- Logo di halaman "Platform yang didukung": YouTube, TikTok, Instagram, dan WhatsApp memakai bentuk dari Simple Icons (CC0); logo PineDrama digambar ulang dari ikon aplikasinya karena tidak ada versi vektornya.
 - `LinkQueue` hidup selama proses aplikasi, bukan di Room: link yang masih dibaca hilang jika prosesnya mati. Daftar kualitas video juga hanya diingat selama itu, jadi tombol ganti kualitas tidak muncul lagi setelah aplikasi dimulai ulang.
 - Mengganti kualitas membuat unduhan baru dan menghapus yang lama. Jika yang lama terlanjur selesai, keduanya disimpan.
 - Pemilih album atau episode hanya terbuka sendiri jika tidak ada link lain di antrean. Selain itu pengguna menekan "Pilih" di barisnya.
