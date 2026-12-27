@@ -144,4 +144,23 @@ class UpdateViewModelTest {
         assertEquals(2, downloads)
         assertTrue(viewModel.state.value.openInstaller)
     }
+
+    @Test
+    fun updateWaitsForWifiWhenTheUserAsksForIt() = runTest(dispatcher) {
+        var onWifi = false
+        val viewModel = UpdateViewModel("1.1.0", { release("1.2.0") }, { _, _ -> File("simpanin.apk") }, mayDownload = { onWifi })
+        viewModel.check()
+        advanceUntilIdle()
+        viewModel.download()
+        advanceUntilIdle()
+        assertNull(viewModel.state.value.downloaded)
+        assertFalse(viewModel.state.value.isDownloading)
+        assertTrue(viewModel.state.value.error.orEmpty().contains("Wi-Fi"))
+
+        onWifi = true
+        viewModel.download()
+        advanceUntilIdle()
+        assertEquals(File("simpanin.apk"), viewModel.state.value.downloaded)
+        assertNull(viewModel.state.value.error)
+    }
 }
