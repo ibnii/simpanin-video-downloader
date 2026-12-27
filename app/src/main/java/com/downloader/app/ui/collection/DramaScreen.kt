@@ -320,7 +320,7 @@ private val DramaItem.key: String
 private fun DramaItem.Missing.label() =
     if (first == last) "Episode $first belum diunduh" else "Episode $first–$last belum diunduh"
 
-/** Some episodes go away with the app and others do not. */
+/** Some episodes are in the gallery and others are not. */
 private val CollectionEntry.Drama.isMixed: Boolean
     get() = episodes.distinctBy { it.media?.inGallery }.size > 1
 

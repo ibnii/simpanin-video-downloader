@@ -80,6 +80,10 @@ fun rememberFolderInfo(settings: AppSettings?): FolderInfo? {
     return info
 }
 
+/** Where a file goes that is kept out of the gallery. */
+internal fun privateFilesHint(downloadFolder: String?): String =
+    if (HomeFolder.isInUse(downloadFolder)) "Masuk ke ${HomeFolder.PRIVATE_LABEL}, tidak muncul di galeri" else "Hanya di aplikasi Simpanin, ikut hilang jika aplikasi dihapus"
+
 /** Opens Android's folder picker. [onCancel] runs when the user comes back without a folder. */
 @Composable
 private fun rememberFolderPicker(container: AppContainer, showMessage: (String) -> Unit, onCancel: () -> Unit): () -> Unit {
@@ -222,6 +226,7 @@ internal fun FolderSheetContent(
                 when {
                     info.isMissing && info.isHome -> "Izin akses semua file sedang mati, jadi unduhan masuk ke Download/Simpanin."
                     info.isMissing -> "Folder ini tidak bisa dibuka lagi, jadi unduhan masuk ke Download/Simpanin. Pilih folder lagi untuk memperbaikinya."
+                    info.isHome -> "Semua unduhan masuk ke sini, dibagi per platform dan judul drama. Yang tidak disimpan ke galeri ada di subfolder Pribadi."
                     else -> "Video, foto, dan audio masuk ke sini, dibagi per platform dan judul drama."
                 },
                 style = MaterialTheme.typography.bodyMedium,

@@ -91,6 +91,18 @@ internal fun ensureDirectory(dir: File) {
     }
 }
 
+/** Creates [dir] with the marker that keeps gallery apps out of it and everything below it. */
+internal fun hideFromGallery(dir: File) {
+    ensureDirectory(dir)
+    val marker = File(dir, ".nomedia")
+    if (marker.exists()) return
+    try {
+        marker.createNewFile()
+    } catch (e: IOException) {
+        if (!marker.exists()) throw e
+    }
+}
+
 /** Creating the file claims its name in one step, so downloads that finish together never overwrite each other. */
 private fun reserveUniqueFile(dir: File, baseName: String, extension: String): File =
     generateSequence(0) { it + 1 }

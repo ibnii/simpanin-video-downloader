@@ -47,6 +47,7 @@ internal fun GalleryPicker(
     media: ResolvedMedia.Gallery,
     selectedIndices: Set<Int>,
     saveToGallery: Boolean,
+    privateHint: String,
     isEnqueuing: Boolean,
     onToggleItem: (Int) -> Unit,
     onToggleAll: () -> Unit,
@@ -92,6 +93,7 @@ internal fun GalleryPicker(
         }
         DownloadBar(
             saveToGallery = saveToGallery,
+            privateHint = privateHint,
             onSaveToGalleryChange = onSaveToGalleryChange,
             buttonLabel = if (selectedIndices.isEmpty()) "Pilih item" else "Unduh ${selectedIndices.size} item",
             enabled = selectedIndices.isNotEmpty() && !isEnqueuing,

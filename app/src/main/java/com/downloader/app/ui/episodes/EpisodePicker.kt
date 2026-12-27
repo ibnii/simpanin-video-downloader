@@ -84,6 +84,7 @@ fun EpisodePicker(
     series: ResolvedMedia.Series,
     progress: EpisodeProgress,
     saveToGallery: Boolean,
+    privateHint: String,
     onSaveToGalleryChange: (Boolean) -> Unit,
     onDownload: (List<Episode>) -> Unit,
     onClose: () -> Unit,
@@ -221,6 +222,7 @@ fun EpisodePicker(
             }
             EpisodeDownloadBar(
                 saveToGallery = saveToGallery,
+                privateHint = privateHint,
                 onSaveToGalleryChange = onSaveToGalleryChange,
                 selectedCount = selectedCount,
                 onDownload = { onDownload(EpisodeSelection.selectedEpisodes(episodes, selectedIds)) },
@@ -378,6 +380,7 @@ private fun EpisodeTile(
 @Composable
 private fun EpisodeDownloadBar(
     saveToGallery: Boolean,
+    privateHint: String,
     onSaveToGalleryChange: (Boolean) -> Unit,
     selectedCount: Int,
     onDownload: () -> Unit,
@@ -385,7 +388,7 @@ private fun EpisodeDownloadBar(
     BottomActions {
         if (!saveToGallery) {
             Text(
-                "Hanya di Simpanin, ikut hilang jika aplikasi dihapus",
+                privateHint,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -465,6 +468,7 @@ private fun EpisodePickerPreview() {
             ),
             progress = EpisodeProgress(saved = setOf("ep-1", "ep-2"), queued = setOf("ep-3")),
             saveToGallery = true,
+            privateHint = "Masuk ke Simpanin/Pribadi, tidak muncul di galeri",
             onSaveToGalleryChange = {},
             onDownload = {},
             onClose = {},
@@ -491,6 +495,7 @@ private fun EpisodePickerAllLockedPreview() {
             ),
             progress = EpisodeProgress(),
             saveToGallery = false,
+            privateHint = "Masuk ke Simpanin/Pribadi, tidak muncul di galeri",
             onSaveToGalleryChange = {},
             onDownload = {},
             onClose = {},

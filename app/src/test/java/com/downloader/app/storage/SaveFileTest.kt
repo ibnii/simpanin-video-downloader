@@ -59,4 +59,13 @@ class SaveFileTest {
         assertEquals("putus", result.exceptionOrNull()?.message)
         assertEquals(0, dir.list()!!.size)
     }
+
+    @Test
+    fun `a folder hidden from the gallery keeps its marker on the next use`() {
+        val dir = File(root, "Pribadi")
+
+        repeat(2) { hideFromGallery(dir) }
+
+        assertEquals(listOf(".nomedia"), dir.list()!!.toList())
+    }
 }

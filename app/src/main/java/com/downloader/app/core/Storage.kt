@@ -13,7 +13,7 @@ data class MediaMeta(
     val extension: String,
 )
 
-/** [uri] is a content:// URI: MediaStore, the picked folder, or the app's FileProvider. [inGallery] means other apps see it too. */
+/** [uri] is a content:// URI: MediaStore, the picked folder, or the app's FileProvider. [inGallery] is false for files kept out of the gallery. */
 data class StoredMedia(
     val uri: String,
     val inGallery: Boolean,
@@ -29,10 +29,10 @@ interface MediaStorage {
     /** Moves a file in or out of the gallery. Returns [media] unchanged if it is already there. */
     suspend fun move(media: StoredMedia, toGallery: Boolean): StoredMedia
 
-    /** Whether [media] already sits where a file saved now would go. Files kept inside the app always do. */
+    /** Whether [media] already sits where a file saved now would go. */
     suspend fun isInCurrentFolder(media: StoredMedia): Boolean
 
-    /** Copies a shared file to the current folder. The original stays. */
+    /** Copies a file to the current folder, in or out of the gallery as before. The original stays. */
     suspend fun copyToCurrentFolder(media: StoredMedia): StoredMedia
 
     /** Deleting a file that is already gone is not an error. */

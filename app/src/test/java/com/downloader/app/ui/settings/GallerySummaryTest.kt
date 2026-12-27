@@ -14,6 +14,6 @@ class GallerySummaryTest {
         assertEquals("Semua kecuali TikTok dan WhatsApp", gallerySummary(all - Platform.TIKTOK - Platform.WHATSAPP))
         assertEquals("Hanya YouTube dan TikTok", gallerySummary(setOf(Platform.TIKTOK, Platform.YOUTUBE)))
         assertEquals("Hanya Instagram", gallerySummary(setOf(Platform.INSTAGRAM)))
-        assertEquals("Tidak ada, hanya di Riwayat", gallerySummary(emptySet()))
+        assertEquals("Tidak ada platform", gallerySummary(emptySet()))
     }
 }

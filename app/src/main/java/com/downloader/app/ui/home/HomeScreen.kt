@@ -31,6 +31,7 @@ import com.downloader.app.ui.downloads.DownloadListItem
 import com.downloader.app.ui.episodes.EpisodePicker
 import com.downloader.app.ui.episodes.EpisodeProgress
 import com.downloader.app.ui.episodes.episodeProgress
+import com.downloader.app.ui.folder.privateFilesHint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
@@ -99,6 +100,7 @@ fun HomeScreen(
                 series = media,
                 progress = progress,
                 saveToGallery = choice.saveToGallery,
+                privateHint = privateFilesHint(settings.downloadFolder),
                 onSaveToGalleryChange = viewModel::setSaveToGallery,
                 onDownload = viewModel::enqueueEpisodes,
                 onClose = viewModel::closeChoice,
@@ -109,6 +111,7 @@ fun HomeScreen(
             media = media,
             selectedIndices = choice.selectedIndices,
             saveToGallery = choice.saveToGallery,
+            privateHint = privateFilesHint(settings.downloadFolder),
             isEnqueuing = state.isEnqueuing,
             onToggleItem = viewModel::toggleItem,
             onToggleAll = viewModel::toggleAllItems,

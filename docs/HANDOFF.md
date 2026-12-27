@@ -18,7 +18,7 @@ Versi 1.4.2: volume otomatis untuk video pelan di pemutar (terbukti di HP dengan
 
 Semua fase di `PLAN.md` selesai. APK rilis dibuat di `dist/` (tidak masuk git). HP uji pemilik adalah Xiaomi 23049PCD8G dengan Android 15; versi rilis dengan R8 (dari sebelum 1.3.0, masih bernomor 1.2.0) terpasang di sana sejak 27 Desember 2026.
 
-Lolos: 147 tes unit. 17 tes instrumentasi (Room, DataStore, penyimpanan) lolos di HP sebelum layar dibuat, dan belum diulang sejak paket debug menjadi `com.downloader.app.debug`.
+Lolos: 149 tes unit. 17 tes instrumentasi (Room, DataStore, penyimpanan) lolos di HP sebelum layar dibuat, dan belum diulang sejak paket debug menjadi `com.downloader.app.debug`.
 
 ### Terbukti di HP
 
@@ -38,6 +38,7 @@ Warna gelap baru (latar GitHub, satu aksen biru `#79B8FF`, kolom dan chip berupa
 
 ### Belum diuji
 
+- File di luar galeri ikut masuk ke folder `Simpanin` di memori utama, di `Simpanin/Pribadi` dengan `.nomedia` (`storage/HomeFolder.kt`), setelah 1.4.2. Menyimpan, memindah dua arah, dan membawa file lama lolos lewat Robolectric di Mac, belum di HP. Yang perlu dicoba di HP: videonya tidak muncul di galeri Xiaomi, "Pindah ke galeri" memunculkannya, dan "Pindahkan ke folder ini" membawa file lama dari folder pribadi aplikasi.
 - Folder `Simpanin` otomatis di memori utama (`storage/HomeFolder.kt`), setelah 1.4.0. Menyimpan, membaca, memindahkan, menghapus, dan izin yang dicabut lolos lewat Robolectric di Mac, tetapi layar izin Android yang asli belum pernah dibuka. Yang perlu dicoba di HP: tombol "Buka izin" di pertanyaan awal dan "Buat Simpanin di memori HP" di Pengaturan, kembali tanpa menyalakan izin (harus ke `Download/Simpanin`), hasilnya muncul di galeri, memutar dan membagikan file, serta mencabut izinnya lagi.
 - Satu folder unduhan (`storage/PickedFolder.kt`, `download/LibraryMover.kt`, `ui/folder/`). Logikanya lolos di Mac dengan penyedia dokumen tiruan, tetapi belum pernah memakai pemilih folder Android yang asli. Yang perlu dicoba di HP: pertanyaan saat pertama dibuka, membuat dan memilih folder `Simpanin`, menolaknya (harus ke `Download/Simpanin`), hasilnya muncul di galeri, memutar dan membagikan file, menghapus foldernya, dan tombol "Pindahkan ke folder ini".
 - Pemutar video (`ui/player/`): PineDrama digeser per episode seperti TikTok, video lain memakai ketuk dua kali untuk lompat 5 detik seperti YouTube. Lolos tes unit, dan geseran, ketukan, serta tampilannya dicoba lewat Robolectric di Mac. **Video sungguhan belum pernah diputar**, karena Robolectric tidak punya dekoder. Yang perlu dicoba di HP: gambar dan suara, kelancaran saat geser, lanjut dari posisi terakhir, putar layar, mode fokus di drama (ketuk di luar tengah layar, belum dicoba sama sekali di layar), unduh episode dari halaman "belum diunduh", dan TalkBack.
@@ -90,7 +91,7 @@ Semua kode agy sudah dibaca, dan yang perlu sudah diperbaiki. Tugas aslinya ada 
 
 - Android saja. KMP dan Flutter sudah dibahas dan ditolak untuk versi 1. `core/link` dan logika PineDrama sengaja tanpa ketergantungan Android supaya bisa dipindah.
 - Dependensi dirangkai manual di `AppContainer`, tanpa Hilt dan tanpa pustaka navigasi.
-- Galeri mati berarti file di folder pribadi aplikasi, yang ikut terhapus saat uninstall. Perubahan tombol hanya berlaku untuk unduhan berikutnya.
+- Galeri mati berarti file di `Simpanin/Pribadi` jika folder `Simpanin` di memori utama dipakai: tidak muncul di galeri, tetapi terlihat di file manager dan tetap ada setelah uninstall. Ini permintaan pemilik proyek. Tanpa folder itu (Download, folder pilihan, atau izinnya mati), filenya di folder pribadi aplikasi, yang ikut terhapus saat uninstall. Perubahan tombol hanya berlaku untuk unduhan berikutnya.
 - Episode PineDrama hanya bisa diunduh jika `is_limited_free`, sudah dibeli, atau `is_paid` jelas false. Tanda yang tidak lengkap dianggap terkunci, dan aksesnya dicek ulang tepat sebelum diunduh. Jangan dilonggarkan untuk membuka episode berbayar.
 - Status WhatsApp memakai pekerjaan WorkManager terpisah (`downloads-local`) yang tidak menunggu internet.
 - Layar Pembaruan membaca `releases/latest` dan memilih APK dari akhiran nama `<abi>.apk`. Pertahankan tag `v<versionName>` dan nama APK itu. Jika GitHub memberi SHA-256, file yang tidak cocok dibuang.
@@ -102,7 +103,7 @@ Semua kode agy sudah dibaca, dan yang perlu sudah diperbaiki. Tugas aslinya ada 
 - "Rentang" dan tekan lama di pemilih episode melewati episode yang sudah ada atau sedang diunduh, karena antrean tidak menyaring duplikat. Menekan episode itu langsung tetap memilihnya, untuk mengunduh ulang.
 - Pemilih di Unduh (episode dan album) mengatur sendiri jarak bilah statusnya; `MainScreen` tidak menambahkannya saat `homeFocused`.
 - Folder `Simpanin` di memori utama dibuat aplikasi sendiri dengan izin akses semua file (`MANAGE_EXTERNAL_STORAGE`), atas permintaan pemilik proyek. Kode hanya boleh menyentuh folder itu. Izinnya tidak wajib: tanpa izin, unduhan masuk ke `Download/Simpanin`. Folder lain, dan Android 10 yang tidak punya izin ini, tetap lewat pemilih folder Android (SAF). Izin folder lama tidak pernah dilepas, karena file di dalamnya masih ada di Koleksi.
-- `StoredMedia.inGallery` berarti "di folder bersama": MediaStore (`Download/Simpanin`, atau `Movies`/`Pictures`/`Music` untuk file dari 1.3.0 ke bawah), folder pilihan, atau `Simpanin` di memori utama (lewat FileProvider `home_folder`). Tempatnya dibedakan dari URI-nya.
+- `StoredMedia.inGallery` bernilai true untuk file di folder bersama yang terlihat galeri: MediaStore (`Download/Simpanin`, atau `Movies`/`Pictures`/`Music` untuk file dari 1.3.0 ke bawah), folder pilihan, atau `Simpanin` di memori utama (lewat FileProvider `home_folder`). Tempatnya dibedakan dari URI-nya, bukan dari `inGallery`, karena `home_folder` juga berisi `Pribadi`.
 - File ditulis ke folder pilihan dengan nama tersembunyi `.<uuid>.part`, lalu diganti namanya di bawah kunci, karena Android tidak menjaga nama yang sama dari dua unduhan bersamaan. Jika proses mati di tengah, file `.part` itu tertinggal.
 - Pemindahan file lama menyalin dulu, memperbarui catatan, baru menghapus aslinya. Folder lama yang kosong tidak ikut dihapus.
 - "Bersihkan" di Riwayat hanya menghapus catatan yang gagal atau dibatalkan. Episode selesai dari drama di bagian yang sama tidak ikut terhapus.

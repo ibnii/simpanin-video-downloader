@@ -49,6 +49,7 @@ import com.downloader.app.ui.common.TitledSheet
 import com.downloader.app.ui.common.VIDEO_HEIGHTS
 import com.downloader.app.ui.common.formatDuration
 import com.downloader.app.ui.common.formatSize
+import com.downloader.app.ui.folder.privateFilesHint
 
 /** What happens to the links pasted from now on. */
 @Composable
@@ -80,7 +81,7 @@ internal fun DefaultsContent(
         Column {
             Text("Simpan ke galeri", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall)
             Text(
-                "Yang tidak dipilih hanya ada di Simpanin dan ikut hilang jika aplikasi dihapus.",
+                "Yang tidak dipilih: ${privateFilesHint(settings.downloadFolder).replaceFirstChar(Char::lowercase)}.",
                 Modifier.padding(top = 2.dp, bottom = 4.dp),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

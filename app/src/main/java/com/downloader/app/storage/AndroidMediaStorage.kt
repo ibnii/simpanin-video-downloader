@@ -64,7 +64,8 @@ class AndroidMediaStorage(
         }
 
     override suspend fun isInCurrentFolder(media: StoredMedia): Boolean = withContext(Dispatchers.IO) {
-        if (!media.inGallery) return@withContext true
+        // Without the home folder, files outside the gallery have no better place than where they are.
+        if (!media.inGallery) return@withContext placeOf(media) == home || !HomeFolder.isInUse(folder())
         val folder = usableFolder()
         if (folder != null) {
             folderIdOf(media)?.equals(folderId(folder), ignoreCase = true) == true
@@ -75,7 +76,7 @@ class AndroidMediaStorage(
 
     override suspend fun copyToCurrentFolder(media: StoredMedia): StoredMedia = withContext(Dispatchers.IO) {
         try {
-            copy(media, toGallery = true)
+            copy(media, media.inGallery)
         } catch (e: Throwable) {
             throw mapStorageError(e)
         }
@@ -95,11 +96,14 @@ class AndroidMediaStorage(
         }
     }
 
-    private fun placeOf(media: StoredMedia): MediaPlace = when {
-        !media.inGallery -> privateFiles
-        PickedFolder.isDocument(Uri.parse(media.uri)) -> picked
-        Uri.parse(media.uri).authority == MediaStore.AUTHORITY -> gallery
-        else -> home
+    private fun placeOf(media: StoredMedia): MediaPlace {
+        val uri = Uri.parse(media.uri)
+        return when {
+            PickedFolder.isDocument(uri) -> picked
+            uri.authority == MediaStore.AUTHORITY -> gallery
+            HomeFolder.isHomeFile(uri) -> home
+            else -> privateFiles
+        }
     }
 
     /** The user can pick by hand the same Simpanin folder the app creates, so both compare by the same id. */
@@ -128,10 +132,11 @@ class AndroidMediaStorage(
         toGallery: Boolean,
         writer: suspend (OutputStream) -> Long,
     ): StoredMedia {
-        if (!toGallery) return privateFiles.write(meta, mimeType, writer)
-        return when (val folder = usableFolder()) {
-            null -> gallery.write(meta, mimeType, writer)
-            HOME_FOLDER -> home.write(meta, mimeType, writer)
+        val folder = usableFolder()
+        return when {
+            folder == HOME_FOLDER -> home.write(meta, mimeType, toGallery, writer)
+            !toGallery -> privateFiles.write(meta, mimeType, writer)
+            folder == null -> gallery.write(meta, mimeType, writer)
             else -> picked.write(folder, meta, mimeType, writer)
         }
     }

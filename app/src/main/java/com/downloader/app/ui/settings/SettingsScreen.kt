@@ -57,6 +57,7 @@ import com.downloader.app.ui.common.TitledSheet
 import com.downloader.app.ui.common.VIDEO_HEIGHTS
 import com.downloader.app.ui.folder.FolderInfo
 import com.downloader.app.ui.folder.FolderSheet
+import com.downloader.app.ui.folder.privateFilesHint
 import com.downloader.app.ui.folder.rememberFolderInfo
 import com.downloader.app.ui.update.UpdateScreen
 import com.downloader.app.ui.update.UpdateStatus
@@ -191,7 +192,7 @@ private fun SettingsContent(
     if (settings == null) return
     val close = { sheet = null }
     when (sheet) {
-        SettingsSheet.GALLERY -> GallerySheet(settings.galleryPlatforms, onSaveToGalleryChange, close)
+        SettingsSheet.GALLERY -> GallerySheet(settings, onSaveToGalleryChange, close)
         SettingsSheet.QUALITY -> OptionSheet(
             title = "Kualitas video utama",
             options = VIDEO_HEIGHTS,
@@ -284,16 +285,16 @@ private fun SwitchRow(
 }
 
 @Composable
-private fun GallerySheet(selected: Set<Platform>, onChange: (Platform, Boolean) -> Unit, onDismiss: () -> Unit) {
+private fun GallerySheet(settings: AppSettings, onChange: (Platform, Boolean) -> Unit, onDismiss: () -> Unit) {
     TitledSheet("Simpan ke galeri", onDismiss) {
         Text(
-            "Jika dimatikan, file hanya terlihat di Riwayat dan ikut terhapus saat aplikasi dihapus. Berlaku untuk unduhan berikutnya.",
+            "Jika dimatikan: ${privateFilesHint(settings.downloadFolder).replaceFirstChar(Char::lowercase)}. Berlaku untuk unduhan berikutnya.",
             Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Platform.entries.forEach { platform ->
-            SwitchRow(platform.label, platform in selected, { onChange(platform, it) })
+            SwitchRow(platform.label, platform in settings.galleryPlatforms, { onChange(platform, it) })
         }
     }
 }
@@ -386,7 +387,7 @@ internal fun gallerySummary(selected: Set<Platform>): String {
     fun List<Platform>.names() = joinToString(" dan ") { it.label }
     return when {
         off.isEmpty() -> "Semua platform"
-        on.isEmpty() -> "Tidak ada, hanya di Riwayat"
+        on.isEmpty() -> "Tidak ada platform"
         off.size <= 2 -> "Semua kecuali ${off.names()}"
         else -> "Hanya ${on.names()}"
     }

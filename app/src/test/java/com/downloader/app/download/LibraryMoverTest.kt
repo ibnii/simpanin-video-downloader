@@ -33,7 +33,7 @@ class LibraryMoverTest {
     private fun TestScope.mover() = LibraryMover(this, records, files, FakeSettings())
 
     @Test
-    fun `brings only shared files that are elsewhere and still exist`() = runTest {
+    fun `brings only files that are elsewhere and still exist`() = runTest {
         records.add(1, "old/a")
         records.add(2, "new/b")
         records.add(3, "app/c", inGallery = false)
@@ -49,6 +49,21 @@ class LibraryMoverTest {
         assertEquals(listOf("new/a", "new/b", "app/c", "old/gone"), records.uris())
         assertEquals(setOf("new/a", "new/b", "app/c"), files.present)
         assertEquals(0, mover.waiting.first())
+    }
+
+    @Test
+    fun `brings files outside the gallery as well, and they stay outside it`() = runTest {
+        records.add(1, "old/a", inGallery = false)
+        files.present += "old/a"
+        val mover = mover()
+
+        assertEquals(1, mover.waiting.first())
+        mover.start()
+        advanceUntilIdle()
+
+        assertEquals(MoveState.Finished(moved = 1, failed = 0), mover.state.value)
+        assertEquals(listOf("new/a"), records.uris())
+        assertEquals(false, records.get(1)?.media?.inGallery)
     }
 
     @Test
@@ -102,7 +117,7 @@ class LibraryMoverTest {
 
         override suspend fun save(temp: File, meta: MediaMeta, toGallery: Boolean) = error("Unused")
         override suspend fun move(media: StoredMedia, toGallery: Boolean) = error("Unused")
-        override suspend fun isInCurrentFolder(media: StoredMedia) = !media.inGallery || media.uri.startsWith("new/")
+        override suspend fun isInCurrentFolder(media: StoredMedia) = !media.uri.startsWith("old/")
         override suspend fun copyToCurrentFolder(media: StoredMedia): StoredMedia {
             gate?.await()
             copyErrors[media.uri]?.let { throw it }

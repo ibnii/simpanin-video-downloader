@@ -234,6 +234,7 @@ fun BottomActions(modifier: Modifier = Modifier, content: @Composable () -> Unit
 @Composable
 fun DownloadBar(
     saveToGallery: Boolean,
+    privateHint: String,
     onSaveToGalleryChange: (Boolean) -> Unit,
     buttonLabel: String,
     enabled: Boolean,
@@ -243,11 +244,11 @@ fun DownloadBar(
         // In landscape a second row would leave almost nothing for the choices above it.
         if (LocalConfiguration.current.screenHeightDp < COMPACT_HEIGHT_DP) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                GallerySwitch(saveToGallery, onSaveToGalleryChange, Modifier.weight(1f))
+                GallerySwitch(saveToGallery, privateHint, onSaveToGalleryChange, Modifier.weight(1f))
                 ActionButton(buttonLabel, onDownload, Modifier.weight(1f), enabled = enabled)
             }
         } else {
-            GallerySwitch(saveToGallery, onSaveToGalleryChange, Modifier.fillMaxWidth())
+            GallerySwitch(saveToGallery, privateHint, onSaveToGalleryChange, Modifier.fillMaxWidth())
             ActionButton(buttonLabel, onDownload, Modifier.fillMaxWidth(), enabled = enabled)
         }
     }
@@ -256,7 +257,7 @@ fun DownloadBar(
 private const val COMPACT_HEIGHT_DP = 480
 
 @Composable
-private fun GallerySwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, modifier: Modifier) {
+private fun GallerySwitch(checked: Boolean, privateHint: String, onCheckedChange: (Boolean) -> Unit, modifier: Modifier) {
     Row(
         modifier
             .heightIn(min = 52.dp)
@@ -267,7 +268,7 @@ private fun GallerySwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, 
         Column(Modifier.weight(1f)) {
             Text("Simpan ke galeri", style = MaterialTheme.typography.bodyLarge)
             Text(
-                if (checked) "Tetap ada walau Simpanin dihapus" else "Hanya di Simpanin, ikut hilang jika aplikasi dihapus",
+                if (checked) "Tetap ada walau Simpanin dihapus" else privateHint,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

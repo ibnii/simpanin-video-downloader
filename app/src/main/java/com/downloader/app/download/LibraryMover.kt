@@ -27,7 +27,7 @@ sealed interface MoveState {
     data class Finished(val moved: Int, val failed: Int, val isStorageFull: Boolean = false) : MoveState
 }
 
-/** Brings shared files saved in an earlier folder to the current one. */
+/** Brings files saved in an earlier folder to the current one. */
 class LibraryMover(
     private val scope: CoroutineScope,
     private val repository: DownloadRepository,
@@ -37,15 +37,15 @@ class LibraryMover(
     private val _state = MutableStateFlow<MoveState>(MoveState.Idle)
     val state: StateFlow<MoveState> = _state.asStateFlow()
 
-    private val sharedFiles: Flow<Map<Long, StoredMedia>> = repository.observeAll().map { records ->
+    private val savedFiles: Flow<Map<Long, StoredMedia>> = repository.observeAll().map { records ->
         records.filter { it.status == DownloadStatus.DONE }
-            .mapNotNull { record -> record.media?.takeIf { it.inGallery }?.let { record.id to it } }
+            .mapNotNull { record -> record.media?.let { record.id to it } }
             .toMap()
     }.distinctUntilChanged()
 
     /** How many files can still be brought over. */
     @OptIn(ExperimentalCoroutinesApi::class)
-    val waiting: Flow<Int> = combine(sharedFiles, settings.settings.map { it.downloadFolder }.distinctUntilChanged()) { files, _ -> files }
+    val waiting: Flow<Int> = combine(savedFiles, settings.settings.map { it.downloadFolder }.distinctUntilChanged()) { files, _ -> files }
         .mapLatest { files -> elsewhere(files).size }
 
     fun start() {
@@ -56,7 +56,7 @@ class LibraryMover(
             var failed = 0
             var isStorageFull = false
             try {
-                val files = elsewhere(sharedFiles.first())
+                val files = elsewhere(savedFiles.first())
                 for ((id, media) in files) {
                     if ((_state.value as? MoveState.Running)?.isStopping == true) break
                     _state.value = MoveState.Running(moved + failed, files.size)
