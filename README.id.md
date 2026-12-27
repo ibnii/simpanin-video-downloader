@@ -29,7 +29,7 @@
 
 ## Fitur
 
-- **Anda yang menentukan apa yang masuk galeri.** Ada satu tombol untuk tiap platform. Jika dimatikan, file hanya ada di dalam aplikasi, dan bisa dipindah kapan saja.
+- **Anda yang menentukan apa yang masuk galeri.** Ada satu tombol untuk tiap platform. Jika dimatikan, file tidak muncul di galeri, dan bisa dipindah kapan saja.
 - **Unduh lewat tombol Bagikan** dari aplikasi lain, atau salin link lalu tekan *Tempel link*.
 - **Lanjutkan drama dengan mudah.** Episode yang sudah diunduh diberi tanda, dan enam berikutnya bisa dipilih sekali tekan.
 - **Koleksi per platform.** Semua yang tersimpan terbagi menurut asalnya, dan drama dikelompokkan per judul.
@@ -37,7 +37,7 @@
 - **Unduhan tetap jalan di latar belakang**, juga saat layar mati. Dua berjalan sekaligus, sisanya antre.
 - **Satu episode gagal tidak menghentikan yang lain.** Cukup ulangi yang gagal.
 - **Mesin unduh memperbarui dirinya sendiri**, jadi banyak perubahan situs tidak butuh APK baru.
-- **Sedikit izin.** Tanpa akses penyimpanan. Untuk WhatsApp, cukup izinkan satu folder, sekali saja.
+- **Sedikit izin.** Akses semua file tidak wajib dan hanya dipakai untuk membuat folder Simpanin di memori utama; tanpa itu, unduhan masuk ke Download/Simpanin. Untuk WhatsApp, cukup izinkan satu folder, sekali saja.
 
 ## Pasang
 
@@ -47,7 +47,7 @@ Butuh Android 10 ke atas. Aplikasi ini tidak ada di Play Store.
 2. Unduh APK `arm64-v8a` untuk hampir semua HP sekarang, atau `armeabi-v7a` untuk HP lama.
 3. Buka filenya, lalu izinkan pemasangan dari sumber itu jika diminta Android.
 
-Mulai versi 1.2.0, pembaruan bisa dicek dan dipasang dari **Pengaturan > Pembaruan Simpanin**. Pengecekan berjalan saat halaman itu dibuka, tanpa pemberitahuan otomatis. Dari versi yang lebih lama, pasang APK baru langsung di atasnya. Jangan uninstall dulu, karena file yang tidak masuk galeri ikut terhapus.
+Mulai versi 1.2.0, pembaruan bisa dicek dan dipasang dari **Pengaturan > Pembaruan Simpanin**. Pengecekan berjalan saat halaman itu dibuka, tanpa pemberitahuan otomatis. Dari versi yang lebih lama, pasang APK baru langsung di atasnya. Jangan uninstall dulu, karena riwayat dan file yang disimpan di dalam aplikasi ikut terhapus.
 
 Ukuran APK hampir 60 MB karena membawa Python dan FFmpeg sendiri.
 
@@ -64,7 +64,7 @@ Untuk WhatsApp, buka tab **Status**, tekan **Buka folder**, lalu *Gunakan folder
 - Link YouTube pertama bisa butuh sekitar 30 detik untuk dibaca. Berikutnya sekitar 10 detik.
 - YouTube dan Instagram kadang menolak sesaat. Aplikasi mencoba ulang sendiri.
 - Postingan privat tidak didukung, dan episode PineDrama yang terkunci tidak bisa diunduh.
-- File yang tidak masuk galeri ikut terhapus saat aplikasi di-uninstall.
+- Dengan folder Simpanin di memori utama, file di luar galeri disimpan di `Simpanin/Pribadi` dan tetap ada setelah uninstall. Tanpa folder itu, file tersebut ada di dalam aplikasi dan ikut terhapus saat uninstall.
 - Dukungan PineDrama memakai API tidak resmi dan bisa berhenti berfungsi kapan saja.
 
 ## Build
