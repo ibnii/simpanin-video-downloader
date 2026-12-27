@@ -112,7 +112,7 @@ class SettingsViewModel(
     private fun YtDlpEngine.UpdateResult.message(): String = when (this) {
         YtDlpEngine.UpdateResult.UPDATED -> "Mesin unduh sudah diperbarui"
         YtDlpEngine.UpdateResult.ALREADY_LATEST -> "Mesin unduh sudah versi terbaru"
-        YtDlpEngine.UpdateResult.BUSY -> "Tunggu unduhan selesai dulu"
+        YtDlpEngine.UpdateResult.BUSY -> "Versi baru dipasang setelah unduhan selesai"
         YtDlpEngine.UpdateResult.FAILED -> "Gagal memperbarui. Periksa internet, lalu coba lagi"
     }
 }
