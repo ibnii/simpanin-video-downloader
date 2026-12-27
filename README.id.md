@@ -55,7 +55,7 @@ Ukuran APK hampir 60 MB karena membawa Python dan FFmpeg sendiri.
 ## Cara pakai
 
 1. Salin link, atau tekan **Bagikan** di aplikasi lain dan pilih Simpanin.
-2. Video langsung diunduh dengan kualitas bawaan. Untuk album dan drama, pilih dulu foto atau episodenya.
+2. Pilih resolusi atau audio saja. Untuk album dan drama, pilih foto atau episodenya. Supaya video langsung diunduh tanpa ditanya, matikan **Pengaturan > Tanya setiap kali unduh**.
 3. Pantau unduhannya di **Unduh** atau **Riwayat**.
 
 Untuk WhatsApp, buka tab **Status**, tekan **Buka folder**, lalu *Gunakan folder ini* dan *Izinkan*.

@@ -57,7 +57,7 @@ The APK is close to 60 MB because it carries its own Python and FFmpeg.
 ## How to use it
 
 1. Copy a link, or tap **Share** in the other app and choose Simpanin.
-2. Videos start downloading at your default quality. For albums and dramas, pick the photos or episodes first.
+2. Pick a resolution or audio only. For albums and dramas, pick the photos or episodes. To skip the question for videos, turn off **Pengaturan > Tanya setiap kali unduh**.
 3. Follow the progress in **Unduh** or **Riwayat**.
 
 For WhatsApp, open the **Status** tab, tap **Buka folder**, then *Use this folder* and *Allow*.
