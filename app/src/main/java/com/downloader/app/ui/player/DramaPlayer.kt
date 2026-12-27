@@ -1,5 +1,8 @@
 package com.downloader.app.ui.player
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -30,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -38,7 +42,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -101,6 +107,8 @@ internal fun DramaContent(
     val pager = rememberPagerState(pages.indexOfFirst { it.key == drama.startKey }.coerceAtLeast(0)) { pages.size }
     val scope = rememberCoroutineScope()
     var listOpen by remember { mutableStateOf(false) }
+    // Focus mode: only the picture. Stays on from one episode to the next.
+    var isFocused by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(pager) {
         // Asks the layout for the key: a download that finishes moves the pages, and the index alone may lag behind.
@@ -119,17 +127,23 @@ internal fun DramaContent(
             when (val page = pages[index]) {
                 is DramaPage.Watch -> WatchPage(
                     drama.title, page, playback.takeIf { it.recordId == page.record.id }, player, actions,
+                    isFocused = isFocused,
+                    onToggleFocus = { isFocused = !isFocused },
                     onOpenList = { listOpen = true },
                 )
                 is DramaPage.Gap -> GapPage(page, series, actions.download)
             }
         }
-        PlayerTopBar(
-            title = null,
-            onBack = actions.back,
-            onOpenInOtherApp = actions.openInOtherApp,
-            modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
-        )
+        // Pages without a picture have nothing to focus on, and no place to tap to leave focus mode.
+        val hasPicture = pages.getOrNull(pager.currentPage) is DramaPage.Watch && !playback.failed
+        AnimatedVisibility(!isFocused || !hasPicture, enter = fadeIn(), exit = fadeOut()) {
+            PlayerTopBar(
+                title = null,
+                onBack = actions.back,
+                onOpenInOtherApp = actions.openInOtherApp,
+                modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
+            )
+        }
         if (playback.isFast) FastBadge(Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 12.dp))
     }
 
@@ -148,6 +162,8 @@ private fun WatchPage(
     playback: Playback?,
     player: Player,
     actions: DramaActions,
+    isFocused: Boolean,
+    onToggleFocus: () -> Unit,
     onOpenList: () -> Unit,
 ) {
     val label = page.number?.let { "Episode $it" } ?: page.record.spec.title
@@ -157,10 +173,18 @@ private fun WatchPage(
         Box(
             Modifier
                 .fillMaxSize()
-                .playerGestures(onTap = { _, _ -> actions.togglePlay() }, onHold = actions.hold)
+                .playerGestures(
+                    onTap = { tap, size ->
+                        if (isCenterTap(tap.position.x, tap.position.y, size.width, size.height)) actions.togglePlay() else onToggleFocus()
+                    },
+                    onHold = actions.hold,
+                )
                 .semantics {
                     contentDescription = "Video $label"
                     onClick(if (isPaused) "Putar" else "Jeda") { actions.togglePlay(); true }
+                    customActions = listOf(
+                        CustomAccessibilityAction(if (isFocused) "Tampilkan kontrol" else "Sembunyikan kontrol") { onToggleFocus(); true },
+                    )
                 },
         ) {
             VideoPicture(player, playback ?: Playback(), isActive = playback != null, page.record.media?.uri, inPager = true)
@@ -175,44 +199,49 @@ private fun WatchPage(
                 tint = Color.White.copy(alpha = 0.8f),
             )
         }
-        Column(
-            Modifier
-                .align(Alignment.BottomStart)
-                .fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.7f))))
-                .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(top = 48.dp, bottom = 8.dp),
-        ) {
-            Text(
-                title,
-                Modifier.padding(horizontal = 16.dp),
-                color = Color.White,
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Row(
+        AnimatedVisibility(!isFocused, Modifier.align(Alignment.BottomStart), enter = fadeIn(), exit = fadeOut()) {
+            Column(
                 Modifier
-                    .clickable(role = Role.Button, onClickLabel = "Buka daftar episode", onClick = onOpenList)
-                    .heightIn(min = 48.dp)
-                    .padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    .fillMaxWidth()
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.7f))))
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .padding(top = 48.dp, bottom = 8.dp),
             ) {
-                Text(label, color = Color.White, style = MaterialTheme.typography.bodyLarge)
-                Icon(Icons.Default.KeyboardArrowDown, contentDescription = null, tint = Color.White)
-                draggedTo?.let {
-                    Text(
-                        "${time(it)} / ${time(playback?.durationMs ?: 0)}",
-                        Modifier.padding(start = 12.dp),
-                        color = Color.White,
-                        style = MaterialTheme.typography.titleMedium,
-                    )
+                Text(
+                    title,
+                    Modifier.padding(horizontal = 16.dp),
+                    color = Color.White,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Row(
+                    Modifier
+                        .clickable(role = Role.Button, onClickLabel = "Buka daftar episode", onClick = onOpenList)
+                        .heightIn(min = 48.dp)
+                        .padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(label, color = Color.White, style = MaterialTheme.typography.bodyLarge)
+                    Icon(Icons.Default.KeyboardArrowDown, contentDescription = null, tint = Color.White)
+                    draggedTo?.let {
+                        Text(
+                            "${time(it)} / ${time(playback?.durationMs ?: 0)}",
+                            Modifier.padding(start = 12.dp),
+                            color = Color.White,
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                    }
                 }
+                TimeLine(playback ?: Playback(), actions.seek, Modifier.padding(horizontal = 16.dp), onDrag = { draggedTo = it })
             }
-            TimeLine(playback ?: Playback(), actions.seek, Modifier.padding(horizontal = 16.dp), onDrag = { draggedTo = it })
         }
     }
 }
+
+/** The middle half of the width and the middle third of the height. */
+internal fun isCenterTap(x: Float, y: Float, width: Int, height: Int): Boolean =
+    x in width / 4f..width * 3 / 4f && y in height / 3f..height * 2 / 3f
 
 @Composable
 private fun GapPage(gap: DramaPage.Gap, series: SeriesInfo, onDownload: (DramaPage.Gap) -> Unit) {
