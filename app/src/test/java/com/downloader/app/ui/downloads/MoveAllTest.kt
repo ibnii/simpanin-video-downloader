@@ -5,6 +5,7 @@ import com.downloader.app.core.DownloadException
 import com.downloader.app.core.DownloadRecord
 import com.downloader.app.core.DownloadRepository
 import com.downloader.app.core.MediaStorage
+import com.downloader.app.finish
 import java.io.IOException
 import java.lang.reflect.Proxy
 import java.util.concurrent.atomic.AtomicInteger
@@ -27,11 +28,17 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class MoveAllTest {
+    private val main = StandardTestDispatcher()
+    private var opened: DownloadsViewModel? = null
+
     @Before
-    fun setUp() = Dispatchers.setMain(StandardTestDispatcher())
+    fun setUp() = Dispatchers.setMain(main)
 
     @After
-    fun tearDown() = Dispatchers.resetMain()
+    fun tearDown() {
+        opened?.finish(main.scheduler)
+        Dispatchers.resetMain()
+    }
 
     private inline fun <reified T> stub(crossinline answer: (String) -> Any?): T =
         Proxy.newProxyInstance(T::class.java.classLoader, arrayOf(T::class.java)) { _, method, _ -> answer(method.name) } as T
@@ -42,7 +49,7 @@ class MoveAllTest {
         storage = stub<MediaStorage> { error(it) },
         appScope = backgroundScope,
         onCancel = {}, onRetry = {}, onDelete = onDelete, onMove = onMove, onFileMissing = {},
-    )
+    ).also { opened = it }
 
     @Test
     fun `files are moved one at a time`() = runTest {

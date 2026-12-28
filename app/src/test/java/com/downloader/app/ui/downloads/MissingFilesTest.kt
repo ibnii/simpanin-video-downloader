@@ -3,6 +3,7 @@ package com.downloader.app.ui.downloads
 import com.downloader.app.core.MediaStorage
 import com.downloader.app.download.FakeDownloads
 import com.downloader.app.download.stored
+import com.downloader.app.finish
 import java.lang.reflect.Proxy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -24,11 +25,17 @@ class MissingFilesTest {
     private val downloads = FakeDownloads()
     private var checks = 0
 
+    private val main = StandardTestDispatcher()
+    private var opened: DownloadsViewModel? = null
+
     @Before
-    fun setUp() = Dispatchers.setMain(StandardTestDispatcher())
+    fun setUp() = Dispatchers.setMain(main)
 
     @After
-    fun tearDown() = Dispatchers.resetMain()
+    fun tearDown() {
+        opened?.finish(main.scheduler)
+        Dispatchers.resetMain()
+    }
 
     /** Only the file "here" exists. */
     private fun TestScope.viewModel(): DownloadsViewModel {
@@ -41,7 +48,7 @@ class MissingFilesTest {
             storage = storage,
             appScope = backgroundScope,
             onCancel = {}, onRetry = {}, onDelete = {}, onMove = { _, _ -> }, onFileMissing = { checks++ },
-        )
+        ).also { opened = it }
     }
 
     @Test

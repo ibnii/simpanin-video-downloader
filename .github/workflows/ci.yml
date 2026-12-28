@@ -27,4 +27,10 @@ jobs:
           distribution: temurin
           java-version: 21
       - uses: gradle/actions/setup-gradle@v6
+      # Robolectric fetches Android itself, outside of Gradle's cache, and Maven Central limits how often.
+      - uses: actions/cache@v6
+        if: matrix.task == 'testDebugUnitTest'
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ hashFiles('gradle/libs.versions.toml', 'app/src/test/resources/robolectric.properties') }}
       - run: ./gradlew ${{ matrix.task }} --console=plain
