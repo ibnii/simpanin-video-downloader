@@ -68,6 +68,20 @@ object EpisodeSelection {
         return selectedIds + missing(episodes.subList(low, high + 1), taken) + targetVideoId
     }
 
+    /** [before] and everything from the held episode to [toVideoId]. Only the held one may be [taken] already. */
+    fun selectDragged(
+        episodes: List<Episode>,
+        before: Set<String>,
+        fromVideoId: String,
+        toVideoId: String,
+        taken: Set<String>,
+    ): Set<String> {
+        val from = episodes.indexOfFirst { it.videoId == fromVideoId }
+        val to = episodes.indexOfFirst { it.videoId == toVideoId }
+        if (from == -1 || to == -1) return before
+        return before + missing(episodes.subList(minOf(from, to), maxOf(from, to) + 1), taken) + fromVideoId
+    }
+
     fun selectedEpisodes(episodes: List<Episode>, selectedIds: Set<String>): List<Episode> =
         episodes.filter { it.isDownloadable && it.videoId in selectedIds }
 

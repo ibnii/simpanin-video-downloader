@@ -189,6 +189,20 @@ class EpisodeSelectionTest {
     }
 
     @Test
+    fun selectDraggedCoversBothDirectionsAndSkipsLockedAndTaken() {
+        fun drag(from: String, to: String, before: Set<String> = emptySet(), taken: Set<String> = emptySet()) =
+            EpisodeSelection.selectDragged(sampleEpisodes, before, from, to, taken)
+
+        assertEquals(setOf("v2", "v4", "v6"), drag("v2", "v6"))
+        assertEquals("backwards", setOf("v1", "v2", "v4"), drag("v4", "v1"))
+        assertEquals("back at the start", setOf("v2"), drag("v2", "v2"))
+        assertEquals("ends on a locked one", setOf("v2", "v4"), drag("v2", "v5"))
+        assertEquals("earlier choices stay", setOf("v1", "v4", "v6"), drag("v4", "v6", before = setOf("v1")))
+        assertEquals("only the held one may be taken", setOf("v1", "v2"), drag("v1", "v6", taken = setOf("v1", "v4", "v6")))
+        assertEquals("gone", setOf("v1"), drag("missing", "v6", before = setOf("v1")))
+    }
+
+    @Test
     fun selectedEpisodesPreservesOrderAndExcludesLockedIds() {
         val result = EpisodeSelection.selectedEpisodes(sampleEpisodes, setOf("v6", "v3", "v1"))
         assertEquals(listOf("v1", "v6"), result.map(Episode::videoId))

@@ -2,7 +2,7 @@ package com.downloader.app.ui.episodes
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,8 +20,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -44,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -56,10 +59,12 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import com.downloader.app.R
@@ -73,6 +78,7 @@ import com.downloader.app.ui.common.BottomActions
 import com.downloader.app.ui.common.DownloaderTheme
 import com.downloader.app.ui.common.EmptyState
 import com.downloader.app.ui.common.LocalAppColors
+import com.downloader.app.ui.common.dragToSelect
 
 private val StringSetSaver = listSaver<Set<String>, String>(
     save = { it.toList() },
@@ -128,17 +134,17 @@ fun EpisodePicker(
             }
         }
     }
+    fun selectUpTo(videoId: String) = EpisodeSelection.selectBetween(
+        episodes = episodes,
+        selectedIds = currentSelectedIds,
+        anchorVideoId = currentLastTappedId,
+        targetVideoId = videoId,
+        taken = currentTaken,
+    )
     val onEpisodeLongClick = remember(episodes, downloadableIds) {
         { videoId: String ->
             if (videoId in downloadableIds) {
-                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                selectedIds = EpisodeSelection.selectBetween(
-                    episodes = episodes,
-                    selectedIds = currentSelectedIds,
-                    anchorVideoId = currentLastTappedId,
-                    targetVideoId = videoId,
-                    taken = currentTaken,
-                )
+                selectedIds = selectUpTo(videoId)
                 lastTappedId = videoId
             }
         }
@@ -190,10 +196,45 @@ fun EpisodePicker(
             )
             // Three digits have to fit the circle at every font size.
             val tileSize = 50.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.6f)
+            val grid = rememberLazyGridState()
+            var beforeDrag by remember { mutableStateOf(emptySet<String>()) }
+            var dragFrom by remember { mutableStateOf("") }
+            // Null until the finger leaves the held episode.
+            var dragTo by remember { mutableStateOf<String?>(null) }
             LazyVerticalGrid(
+                state = grid,
                 columns = GridCells.Adaptive(tileSize),
-                contentPadding = PaddingValues(start = 14.dp, end = 14.dp, bottom = 16.dp),
-                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentPadding = PaddingValues(start = GridSidePadding, end = GridSidePadding, bottom = 16.dp),
+                modifier = Modifier.weight(1f).fillMaxWidth().dragToSelect(
+                    grid = grid,
+                    sidePadding = GridSidePadding,
+                    onStart = { videoId ->
+                        (videoId in downloadableIds).also { canSelect ->
+                            if (canSelect) {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                beforeDrag = selectedIds
+                                dragFrom = videoId
+                                dragTo = null
+                                selectedIds = selectedIds + videoId
+                            }
+                        }
+                    },
+                    onReach = { videoId ->
+                        if (videoId != (dragTo ?: dragFrom)) {
+                            dragTo = videoId
+                            val reached = EpisodeSelection.selectDragged(episodes, beforeDrag, dragFrom, videoId, progress.taken)
+                            if (reached != selectedIds) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                selectedIds = reached
+                            }
+                        }
+                    },
+                    onEnd = {
+                        // Held without moving: everything since the episode that was tapped before.
+                        if (dragTo == null) selectedIds = selectUpTo(dragFrom)
+                        lastTappedId = dragTo ?: dragFrom
+                    },
+                ),
             ) {
                 items(
                     items = episodes,
@@ -211,9 +252,10 @@ fun EpisodePicker(
                         onLongClick = onEpisodeLongClick,
                     )
                 }
-                item(span = { GridItemSpan(maxLineSpan) }, contentType = "hint") {
+                item(span = { GridItemSpan(maxLineSpan) }, contentType = HINT) {
                     Text(
-                        "Tekan satu episode, lalu tekan lama episode lain untuk memilih semua di antaranya.",
+                        "Tahan satu episode lalu geser untuk memilih beberapa sekaligus. Bisa juga tekan satu episode, " +
+                            "lalu tekan lama episode lain untuk memilih semua di antaranya.",
                         Modifier.padding(horizontal = 6.dp, vertical = 12.dp),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -244,6 +286,43 @@ fun EpisodePicker(
             onDismiss = { showRangeDialog = false },
         )
     }
+}
+
+@Composable
+private fun Modifier.dragToSelect(
+    grid: LazyGridState,
+    sidePadding: Dp,
+    onStart: (String) -> Boolean,
+    onReach: (String) -> Unit,
+    onEnd: () -> Unit,
+): Modifier {
+    val side = with(LocalDensity.current) { sidePadding.toPx() }
+
+    // Items are placed relative to the padding, the finger relative to the grid. The hint below has no episode's key.
+    fun nearest(finger: Offset, within: Float): String? = grid.layoutInfo.visibleItemsInfo
+        .filter { it.contentType != HINT }
+        .map { item ->
+            val left = item.offset.x + side
+            val top = item.offset.y.toFloat()
+            val dx = maxOf(left - finger.x, finger.x - (left + item.size.width), 0f)
+            val dy = maxOf(top - finger.y, finger.y - (top + item.size.height), 0f)
+            item.key as String to dx * dx + dy * dy
+        }
+        .minByOrNull { it.second }
+        ?.takeIf { it.second <= within }
+        ?.first
+
+    return dragToSelect(
+        scroll = grid,
+        viewportHeight = { grid.layoutInfo.viewportSize.height },
+        itemAt = { nearest(it, within = 0f) },
+        nearest = { nearest(it, within = Float.MAX_VALUE) },
+        topEdge = 48.dp,
+        bottomEdge = 48.dp,
+        onStart = onStart,
+        onReach = onReach,
+        onEnd = onEnd,
+    )
 }
 
 @Composable
@@ -334,15 +413,12 @@ private fun EpisodeTile(
                     }
                 } else {
                     Modifier
-                        .combinedClickable(
-                            onClick = { onClick(videoId) },
-                            onLongClick = { onLongClick(videoId) },
-                            onLongClickLabel = "Pilih sampai episode ini",
-                            role = Role.Checkbox,
-                        )
+                        .clickable(role = Role.Checkbox) { onClick(videoId) }
                         .semantics {
                             contentDescription = "Episode $number$note"
                             toggleableState = if (selected) ToggleableState.On else ToggleableState.Off
+                            // The grid itself notices the finger that is held down; this is for screen readers.
+                            onLongClick("Pilih sampai episode ini") { onLongClick(videoId); true }
                         }
                 },
             )
@@ -441,6 +517,8 @@ private fun GalleryToggle(checked: Boolean, onCheckedChange: (Boolean) -> Unit, 
     }
 }
 
+private val GridSidePadding = 14.dp
+private const val HINT = "hint"
 private const val NEXT_COUNT = 6
 private const val NO_BREAK_SPACE = '\u00A0'
 
