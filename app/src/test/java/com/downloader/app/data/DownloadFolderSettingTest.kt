@@ -29,6 +29,18 @@ class DownloadFolderSettingTest {
     }
 
     @Test
+    fun `fetching episodes ahead is off until it is chosen`() = runTest {
+        val settings = DataStoreSettingsRepository(
+            PreferenceDataStoreFactory.create(scope = backgroundScope) { File(folder.root, "test.preferences_pb") },
+        )
+        assertEquals(0, settings.settings.first().episodesAhead)
+        for (count in listOf(3, 0)) {
+            settings.setEpisodesAhead(count)
+            assertEquals(count, settings.settings.first().episodesAhead)
+        }
+    }
+
+    @Test
     fun `the subtitle answer can be taken back`() = runTest {
         val settings = DataStoreSettingsRepository(
             PreferenceDataStoreFactory.create(scope = backgroundScope) { File(folder.root, "test.preferences_pb") },

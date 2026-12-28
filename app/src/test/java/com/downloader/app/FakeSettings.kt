@@ -27,6 +27,7 @@ class FakeSettings(initial: AppSettings = AppSettings()) : SettingsRepository {
     override suspend fun setDownloadFolder(folder: String?) = settings.update { it.copy(downloadFolder = folder, isFolderAsked = true) }
     override suspend fun setSubtitlesWithDub(value: Boolean?) = settings.update { it.copy(subtitlesWithDub = value) }
     override suspend fun setSubtitleStyle(style: SubtitleStyle) = settings.update { it.copy(subtitleStyle = style) }
+    override suspend fun setEpisodesAhead(count: Int) = settings.update { it.copy(episodesAhead = count) }
 }
 
 fun sampleVideo(link: ParsedLink) = ResolvedMedia.Single(

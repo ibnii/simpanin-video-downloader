@@ -21,6 +21,7 @@ import com.downloader.app.core.DownloadError
 import com.downloader.app.core.DownloadException
 import com.downloader.app.core.DownloadRecord
 import com.downloader.app.core.DownloadSpecs
+import com.downloader.app.core.Episode
 import com.downloader.app.core.ParsedLink
 import com.downloader.app.core.Platform
 import com.downloader.app.core.ResolvedMedia
@@ -47,6 +48,8 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -145,6 +148,12 @@ class PlayerViewModel(context: Context, private val container: AppContainer, sou
     private var current: Clip? = null
     private var loading: Job? = null
     private var resolved: ResolvedMedia.Series? = null
+
+    /** The queue does not filter duplicates, so looking up what is missing and adding it happen as one step. */
+    private val adding = Mutex()
+
+    /** Runs until the open episode has been open long enough to download ahead of it. */
+    private var settling: Job? = null
     private var resumeOnStart = false
     private var isStarted = false
 
@@ -214,9 +223,18 @@ class PlayerViewModel(context: Context, private val container: AppContainer, sou
     /** Called when a page of a drama comes to rest. */
     fun show(key: String) {
         val drama = _screen.value as? PlayerScreen.Drama ?: return
+        settling?.cancel()
         when (val page = drama.pages.firstOrNull { it.key == key }) {
             is DramaPage.Watch -> {
-                page.number?.let { rememberEpisode(drama.title, it) }
+                page.number?.let {
+                    rememberEpisode(drama.title, it)
+                    settling = viewModelScope.launch {
+                        // An episode opened by accident or swiped past should not download anything.
+                        delay(AHEAD_DELAY_MS)
+                        // Runs on its own, so moving on only cancels the wait and never a half-finished download request.
+                        downloadAhead(drama, it)
+                    }
+                }
                 if (page.record.id != current?.id) play(page.record)
             }
             is DramaPage.Gap -> {
@@ -403,16 +421,50 @@ class PlayerViewModel(context: Context, private val container: AppContainer, sou
                 episode == null -> _messages.send(DownloadError.NOT_FOUND.message())
                 !episode.isDownloadable -> _messages.send(DownloadError.EPISODE_LOCKED.message())
                 else -> {
-                    val settings = container.settings.settings.first()
-                    val toGallery = drama.platform in settings.galleryPlatforms
-                    val withSubtitles = wantsSubtitles(series, settings.subtitlesWithDub)
-                    // Keeps the episode in this drama even if its title changed since.
-                    val titled = series.copy(title = drama.title)
-                    container.manager.enqueue(DownloadSpecs.series(titled, listOf(episode), toGallery, withSubtitles))
+                    add(drama, series) { downloads -> listOf(episode).filter { downloads[it.number]?.isComing != true } }
                     awaitDownload(gap.first)
                 }
             }
         }
+    }
+
+    /** Fetches the next episodes in the background, as chosen in Pengaturan, once few are left after [number]. */
+    private fun downloadAhead(drama: PlayerScreen.Drama, number: Int) {
+        viewModelScope.launch {
+            try {
+                val count = container.settings.settings.first().episodesAhead
+                if (count == 0 || episodesReady(downloadsOf(drama), number) >= count) return@launch
+                val series = resolved ?: loadSeries().also { resolved = it }
+                _series.update { it.copy(lastEpisode = series.lastEpisode()) }
+                add(drama, series) { downloads -> episodesToAdd(downloads, series.episodes, number, count) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Nobody asked for this right now, so it stays quiet. The next episode tries again.
+            }
+        }
+    }
+
+    private suspend fun downloadsOf(drama: PlayerScreen.Drama): Map<Int, DownloadRecord> {
+        val records = container.downloads.observeAll().first()
+        return withContext(Dispatchers.Default) { newestByEpisode(records, drama.platform, drama.title) }
+    }
+
+    /** Downloads the episodes that [choose] picks from what is known about the drama's downloads by number. */
+    private suspend fun add(
+        drama: PlayerScreen.Drama,
+        series: ResolvedMedia.Series,
+        choose: (Map<Int, DownloadRecord>) -> List<Episode>,
+    ) = adding.withLock {
+        val downloads = downloadsOf(drama)
+        val (again, new) = choose(downloads).partition { downloads[it.number]?.canRetry() == true }
+        if (again.isNotEmpty()) container.manager.retry(again.map { downloads.getValue(it.number).id })
+        val settings = container.settings.settings.first()
+        val toGallery = drama.platform in settings.galleryPlatforms
+        val withSubtitles = wantsSubtitles(series, settings.subtitlesWithDub)
+        // Keeps the episodes in this drama even if its title changed since.
+        val titled = series.copy(title = drama.title)
+        container.manager.enqueue(DownloadSpecs.series(titled, new, toGallery, withSubtitles))
     }
 
     /** Otherwise the page would offer the download again for a moment. */
@@ -515,5 +567,6 @@ class PlayerViewModel(context: Context, private val container: AppContainer, sou
         const val FAST_SPEED = 2f
         const val MEASURE_WAIT_MS = 1_500L
         const val DOWNLOAD_SHOWN_WAIT_MS = 2_000L
+        const val AHEAD_DELAY_MS = 10_000L
     }
 }

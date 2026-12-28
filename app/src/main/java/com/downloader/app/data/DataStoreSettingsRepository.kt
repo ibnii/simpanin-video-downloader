@@ -99,6 +99,12 @@ class DataStoreSettingsRepository internal constructor(
         }
     }
 
+    override suspend fun setEpisodesAhead(count: Int) {
+        dataStore.edit { preferences ->
+            preferences[Keys.EPISODES_AHEAD] = count
+        }
+    }
+
     private fun Preferences.toSubtitleStyle(): SubtitleStyle {
         val default = SubtitleStyle()
         fun color(name: String?) = name?.let { COLOR_NAMES[it] ?: SubtitleColor.ofCode(it.removePrefix("#")) }
@@ -137,6 +143,7 @@ class DataStoreSettingsRepository internal constructor(
             isFolderAsked = Keys.DOWNLOAD_FOLDER in this,
             subtitlesWithDub = this[Keys.SUBTITLES_WITH_DUB],
             subtitleStyle = toSubtitleStyle(),
+            episodesAhead = this[Keys.EPISODES_AHEAD]?.coerceAtLeast(0) ?: DEFAULT_SETTINGS.episodesAhead,
         )
     }
 
@@ -162,6 +169,7 @@ class DataStoreSettingsRepository internal constructor(
         /** Empty for text without a background. */
         val SUBTITLE_BACKGROUND = stringPreferencesKey("subtitle_background")
         val SUBTITLE_FONT = stringPreferencesKey("subtitle_font")
+        val EPISODES_AHEAD = intPreferencesKey("episodes_ahead")
     }
 
     private companion object {

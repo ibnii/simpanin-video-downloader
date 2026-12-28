@@ -70,6 +70,8 @@ class SettingsViewModel(
 
     fun setSubtitleStyle(style: SubtitleStyle) = save { settingsRepository.setSubtitleStyle(style) }
 
+    fun setEpisodesAhead(count: Int) = save { settingsRepository.setEpisodesAhead(count) }
+
     private fun save(change: suspend () -> Unit) {
         viewModelScope.launch {
             try {

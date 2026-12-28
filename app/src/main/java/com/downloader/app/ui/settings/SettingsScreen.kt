@@ -163,6 +163,7 @@ fun SettingsScreen(
         onAskQualityChange = viewModel::setAskQuality,
         onPreferredHeightChange = viewModel::setPreferredHeight,
         onUseHeightEverywhere = viewModel::setPreferredHeightEverywhere,
+        onEpisodesAheadChange = viewModel::setEpisodesAhead,
         onSaveToGalleryChange = viewModel::setSaveToGallery,
         onWifiOnlyChange = viewModel::setWifiOnly,
         onThemeChange = viewModel::setTheme,
@@ -170,7 +171,7 @@ fun SettingsScreen(
     )
 }
 
-private enum class SettingsSheet { GALLERY, THEME }
+private enum class SettingsSheet { EPISODES_AHEAD, GALLERY, THEME }
 
 @Composable
 private fun SettingsContent(
@@ -184,6 +185,7 @@ private fun SettingsContent(
     onAskQualityChange: (Boolean) -> Unit,
     onPreferredHeightChange: (Platform, Int) -> Unit,
     onUseHeightEverywhere: (Int) -> Unit,
+    onEpisodesAheadChange: (Int) -> Unit,
     onSaveToGalleryChange: (Platform, Boolean) -> Unit,
     onWifiOnlyChange: (Boolean) -> Unit,
     onThemeChange: (ThemeMode) -> Unit,
@@ -225,9 +227,13 @@ private fun SettingsContent(
             LinkRow(
                 freeReels.label, "${settings.preferredHeight(freeReels)}p · $subtitles", { onOpenPage(SettingsPage.FREEREELS) },
             ) { PlatformLogo(freeReels, 40.dp) }
+            HorizontalDivider()
+            LinkRow(
+                "Unduh otomatis saat menonton", episodesAheadSummary(settings.episodesAhead), { sheet = SettingsSheet.EPISODES_AHEAD },
+            )
         }
         Text(
-            "Berlaku untuk semua episode yang dipilih.",
+            "Kualitas berlaku untuk semua episode yang dipilih.",
             Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -266,6 +272,7 @@ private fun SettingsContent(
     }
     val close = { sheet = null }
     when (sheet) {
+        SettingsSheet.EPISODES_AHEAD -> EpisodesAheadSheet(settings.episodesAhead, onEpisodesAheadChange, close)
         SettingsSheet.GALLERY -> GallerySheet(settings, onSaveToGalleryChange, close)
         SettingsSheet.THEME -> OptionSheet(
             title = "Tema",
@@ -362,6 +369,32 @@ private fun SwitchRow(
         Switch(checked = checked, onCheckedChange = null)
     }
 }
+
+@Composable
+private fun EpisodesAheadSheet(count: Int, onChange: (Int) -> Unit, onDismiss: () -> Unit) {
+    OptionSheet(
+        title = "Unduh otomatis saat menonton",
+        options = EPISODES_AHEAD,
+        selected = count,
+        label = { if (it == 0) "Mati" else "$it episode" },
+        detail = { null },
+        onSelect = onChange,
+        onDismiss = onDismiss,
+    ) {
+        Text(
+            "Contoh dengan 3 episode: saat kamu menonton Episode 5 dan yang tersimpan baru sampai Episode 6, " +
+                "Episode 7 sampai 9 diunduh di latar belakang. Berlaku untuk PineDrama dan FreeReels.",
+            Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+private val EPISODES_AHEAD = listOf(0, 3, 5, 10)
+
+private fun episodesAheadSummary(count: Int): String =
+    if (count == 0) "Mati" else "Jika sisa kurang dari $count episode, tambah $count lagi"
 
 @Composable
 private fun GallerySheet(settings: AppSettings, onChange: (Platform, Boolean) -> Unit, onDismiss: () -> Unit) {
@@ -542,6 +575,7 @@ private fun PreviewSettings(mode: ThemeMode) = DownloaderTheme(mode) {
             onAskQualityChange = {},
             onPreferredHeightChange = { _, _ -> },
             onUseHeightEverywhere = {},
+            onEpisodesAheadChange = {},
             onSaveToGalleryChange = { _, _ -> },
             onWifiOnlyChange = {},
             onThemeChange = {},

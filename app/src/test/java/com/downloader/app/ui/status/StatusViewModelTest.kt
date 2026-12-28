@@ -263,6 +263,7 @@ class StatusViewModelTest {
         override suspend fun setDownloadFolder(folder: String?) = Unit
         override suspend fun setSubtitlesWithDub(value: Boolean?) = Unit
         override suspend fun setSubtitleStyle(style: SubtitleStyle) = Unit
+        override suspend fun setEpisodesAhead(count: Int) = Unit
     }
 
     private class FakeEnqueuer(private val error: Throwable? = null) : StatusEnqueuer {
