@@ -1,5 +1,6 @@
 package com.downloader.app.ui.player
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -106,16 +107,15 @@ internal fun VideoContent(
     // Counts touches on the controls, so they stay while in use.
     var uses by remember { mutableStateOf(0) }
     var skipped by remember { mutableStateOf<TapResult.Skip?>(null) }
-    // Null follows the shape of the video.
-    var chosenLandscape by rememberSaveable { mutableStateOf<Boolean?>(null) }
-    val landscape = chosenLandscape ?: playback.aspect?.let { it > 1f }
+    var landscape by rememberSaveable { mutableStateOf(false) }
     val taps = remember { SkipTaps() }
     val scope = rememberCoroutineScope()
     val pending = remember { arrayOfNulls<Job>(2) }
     val accessibility = LocalAccessibilityManager.current
     val isPlaying = playback.wantsToPlay && !playback.ended && !playback.failed
 
-    LaunchedEffect(landscape) { landscape?.let(actions.turn) }
+    LaunchedEffect(landscape) { actions.turn(landscape) }
+    BackHandler(landscape) { landscape = false }
     LaunchedEffect(playback.ended) { if (playback.ended) controls = true }
     LaunchedEffect(controls, isPlaying, uses) {
         if (controls && isPlaying) {
@@ -171,6 +171,7 @@ internal fun VideoContent(
         if (subtitle != null && subtitleStyle != null) {
             SubtitleText(subtitle, subtitleStyle, playback.aspect)
         }
+        if (!landscape && !playback.failed) FullScreenButton(playback.aspect) { landscape = true }
         skipped?.let { SkipLabel(it) }
         if (playback.failed) CannotPlay(actions.openInOtherApp, Modifier.align(Alignment.Center))
         AnimatedVisibility(controls || playback.failed, Modifier.fillMaxSize(), enter = fadeIn(), exit = fadeOut()) {
@@ -181,7 +182,8 @@ internal fun VideoContent(
                 // The labels of a series of taps take the place of the middle button.
                 showPlay = skipped == null && !playback.failed,
                 actions = actions,
-                onTurn = { chosenLandscape = !(landscape ?: false) },
+                onBack = { if (landscape) landscape = false else actions.back() },
+                onTurn = { landscape = !landscape },
                 onUse = { uses++ },
             )
         }
@@ -215,6 +217,7 @@ private fun Controls(
     isPlaying: Boolean,
     showPlay: Boolean,
     actions: VideoActions,
+    onBack: () -> Unit,
     onTurn: () -> Unit,
     onUse: () -> Unit,
 ) {
@@ -223,7 +226,7 @@ private fun Controls(
         PlayerTopBar(
             title,
             playback,
-            actions.back,
+            onBack,
             actions.openInOtherApp,
             actions.setSubtitlesOn,
             Modifier.background(Color.Black.copy(alpha = 0.55f)).windowInsetsPadding(WindowInsets.safeDrawing),

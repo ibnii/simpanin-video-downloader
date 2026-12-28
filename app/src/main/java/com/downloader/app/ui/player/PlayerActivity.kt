@@ -59,23 +59,20 @@ class PlayerActivity : ComponentActivity() {
                         showMessage("File sudah tidak ada di HP ini")
                         finish()
                     }
-                    is PlayerScreen.Drama -> {
-                        LaunchedEffect(Unit) { requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT }
-                        DramaPlayer(shown, viewModel, onBack = ::finish, onOpenInOtherApp = ::openInOther)
-                    }
+                    is PlayerScreen.Drama -> DramaPlayer(
+                        shown,
+                        viewModel,
+                        onBack = ::finish,
+                        onOpenInOtherApp = ::openInOther,
+                        onTurn = { landscape -> turn(landscape, ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT) },
+                    )
                     is PlayerScreen.Video -> VideoPlayer(
                         title = shown.title,
                         poster = shown.uri,
                         viewModel = viewModel,
                         onBack = ::finish,
                         onOpenInOtherApp = ::openInOther,
-                        onTurn = { landscape ->
-                            requestedOrientation = if (landscape) {
-                                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                            } else {
-                                ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
-                            }
-                        },
+                        onTurn = { landscape -> turn(landscape, ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT) },
                     )
                 }
             }
@@ -90,6 +87,10 @@ class PlayerActivity : ComponentActivity() {
     override fun onStop() {
         viewModel.onStop()
         super.onStop()
+    }
+
+    private fun turn(landscape: Boolean, upright: Int) {
+        requestedOrientation = if (landscape) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else upright
     }
 
     private fun openInOther() {

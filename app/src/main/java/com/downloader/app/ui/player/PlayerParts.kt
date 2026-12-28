@@ -8,6 +8,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
@@ -21,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -30,6 +32,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -46,6 +49,7 @@ import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -56,6 +60,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.Player
 import coil3.compose.AsyncImage
+import com.downloader.app.R
 import com.downloader.app.ui.common.formatDuration
 
 /**
@@ -83,6 +88,28 @@ internal fun VideoPicture(player: Player, playback: Playback, isActive: Boolean,
         }
         if (!isActive || !playback.hasPicture) {
             AsyncImage(poster, contentDescription = null, Modifier.fillMaxSize().background(Color.Black), contentScale = ContentScale.Fit)
+        }
+    }
+}
+
+/** Whether a picture of this shape gets larger by turning the screen. */
+internal fun isWide(aspect: Float?): Boolean = aspect != null && aspect > 1f
+
+/** Right below the picture of a wide video, while the screen is upright. */
+@Composable
+internal fun FullScreenButton(aspect: Float?, onClick: () -> Unit) {
+    if (aspect == null || !isWide(aspect)) return
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        if (maxWidth >= maxHeight) return@BoxWithConstraints
+        val pictureBottom = (maxHeight + maxWidth / aspect) / 2
+        TextButton(
+            onClick,
+            Modifier.align(Alignment.TopCenter).padding(top = pictureBottom + 8.dp),
+            colors = ButtonDefaults.textButtonColors(containerColor = Color(0xFF262626), contentColor = Color.White),
+            contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
+        ) {
+            Icon(painterResource(R.drawable.ic_rotate), contentDescription = null, Modifier.size(ButtonDefaults.IconSize))
+            Text("Layar penuh", Modifier.padding(start = ButtonDefaults.IconSpacing))
         }
     }
 }

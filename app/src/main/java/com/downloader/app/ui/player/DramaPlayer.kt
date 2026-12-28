@@ -1,5 +1,6 @@
 package com.downloader.app.ui.player
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -25,6 +26,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -41,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
@@ -52,6 +55,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
+import com.downloader.app.R
 import com.downloader.app.core.DownloadError
 import com.downloader.app.core.DownloadStatus
 import com.downloader.app.core.SubtitleStyle
@@ -72,6 +76,7 @@ internal class DramaActions(
     val back: () -> Unit,
     val openInOtherApp: () -> Unit,
     val setSubtitlesOn: (Boolean) -> Unit,
+    val turn: (landscape: Boolean) -> Unit,
 )
 
 @Composable
@@ -80,6 +85,7 @@ internal fun DramaPlayer(
     viewModel: PlayerViewModel,
     onBack: () -> Unit,
     onOpenInOtherApp: () -> Unit,
+    onTurn: (landscape: Boolean) -> Unit,
 ) {
     val playback by viewModel.playback.collectAsStateWithLifecycle()
     val series by viewModel.series.collectAsStateWithLifecycle()
@@ -94,6 +100,7 @@ internal fun DramaPlayer(
             back = onBack,
             openInOtherApp = onOpenInOtherApp,
             setSubtitlesOn = viewModel::setSubtitlesOn,
+            turn = onTurn,
         )
     }
     val subtitleStyle by viewModel.subtitleStyle.collectAsStateWithLifecycle()
@@ -116,7 +123,11 @@ internal fun DramaContent(
     var listOpen by remember { mutableStateOf(false) }
     // Focus mode: only the picture. Stays on from one episode to the next.
     var isFocused by rememberSaveable { mutableStateOf(false) }
+    var wantsLandscape by rememberSaveable { mutableStateOf(false) }
+    val landscape = staysLandscape(wantsLandscape, playback.aspect)
 
+    LaunchedEffect(landscape) { actions.turn(landscape) }
+    BackHandler(landscape) { wantsLandscape = false }
     LaunchedEffect(pager) {
         // Asks the layout for the key: a download that finishes moves the pages, and the index alone may lag behind.
         snapshotFlow {
@@ -141,6 +152,7 @@ internal fun DramaContent(
                     isFocused = isFocused,
                     onToggleFocus = { isFocused = !isFocused },
                     onOpenList = { listOpen = true },
+                    onFullScreen = { wantsLandscape = true }.takeIf { !landscape && !isFocused },
                 )
                 is DramaPage.Gap -> GapPage(
                     page, series, actions,
@@ -157,10 +169,16 @@ internal fun DramaContent(
                 title = null,
                 playback = playback,
                 onSubtitlesChange = actions.setSubtitlesOn,
-                onBack = actions.back,
+                onBack = { if (landscape) wantsLandscape = false else actions.back() },
                 onOpenInOtherApp = actions.openInOtherApp,
                 modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
-            )
+            ) {
+                if (landscape) {
+                    IconButton({ wantsLandscape = false }) {
+                        Icon(painterResource(R.drawable.ic_rotate), contentDescription = "Putar layar", tint = Color.White)
+                    }
+                }
+            }
         }
         if (playback.isFast) FastBadge(Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 12.dp))
     }
@@ -184,6 +202,7 @@ private fun WatchPage(
     isFocused: Boolean,
     onToggleFocus: () -> Unit,
     onOpenList: () -> Unit,
+    onFullScreen: (() -> Unit)?,
 ) {
     val label = page.number?.let { "Episode $it" } ?: page.record.spec.title
     val isPaused = playback != null && !playback.wantsToPlay
@@ -259,8 +278,12 @@ private fun WatchPage(
                 TimeLine(playback ?: Playback(), actions.seek, Modifier.padding(horizontal = 16.dp), onDrag = { draggedTo = it })
             }
         }
+        if (onFullScreen != null && playback?.failed != true) FullScreenButton(playback?.aspect, onFullScreen)
     }
 }
+
+/** Unknown while the next episode loads, so the screen does not turn back and forth between two wide episodes. */
+internal fun staysLandscape(wanted: Boolean, aspect: Float?): Boolean = wanted && (aspect == null || isWide(aspect))
 
 /** The middle half of the width and the middle third of the height. */
 internal fun isCenterTap(x: Float, y: Float, width: Int, height: Int): Boolean =
