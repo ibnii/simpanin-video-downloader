@@ -1,6 +1,6 @@
 # Catatan serah terima
 
-Terakhir diperbarui: 28 Desember 2026, versi 1.6.5.
+Terakhir diperbarui: 29 Desember 2026, versi 1.6.6.
 
 Versi 1.1.0 hanya mengganti nama aplikasi dari Downloader menjadi **Simpanin**. ID paket, kode, dan kunci rilis tetap sama, jadi bisa dipasang sebagai pembaruan. Folder galeri baru adalah `Movies/Simpanin`, `Pictures/Simpanin`, dan `Music/Simpanin`; file lama tetap di folder `Downloader` dan masih terbaca di Riwayat.
 
@@ -30,13 +30,15 @@ Versi 1.6.4: popup resolusi setelah link video dibaca, saklar "Tanya setiap kali
 
 Versi 1.6.5: tombol "Layar penuh" di bawah video mendatar, yang sekarang dibuka tegak (belum dicoba di emulator atau HP), dan semua temuan di [AUDIT.md](AUDIT.md) diperbaiki. Yang terasa oleh pengguna: unduhan yang terputus dilanjutkan, dua unduhan benar-benar berjalan bersamaan, siaran langsung YouTube ditolak dengan pesan yang jelas, dan "Bersihkan" muncul juga di bagian Gagal. Perbaikan audit itu dicoba di emulator Android 16 dengan link asli dari semua platform kecuali WhatsApp, belum di HP. Dirilis ulang di hari yang sama dengan aturan ketuk baru dan geser untuk maju atau mundur di pemutar; nomor versinya tetap, dan tag `v1.6.5` dipindah ke commit barunya.
 
+Versi 1.6.6: unduh otomatis episode drama berikutnya saat menonton (Pengaturan > Drama, bawaannya mati), dan tahan lalu geser untuk memilih episode yang akan diunduh. Keduanya dicoba di emulator Android 16, belum di HP; lihat "Belum diuji".
+
 **Pekerjaan berikutnya:** mencoba daftar "Belum diuji" di HP (tanya pemilik dulu), merilis versi berikutnya, dan memastikan pemilik punya cadangan `downloader-release.keystore` dan `keystore.properties` di luar mesinnya.
 
 ## Keadaan sekarang
 
 Semua fase di `PLAN.md` selesai. APK rilis dibuat di `dist/` (tidak masuk git). HP uji pemilik adalah Xiaomi 23049PCD8G dengan Android 15; versi rilis dengan R8 (dari sebelum 1.3.0, masih bernomor 1.2.0) terpasang di sana sejak 27 Desember 2026.
 
-Lolos: 282 tes unit dan lint tanpa error. 20 tes instrumentasi (Room, DataStore, penyimpanan), `SubtitleTrackTest`, dan `EndToEndTest` dengan semua link lolos di emulator Android 16. Di HP, tes itu lolos sebelum layar dibuat dan belum diulang sejak paket debug menjadi `com.downloader.app.debug`.
+Lolos: 299 tes unit dan lint tanpa error. 20 tes instrumentasi (Room, DataStore, penyimpanan), `SubtitleTrackTest`, dan `EndToEndTest` dengan semua link lolos di emulator Android 16. Di HP, tes itu lolos sebelum layar dibuat dan belum diulang sejak paket debug menjadi `com.downloader.app.debug`.
 
 ### Terbukti di HP
 
@@ -56,8 +58,8 @@ Warna gelap baru (latar GitHub, satu aksen biru `#79B8FF`, kolom dan chip berupa
 
 ### Belum diuji
 
-- Tahan lalu geser di pemilih episode (`ui/episodes/EpisodePicker.kt`, gesturnya di `ui/common/DragToSelect.kt`, dipakai juga oleh halaman drama di Koleksi), setelah 1.6.5. Lolos tes unit dan dicoba di emulator Android 16 dengan drama FreeReels asli: geser maju dan balik, gulir otomatis ke bawah, tekan lama tanpa geser, serta usapan biasa. Yang perlu dicoba di HP: rasa getarannya, gulir otomatis ke atas, layar mendatar, dan TalkBack.
-- Unduh otomatis saat menonton (`ui/player/EpisodesAhead.kt`, `downloadAhead` di `PlayerViewModel`), setelah 1.6.5. Lolos tes unit dan dicoba di emulator Android 16 dengan FreeReels dan PineDrama asli, setelan 3 episode: jeda 10 detik, geser cepat tanpa unduhan ganda, berhenti di episode yang dibatalkan, dan akhir drama. Yang perlu dicoba di HP: kelancaran video selama unduhan berjalan, dan "Hanya lewat Wi-Fi" dengan data seluler.
+- Tahan lalu geser di pemilih episode (`ui/episodes/EpisodePicker.kt`, gesturnya di `ui/common/DragToSelect.kt`, dipakai juga oleh halaman drama di Koleksi), di 1.6.6. Lolos tes unit dan dicoba di emulator Android 16 dengan drama FreeReels asli: geser maju dan balik, gulir otomatis ke bawah, tekan lama tanpa geser, serta usapan biasa. Yang perlu dicoba di HP: rasa getarannya, gulir otomatis ke atas, layar mendatar, dan TalkBack.
+- Unduh otomatis saat menonton (`ui/player/EpisodesAhead.kt`, `downloadAhead` di `PlayerViewModel`), di 1.6.6. Lolos tes unit dan dicoba di emulator Android 16 dengan FreeReels dan PineDrama asli, setelan 3 episode: jeda 10 detik, geser cepat tanpa unduhan ganda, berhenti di episode yang dibatalkan, dan akhir drama. Yang perlu dicoba di HP: kelancaran video selama unduhan berjalan, dan "Hanya lewat Wi-Fi" dengan data seluler.
 - Perbaikan audit setelah 1.6.4. Yang perlu dicoba di HP: unduhan besar yang internetnya putus di tengah jalan (harus lanjut, bukan dari nol), notifikasi "Mengunduh" yang hilang setelah unduhan selesai di latar, membuka lagi aplikasi dari daftar aplikasi terbaru setelah berbagi link (link lama tidak boleh terbaca lagi), dan memasang pembaruan setelah izin "pasang aplikasi tidak dikenal" diberikan.
 - FreeReels (`extractor/freereels/`) di 1.6.0. Terbukti di emulator Android 16: link pendek dan panjang, dubbing (suaranya sama persis dengan trek `id-ID` di server), subtitle di dalam MP4, semua popup bahasa kecuali "Tidak ada bahasa Indonesia", antrean dengan aplikasi ditutup, internet putus di tengah jalan, pembatalan, saklar subtitle, dan satu unduhan lewat versi rilis R8. Yang perlu dicoba di HP: berbagi langsung dari aplikasi FreeReels, galeri MIUI, dan kelancaran video. Yang belum pernah ditemui: episode terkunci, drama tanpa suara dan subtitle Indonesia, dan link yang dibagikan dari episode selain yang pertama.
 - Pembaruan mesin, kualitas, pembatalan, dan Wi-Fi di 1.5.0. Yang perlu dicoba di HP: pembaruan mesin unduh (dari Pengaturan, dan otomatis di pemasangan baru), episode drama dan carousel dengan kualitas 480p, membatalkan episode drama saat jaringan macet, serta "Hanya lewat Wi-Fi" dengan data seluler untuk unduhan dan APK pembaruan.
