@@ -19,4 +19,12 @@ class CenterTapTest {
         assertFalse(isCenterTap(x = 540f, y = 500f, width = 1080, height = 2400))
         assertFalse(isCenterTap(x = 540f, y = 1900f, width = 1080, height = 2400))
     }
+
+    @Test
+    fun `only the center pauses, and never in focus mode`() {
+        assertTrue(pausesOnTap(isFocused = false, isCenter = true))
+        assertFalse(pausesOnTap(isFocused = false, isCenter = false))
+        assertFalse(pausesOnTap(isFocused = true, isCenter = true))
+        assertFalse(pausesOnTap(isFocused = true, isCenter = false))
+    }
 }

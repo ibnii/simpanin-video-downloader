@@ -5,7 +5,6 @@ import android.view.TextureView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -45,8 +44,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
@@ -62,6 +64,7 @@ import androidx.media3.common.Player
 import coil3.compose.AsyncImage
 import com.downloader.app.R
 import com.downloader.app.ui.common.formatDuration
+import kotlin.math.abs
 
 /**
  * The moving picture, with [poster] on top until the first frame is there.
@@ -123,33 +126,93 @@ internal fun KeepScreenOn(enabled: Boolean) {
     }
 }
 
-/** Taps, and holding down for double speed. Swipes are left to whatever is around it. */
+/** In focus mode every tap only brings the controls back. */
+internal fun pausesOnTap(isFocused: Boolean, isCenter: Boolean): Boolean = isCenter && !isFocused
+
+/** The middle half of the width and the middle third of the height. */
+internal fun isCenterTap(x: Float, y: Float, width: Int, height: Int): Boolean =
+    x in width / 4f..width * 3 / 4f && y in height / 3f..height * 2 / 3f
+
+private sealed interface Press {
+    data class Tap(val change: PointerInputChange) : Press
+    data class Slide(val change: PointerInputChange) : Press
+    data object Other : Press
+}
+
+/**
+ * Taps, sideways swipes, and holding down for double speed. Swipes up and down are left to whatever is around it.
+ * [onSlide] gets the part of the width that was swiped so far.
+ */
 @Composable
-internal fun Modifier.playerGestures(onTap: (PointerInputChange, IntSize) -> Unit, onHold: (Boolean) -> Unit): Modifier {
+internal fun Modifier.playerGestures(
+    onTap: (PointerInputChange, IntSize) -> Unit,
+    onHold: (Boolean) -> Unit,
+    onSlide: (Float) -> Unit,
+    onSlideEnd: (isCancelled: Boolean) -> Unit,
+): Modifier {
     val currentOnTap by rememberUpdatedState(onTap)
     val currentOnHold by rememberUpdatedState(onHold)
+    val currentOnSlide by rememberUpdatedState(onSlide)
+    val currentOnSlideEnd by rememberUpdatedState(onSlideEnd)
     return pointerInput(Unit) {
         awaitEachGesture {
-            awaitFirstDown()
-            var tap: PointerInputChange? = null
-            val released = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
-                tap = waitForUpOrCancellation()?.also { it.consume() }
-                true
-            }
-            if (released != null) {
-                tap?.let { currentOnTap(it, size) }
-                return@awaitEachGesture
-            }
-            currentOnHold(true)
-            try {
-                do {
-                    val event = awaitPointerEvent()
-                    event.changes.forEach { it.consume() }
-                } while (event.changes.any { it.pressed })
-            } finally {
-                currentOnHold(false)
+            val down = awaitFirstDown()
+            when (val press = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) { awaitPress(down) }) {
+                is Press.Tap -> currentOnTap(press.change, size)
+                is Press.Slide -> {
+                    var isCancelled = true
+                    try {
+                        isCancelled = !followSlide(press.change) { currentOnSlide(it / size.width) }
+                    } finally {
+                        currentOnSlideEnd(isCancelled)
+                    }
+                }
+                Press.Other -> Unit
+                null -> {
+                    currentOnHold(true)
+                    try {
+                        do {
+                            val event = awaitPointerEvent()
+                            event.changes.forEach { it.consume() }
+                        } while (event.changes.any { it.pressed })
+                    } finally {
+                        currentOnHold(false)
+                    }
+                }
             }
         }
+    }
+}
+
+private suspend fun AwaitPointerEventScope.awaitPress(down: PointerInputChange): Press {
+    while (true) {
+        val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id }
+        if (change == null || change.isConsumed) return Press.Other
+        val moved = change.position - down.position
+        val slop = viewConfiguration.touchSlop
+        when {
+            change.changedToUp() -> {
+                change.consume()
+                return Press.Tap(change)
+            }
+            abs(moved.x) <= slop && abs(moved.y) <= slop -> Unit
+            abs(moved.x) > abs(moved.y) -> {
+                change.consume()
+                return Press.Slide(change)
+            }
+            else -> return Press.Other
+        }
+    }
+}
+
+/** False if the finger was taken away by the system instead of lifted. */
+private suspend fun AwaitPointerEventScope.followSlide(start: PointerInputChange, onMove: (Float) -> Unit): Boolean {
+    while (true) {
+        val change = awaitPointerEvent().changes.firstOrNull { it.id == start.id }
+        if (change == null || change.isConsumed) return false
+        if (change.positionChanged()) onMove(change.position.x - start.position.x)
+        change.consume()
+        if (!change.pressed) return true
     }
 }
 
@@ -265,3 +328,11 @@ internal fun CannotPlay(onOpenInOtherApp: () -> Unit, modifier: Modifier = Modif
     body = "Format videonya mungkin tidak didukung HP ini. Coba aplikasi pemutar lain.",
     modifier = modifier,
 ) { Button(onOpenInOtherApp) { Text("Buka di aplikasi lain") } }
+
+@Composable
+internal fun SlideLabel(slide: Slide, durationMs: Long, modifier: Modifier = Modifier) = Text(
+    slide.label(durationMs),
+    modifier.background(Color.Black.copy(alpha = 0.6f), CircleShape).padding(horizontal = 14.dp, vertical = 8.dp),
+    color = Color.White,
+    style = MaterialTheme.typography.titleMedium,
+)

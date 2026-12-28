@@ -60,6 +60,8 @@ internal class VideoActions(
     val skip: (Int) -> Unit,
     val setSpeed: (Float) -> Unit,
     val hold: (Boolean) -> Unit,
+    val slide: (Float) -> Unit,
+    val endSlide: (isCancelled: Boolean) -> Unit,
     val turn: (landscape: Boolean) -> Unit,
     val back: () -> Unit,
     val openInOtherApp: () -> Unit,
@@ -83,6 +85,8 @@ internal fun VideoPlayer(
             skip = viewModel::skip,
             setSpeed = viewModel::setSpeed,
             hold = viewModel::setFast,
+            slide = viewModel::slide,
+            endSlide = viewModel::endSlide,
             turn = onTurn,
             back = onBack,
             openInOtherApp = onOpenInOtherApp,
@@ -93,7 +97,7 @@ internal fun VideoPlayer(
     VideoContent(title, poster, playback, subtitleStyle, viewModel.player, actions)
 }
 
-/** Double taps on the left or right half skip, and a single tap shows the controls. */
+/** Focus mode here means that the controls are hidden. Double taps beside the center skip. */
 @Composable
 internal fun VideoContent(
     title: String,
@@ -117,15 +121,26 @@ internal fun VideoContent(
     LaunchedEffect(landscape) { actions.turn(landscape) }
     BackHandler(landscape) { landscape = false }
     LaunchedEffect(playback.ended) { if (playback.ended) controls = true }
-    LaunchedEffect(controls, isPlaying, uses) {
-        if (controls && isPlaying) {
+    val isSliding = playback.slide != null
+    LaunchedEffect(controls, isPlaying, isSliding, uses) {
+        if (controls && isPlaying && !isSliding) {
             delay(accessibility?.calculateRecommendedTimeoutMillis(CONTROLS_MS, containsControls = true) ?: CONTROLS_MS)
             controls = false
         }
     }
     KeepScreenOn(isPlaying)
 
-    fun onTap(side: Side, timeMs: Long) {
+    fun onCenterTap() {
+        pending[0]?.cancel()
+        if (pausesOnTap(isFocused = !controls, isCenter = true)) {
+            actions.togglePlay()
+            uses++
+        } else {
+            controls = true
+        }
+    }
+
+    fun onSideTap(side: Side, timeMs: Long) {
         pending[0]?.cancel()
         when (val result = taps.tap(side, timeMs)) {
             TapResult.Wait -> pending[0] = scope.launch {
@@ -150,9 +165,16 @@ internal fun VideoContent(
                 .fillMaxSize()
                 .playerGestures(
                     onTap = { tap, size ->
-                        onTap(if (tap.position.x < size.width / 2) Side.BACK else Side.FORWARD, tap.uptimeMillis)
+                        val (x, y) = tap.position
+                        when {
+                            isCenterTap(x, y, size.width, size.height) -> onCenterTap()
+                            x < size.width / 2 -> onSideTap(Side.BACK, tap.uptimeMillis)
+                            else -> onSideTap(Side.FORWARD, tap.uptimeMillis)
+                        }
                     },
                     onHold = actions.hold,
+                    onSlide = actions.slide,
+                    onSlideEnd = actions.endSlide,
                 )
                 .semantics {
                     contentDescription = "Video $title"
@@ -179,14 +201,15 @@ internal fun VideoContent(
                 title = title,
                 playback = playback,
                 isPlaying = isPlaying,
-                // The labels of a series of taps take the place of the middle button.
-                showPlay = skipped == null && !playback.failed,
+                // The labels of a swipe or a series of taps take the place of the middle button.
+                showPlay = skipped == null && !isSliding && !playback.failed,
                 actions = actions,
                 onBack = { if (landscape) landscape = false else actions.back() },
                 onTurn = { landscape = !landscape },
                 onUse = { uses++ },
             )
         }
+        playback.slide?.let { SlideLabel(it, playback.durationMs, Modifier.align(Alignment.Center)) }
         if (playback.isFast) FastBadge(Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 12.dp))
     }
 }

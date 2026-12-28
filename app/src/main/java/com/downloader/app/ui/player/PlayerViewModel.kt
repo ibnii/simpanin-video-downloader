@@ -86,6 +86,8 @@ data class Playback(
     val speed: Float = 1f,
     /** While the screen is held down. */
     val isFast: Boolean = false,
+    /** While a finger slides through the video. */
+    val slide: Slide? = null,
     /** What is being said right now. */
     val subtitle: String? = null,
     /** Whether this video has subtitles that can be shown. */
@@ -262,6 +264,7 @@ class PlayerViewModel(context: Context, private val container: AppContainer, sou
 
     private fun leave() {
         loading?.cancel()
+        player.isScrubbingModeEnabled = false
         savePosition()
         current = null
     }
@@ -316,6 +319,26 @@ class PlayerViewModel(context: Context, private val container: AppContainer, sou
     }
 
     fun skip(seconds: Int) = seekTo(player.currentPosition + seconds * 1_000L)
+
+    /** Moves the picture along with the finger. [fraction] counts from where the swipe began. */
+    fun slide(fraction: Float) {
+        val duration = player.duration
+        if (duration == C.TIME_UNSET || _playback.value.failed) return
+        val from = _playback.value.slide?.fromMs ?: player.currentPosition
+        val target = slideTarget(from, fraction, duration)
+        // Holds the video without pausing it, so it goes on by itself afterwards if it was playing.
+        player.isScrubbingModeEnabled = true
+        _playback.update { it.copy(slide = Slide(from, target)) }
+        seekTo(target)
+    }
+
+    /** A swipe that the system took over, such as the back gesture, leaves the video where it was. */
+    fun endSlide(isCancelled: Boolean) {
+        val slide = _playback.value.slide ?: return
+        if (isCancelled) seekTo(slide.fromMs)
+        player.isScrubbingModeEnabled = false
+        _playback.update { it.copy(slide = null) }
+    }
 
     fun setSpeed(speed: Float) {
         player.setPlaybackSpeed(speed)

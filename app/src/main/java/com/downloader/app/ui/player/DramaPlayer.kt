@@ -71,6 +71,8 @@ internal class DramaActions(
     val togglePlay: () -> Unit,
     val seek: (Long) -> Unit,
     val hold: (Boolean) -> Unit,
+    val slide: (Float) -> Unit,
+    val endSlide: (isCancelled: Boolean) -> Unit,
     val download: (DramaPage.Gap) -> Unit,
     val cancelDownload: (Long) -> Unit,
     val back: () -> Unit,
@@ -95,6 +97,8 @@ internal fun DramaPlayer(
             togglePlay = viewModel::togglePlay,
             seek = viewModel::seekTo,
             hold = viewModel::setFast,
+            slide = viewModel::slide,
+            endSlide = viewModel::endSlide,
             download = viewModel::download,
             cancelDownload = viewModel::cancelDownload,
             back = onBack,
@@ -213,9 +217,12 @@ private fun WatchPage(
                 .fillMaxSize()
                 .playerGestures(
                     onTap = { tap, size ->
-                        if (isCenterTap(tap.position.x, tap.position.y, size.width, size.height)) actions.togglePlay() else onToggleFocus()
+                        val isCenter = isCenterTap(tap.position.x, tap.position.y, size.width, size.height)
+                        if (pausesOnTap(isFocused, isCenter)) actions.togglePlay() else onToggleFocus()
                     },
                     onHold = actions.hold,
+                    onSlide = { if (playback != null) actions.slide(it) },
+                    onSlideEnd = actions.endSlide,
                 )
                 .semantics {
                     contentDescription = "Video $label"
@@ -229,6 +236,8 @@ private fun WatchPage(
         }
         if (playback?.failed == true) {
             CannotPlay(actions.openInOtherApp, Modifier.align(Alignment.Center))
+        } else if (playback?.slide != null) {
+            SlideLabel(playback.slide, playback.durationMs, Modifier.align(Alignment.Center))
         } else if (isPaused) {
             Icon(
                 Icons.Default.PlayArrow,
@@ -284,10 +293,6 @@ private fun WatchPage(
 
 /** Unknown while the next episode loads, so the screen does not turn back and forth between two wide episodes. */
 internal fun staysLandscape(wanted: Boolean, aspect: Float?): Boolean = wanted && (aspect == null || isWide(aspect))
-
-/** The middle half of the width and the middle third of the height. */
-internal fun isCenterTap(x: Float, y: Float, width: Int, height: Int): Boolean =
-    x in width / 4f..width * 3 / 4f && y in height / 3f..height * 2 / 3f
 
 @Composable
 private fun GapPage(gap: DramaPage.Gap, series: SeriesInfo, actions: DramaActions, poster: Any?, frame: Any?, previous: Int?) {
