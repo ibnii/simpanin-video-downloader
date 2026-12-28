@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        task: [testDebugUnitTest, lintDebug, assembleDebug compileDebugAndroidTestKotlin]
+        task: [testDebugUnitTest, lintDebug, assembleDebug compileDebugAndroidTestKotlin, assembleRelease]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6

@@ -76,6 +76,8 @@ android {
     // yt-dlp, Python and FFmpeg are executed from nativeLibraryDir, so they must be extracted on install.
     packaging { jniLibs { useLegacyPackaging = true } }
 
+    testOptions { unitTests { isIncludeAndroidResources = true } }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -112,8 +114,18 @@ dependencies {
     implementation(libs.serialization.json)
     implementation(libs.material.icons.core)
 
+    constraints {
+        // youtubedl-android and Media3 still ask for versions of these with known security flaws.
+        implementation(libs.jackson.databind)
+        implementation(libs.commons.compress)
+        implementation(libs.commons.io)
+        implementation(libs.guava)
+    }
+
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.work.testing)
     androidTestImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.test.runner)
