@@ -1,6 +1,6 @@
 # Catatan serah terima
 
-Terakhir diperbarui: 28 Desember 2026, versi 1.6.4.
+Terakhir diperbarui: 28 Desember 2026, versi 1.6.5.
 
 Versi 1.1.0 hanya mengganti nama aplikasi dari Downloader menjadi **Simpanin**. ID paket, kode, dan kunci rilis tetap sama, jadi bisa dipasang sebagai pembaruan. Folder galeri baru adalah `Movies/Simpanin`, `Pictures/Simpanin`, dan `Music/Simpanin`; file lama tetap di folder `Downloader` dan masih terbaca di Riwayat.
 
@@ -28,7 +28,7 @@ Versi 1.6.3: jarak subtitle dihitung dari tepi bawah gambar video dan contoh di 
 
 Versi 1.6.4: popup resolusi setelah link video dibaca, saklar "Tanya setiap kali unduh" di Pengaturan, kualitas per platform, bagian Drama dengan halaman FreeReels, dan tombol kualitas di samping "Tempel link" dihapus. Dicoba di emulator Android 16 dengan video YouTube asli: popup, unduh 144p, dua link sekaligus, dan saklar mati, serta popup di mode gelap, layar mendatar, dan huruf 200%. Belum di HP, dengan TalkBack, atau dengan link TikTok dan Instagram.
 
-Setelah 1.6.4 (belum dirilis): semua temuan di [AUDIT.md](AUDIT.md) diperbaiki. Yang terasa oleh pengguna: unduhan yang terputus dilanjutkan, dua unduhan benar-benar berjalan bersamaan, siaran langsung YouTube ditolak dengan pesan yang jelas, dan "Bersihkan" muncul juga di bagian Gagal. Dicoba di emulator Android 16 dengan link asli dari semua platform kecuali WhatsApp, belum di HP.
+Versi 1.6.5: tombol "Layar penuh" di bawah video mendatar, yang sekarang dibuka tegak (belum dicoba di emulator atau HP), dan semua temuan di [AUDIT.md](AUDIT.md) diperbaiki. Yang terasa oleh pengguna: unduhan yang terputus dilanjutkan, dua unduhan benar-benar berjalan bersamaan, siaran langsung YouTube ditolak dengan pesan yang jelas, dan "Bersihkan" muncul juga di bagian Gagal. Perbaikan audit itu dicoba di emulator Android 16 dengan link asli dari semua platform kecuali WhatsApp, belum di HP.
 
 **Pekerjaan berikutnya:** mencoba daftar "Belum diuji" di HP (tanya pemilik dulu), merilis versi berikutnya, dan memastikan pemilik punya cadangan `downloader-release.keystore` dan `keystore.properties` di luar mesinnya.
 
@@ -36,7 +36,7 @@ Setelah 1.6.4 (belum dirilis): semua temuan di [AUDIT.md](AUDIT.md) diperbaiki. 
 
 Semua fase di `PLAN.md` selesai. APK rilis dibuat di `dist/` (tidak masuk git). HP uji pemilik adalah Xiaomi 23049PCD8G dengan Android 15; versi rilis dengan R8 (dari sebelum 1.3.0, masih bernomor 1.2.0) terpasang di sana sejak 27 Desember 2026.
 
-Lolos: 280 tes unit dan lint tanpa error. 20 tes instrumentasi (Room, DataStore, penyimpanan), `SubtitleTrackTest`, dan `EndToEndTest` dengan semua link lolos di emulator Android 16. Di HP, tes itu lolos sebelum layar dibuat dan belum diulang sejak paket debug menjadi `com.downloader.app.debug`.
+Lolos: 282 tes unit dan lint tanpa error. 20 tes instrumentasi (Room, DataStore, penyimpanan), `SubtitleTrackTest`, dan `EndToEndTest` dengan semua link lolos di emulator Android 16. Di HP, tes itu lolos sebelum layar dibuat dan belum diulang sejak paket debug menjadi `com.downloader.app.debug`.
 
 ### Terbukti di HP
 
