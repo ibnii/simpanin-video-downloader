@@ -1,6 +1,6 @@
 # Hasil audit 29 Desember 2026
 
-Audit seluruh kode di versi 1.6.6 (commit `09da93f`). Ada **14 temuan: 1 tinggi, 4 sedang, 9 rendah**. Semuanya diperbaiki di versi 1.6.7, kecuali satu branch lama di GitHub (nomor 14) yang menunggu keputusan pemilik.
+Audit seluruh kode di versi 1.6.6 (commit `09da93f`). Ada **14 temuan: 1 tinggi, 4 sedang, 9 rendah**. Semuanya diperbaiki di versi 1.6.7.
 
 Bagian "Perbaikan di 1.6.7" menulis apa yang diubah dan buktinya. Penjelasan tiap temuan di bawahnya dibiarkan seperti saat audit.
 
@@ -25,7 +25,7 @@ Audit sebelumnya (versi 1.6.4, 14 temuan, semuanya sudah diperbaiki) bisa dibaca
 | 11 | Jackson 2.23.1, commons-compress 1.28.0, commons-io 2.22.0, dan Guava 33.8.0 lewat `constraints` | OSV mencatat 0 celah; pemasangan baru versi rilis di emulator berhasil mengunduh video dan MP3 |
 | 12 | Tes untuk `HomeFolder`, `PickedFolder`, `PineDramaExtractor`, `LinkExpander`, `DownloadWorker`, dan `PlayerViewModel` | 404 tes unit, sebelumnya 299 |
 | 13 | CI ikut menjalankan `assembleRelease` | Aturan R8 yang kurang untuk nomor 11 langsung ketahuan dengan cara ini di mesin pemilik |
-| 14 | Label sampul satu baris, "Anda", dan `lockedControl` dihapus | Emulator dengan huruf 200% |
+| 14 | Label sampul satu baris, "Anda", `lockedControl` dihapus, dan branch sisa 1.4.0 dihapus dari GitHub | Emulator dengan huruf 200% |
 
 Setelah itu semua perubahan diaudit ulang. Yang ditemukan dan ikut diperbaiki:
 
@@ -212,7 +212,6 @@ Hal berikut masih tertulis "Belum diuji" di [HANDOFF.md](HANDOFF.md). Di emulato
 
 ## Yang masih terbuka
 
-- Branch `claude/gallant-einstein-fuo4sy` di GitHub: hapus jika memang tidak dipakai.
 - File yang sama bisa punya dua alamat jika folder `Simpanin` pernah dipilih lewat pemilih folder, lalu dipakai lagi lewat izin akses semua file. Jika filenya dihapus dari luar dan diunduh ulang, Koleksi menampilkan dua catatan, dan menghapus satu menghapus file keduanya. Sangat jarang, jadi dibiarkan.
 - Riwayat tetap menulis file yang hilang sebagai selesai. Menekannya memunculkan "File sudah tidak ada di HP ini".
 - Daftar "Belum diperiksa" di atas, kecuali izin akses semua file dan folder pilihan sendiri, yang sekarang sudah dicoba di emulator.
