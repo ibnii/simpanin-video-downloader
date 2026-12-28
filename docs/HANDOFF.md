@@ -1,6 +1,6 @@
 # Catatan serah terima
 
-Terakhir diperbarui: 29 Desember 2026, versi 1.6.6.
+Terakhir diperbarui: 29 Desember 2026, versi 1.6.7.
 
 Versi 1.1.0 hanya mengganti nama aplikasi dari Downloader menjadi **Simpanin**. ID paket, kode, dan kunci rilis tetap sama, jadi bisa dipasang sebagai pembaruan. Folder galeri baru adalah `Movies/Simpanin`, `Pictures/Simpanin`, dan `Music/Simpanin`; file lama tetap di folder `Downloader` dan masih terbaca di Riwayat.
 
@@ -28,9 +28,11 @@ Versi 1.6.3: jarak subtitle dihitung dari tepi bawah gambar video dan contoh di 
 
 Versi 1.6.4: popup resolusi setelah link video dibaca, saklar "Tanya setiap kali unduh" di Pengaturan, kualitas per platform, bagian Drama dengan halaman FreeReels, dan tombol kualitas di samping "Tempel link" dihapus. Dicoba di emulator Android 16 dengan video YouTube asli: popup, unduh 144p, dua link sekaligus, dan saklar mati, serta popup di mode gelap, layar mendatar, dan huruf 200%. Belum di HP, dengan TalkBack, atau dengan link TikTok dan Instagram.
 
-Versi 1.6.5: tombol "Layar penuh" di bawah video mendatar, yang sekarang dibuka tegak (belum dicoba di emulator atau HP), dan semua temuan di [AUDIT.md](AUDIT.md) diperbaiki. Yang terasa oleh pengguna: unduhan yang terputus dilanjutkan, dua unduhan benar-benar berjalan bersamaan, siaran langsung YouTube ditolak dengan pesan yang jelas, dan "Bersihkan" muncul juga di bagian Gagal. Perbaikan audit itu dicoba di emulator Android 16 dengan link asli dari semua platform kecuali WhatsApp, belum di HP. Dirilis ulang di hari yang sama dengan aturan ketuk baru dan geser untuk maju atau mundur di pemutar; nomor versinya tetap, dan tag `v1.6.5` dipindah ke commit barunya.
+Versi 1.6.5: tombol "Layar penuh" di bawah video mendatar, yang sekarang dibuka tegak (belum dicoba di emulator atau HP), dan semua temuan audit 1.6.4 diperbaiki (`git show 09da93f:docs/AUDIT.md`). Yang terasa oleh pengguna: unduhan yang terputus dilanjutkan, dua unduhan benar-benar berjalan bersamaan, siaran langsung YouTube ditolak dengan pesan yang jelas, dan "Bersihkan" muncul juga di bagian Gagal. Perbaikan audit itu dicoba di emulator Android 16 dengan link asli dari semua platform kecuali WhatsApp, belum di HP. Dirilis ulang di hari yang sama dengan aturan ketuk baru dan geser untuk maju atau mundur di pemutar; nomor versinya tetap, dan tag `v1.6.5` dipindah ke commit barunya.
 
 Versi 1.6.6: unduh otomatis episode drama berikutnya saat menonton (Pengaturan > Drama, bawaannya mati), dan tahan lalu geser untuk memilih episode yang akan diunduh. Keduanya dicoba di emulator Android 16, belum di HP; lihat "Belum diuji".
+
+Versi 1.6.7: semua temuan audit 1.6.6 di [AUDIT.md](AUDIT.md) diperbaiki. Yang terasa oleh pengguna: file bernama sama tidak lagi gagal disimpan setelah 32 kali, file yang dihapus lewat galeri dihitung belum diunduh, link drama yang dikirim lagi langsung membuka pemilihnya, status WhatsApp yang sudah tersimpan diberi tanda, dan pengaturan yang rusak tidak lagi mengunci aplikasi. Dicoba di emulator Android 16, belum di HP; lihat "Belum diuji".
 
 **Pekerjaan berikutnya:** mencoba daftar "Belum diuji" di HP (tanya pemilik dulu), merilis versi berikutnya, dan memastikan pemilik punya cadangan `downloader-release.keystore` dan `keystore.properties` di luar mesinnya.
 
@@ -38,7 +40,7 @@ Versi 1.6.6: unduh otomatis episode drama berikutnya saat menonton (Pengaturan >
 
 Semua fase di `PLAN.md` selesai. APK rilis dibuat di `dist/` (tidak masuk git). HP uji pemilik adalah Xiaomi 23049PCD8G dengan Android 15; versi rilis dengan R8 (dari sebelum 1.3.0, masih bernomor 1.2.0) terpasang di sana sejak 27 Desember 2026.
 
-Lolos: 299 tes unit dan lint tanpa error. 20 tes instrumentasi (Room, DataStore, penyimpanan), `SubtitleTrackTest`, dan `EndToEndTest` dengan semua link lolos di emulator Android 16. Di HP, tes itu lolos sebelum layar dibuat dan belum diulang sejak paket debug menjadi `com.downloader.app.debug`.
+Lolos: 404 tes unit dan lint tanpa error. 31 tes instrumentasi (Room, DataStore, penyimpanan, folder pilihan, `SubtitleTrackTest`) dan `EndToEndTest` dengan semua link lolos di emulator Android 16. Sebagian tes unit memakai Robolectric (`src/test/resources/robolectric.properties`), jadi bisa diulang di Mac dan CI. Di HP, tes itu lolos sebelum layar dibuat dan belum diulang sejak paket debug menjadi `com.downloader.app.debug`.
 
 ### Terbukti di HP
 
@@ -58,6 +60,7 @@ Warna gelap baru (latar GitHub, satu aksen biru `#79B8FF`, kolom dan chip berupa
 
 ### Belum diuji
 
+- Perbaikan audit di 1.6.7, yang semuanya baru dicoba di emulator Android 16. Yang perlu dicoba di HP: menghapus episode lewat Galeri Xiaomi lalu melihat Koleksi, pemilih, dan pemutar; menyimpan status WhatsApp dari folder asli beserta tandanya; dan pembaruan mesin unduh. Yang belum pernah dicoba di mana pun: Android 10 (letak lama folder status, dan file yang dihapus file manager), serta pindah HP dengan alat pemindah data.
 - Tahan lalu geser di pemilih episode (`ui/episodes/EpisodePicker.kt`, gesturnya di `ui/common/DragToSelect.kt`, dipakai juga oleh halaman drama di Koleksi), di 1.6.6. Lolos tes unit dan dicoba di emulator Android 16 dengan drama FreeReels asli: geser maju dan balik, gulir otomatis ke bawah, tekan lama tanpa geser, serta usapan biasa. Yang perlu dicoba di HP: rasa getarannya, gulir otomatis ke atas, layar mendatar, dan TalkBack.
 - Unduh otomatis saat menonton (`ui/player/EpisodesAhead.kt`, `downloadAhead` di `PlayerViewModel`), di 1.6.6. Lolos tes unit dan dicoba di emulator Android 16 dengan FreeReels dan PineDrama asli, setelan 3 episode: jeda 10 detik, geser cepat tanpa unduhan ganda, berhenti di episode yang dibatalkan, dan akhir drama. Yang perlu dicoba di HP: kelancaran video selama unduhan berjalan, dan "Hanya lewat Wi-Fi" dengan data seluler.
 - Perbaikan audit setelah 1.6.4. Yang perlu dicoba di HP: unduhan besar yang internetnya putus di tengah jalan (harus lanjut, bukan dari nol), notifikasi "Mengunduh" yang hilang setelah unduhan selesai di latar, membuka lagi aplikasi dari daftar aplikasi terbaru setelah berbagi link (link lama tidak boleh terbaca lagi), dan memasang pembaruan setelah izin "pasang aplikasi tidak dikenal" diberikan.
@@ -65,8 +68,8 @@ Warna gelap baru (latar GitHub, satu aksen biru `#79B8FF`, kolom dan chip berupa
 - Pembaruan mesin, kualitas, pembatalan, dan Wi-Fi di 1.5.0. Yang perlu dicoba di HP: pembaruan mesin unduh (dari Pengaturan, dan otomatis di pemasangan baru), episode drama dan carousel dengan kualitas 480p, membatalkan episode drama saat jaringan macet, serta "Hanya lewat Wi-Fi" dengan data seluler untuk unduhan dan APK pembaruan.
 - Hapus, pindah, dan koneksi putus di 1.5.0. Lolos tes unit, dan penghapusan yang gagal dicoba lewat Robolectric di Mac. Yang perlu dicoba di HP: menghapus file setelah izin folder dicabut (harus muncul pesan dan catatannya tetap ada), mematikan internet di tengah unduhan lalu menyalakannya lagi (harus lanjut sendiri), beberapa link YouTube sekaligus, dan pindah galeri/pribadi.
 - File di luar galeri ikut masuk ke folder `Simpanin` di memori utama, di `Simpanin/Pribadi` dengan `.nomedia` (`storage/HomeFolder.kt`), setelah 1.4.2. Menyimpan, memindah dua arah, dan membawa file lama lolos lewat Robolectric di Mac, belum di HP. Yang perlu dicoba di HP: videonya tidak muncul di galeri Xiaomi, "Pindah ke galeri" memunculkannya, dan "Pindahkan ke folder ini" membawa file lama dari folder pribadi aplikasi.
-- Folder `Simpanin` otomatis di memori utama (`storage/HomeFolder.kt`), setelah 1.4.0. Menyimpan, membaca, memindahkan, menghapus, dan izin yang dicabut lolos lewat Robolectric di Mac, tetapi layar izin Android yang asli belum pernah dibuka. Yang perlu dicoba di HP: tombol "Buka izin" di pertanyaan awal dan "Buat Simpanin di memori HP" di Pengaturan, kembali tanpa menyalakan izin (harus ke `Download/Simpanin`), hasilnya muncul di galeri, memutar dan membagikan file, serta mencabut izinnya lagi.
-- Satu folder unduhan (`storage/PickedFolder.kt`, `download/LibraryMover.kt`, `ui/folder/`). Logikanya lolos di Mac dengan penyedia dokumen tiruan, tetapi belum pernah memakai pemilih folder Android yang asli. Yang perlu dicoba di HP: pertanyaan saat pertama dibuka, membuat dan memilih folder `Simpanin`, menolaknya (harus ke `Download/Simpanin`), hasilnya muncul di galeri, memutar dan membagikan file, menghapus foldernya, dan tombol "Pindahkan ke folder ini".
+- Folder `Simpanin` otomatis di memori utama (`storage/HomeFolder.kt`), setelah 1.4.0. Menyimpan, membaca, memindahkan, menghapus, dan izin yang dicabut lolos lewat Robolectric di Mac, dan sejak 1.6.7 juga di emulator Android 16 lewat layar izin yang asli (tombol "Buka izin", lalu mengunduh video dan MP3 ke sana). Yang perlu dicoba di HP: tombol "Buka izin" di pertanyaan awal dan "Buat Simpanin di memori HP" di Pengaturan, kembali tanpa menyalakan izin (harus ke `Download/Simpanin`), hasilnya muncul di galeri, memutar dan membagikan file, serta mencabut izinnya lagi.
+- Satu folder unduhan (`storage/PickedFolder.kt`, `download/LibraryMover.kt`, `ui/folder/`). Logikanya lolos di Mac dengan penyedia dokumen tiruan, dan sejak 1.6.7 di emulator Android 16 dengan folder yang dipilih lewat pemilih Android (`PickedFolderOnPhoneTest`). Yang perlu dicoba di HP: pertanyaan saat pertama dibuka, membuat dan memilih folder `Simpanin`, menolaknya (harus ke `Download/Simpanin`), hasilnya muncul di galeri, memutar dan membagikan file, menghapus foldernya, dan tombol "Pindahkan ke folder ini".
 - Pemutar video (`ui/player/`): PineDrama digeser per episode seperti TikTok, video lain memakai ketuk dua kali untuk lompat 5 detik seperti YouTube. Lolos tes unit, dan geseran, ketukan, serta tampilannya dicoba lewat Robolectric di Mac. **Video sungguhan belum pernah diputar**, karena Robolectric tidak punya dekoder. Yang perlu dicoba di HP: gambar dan suara, kelancaran saat geser, lanjut dari posisi terakhir, putar layar, mode fokus di drama (ketuk di luar tengah layar, belum dicoba sama sekali di layar), unduh episode dari halaman "belum diunduh", dan TalkBack.
 - Tombol "Layar penuh" di bawah video mendatar (`FullScreenButton` di `ui/player/PlayerParts.kt`), setelah 1.6.4. Lolos tes unit dan lint; letak tombol serta alur putar dan Kembali dicoba lewat Robolectric di Mac (juga huruf 200%), belum di emulator atau HP. Yang perlu dicoba di HP: layar benar-benar berputar tanpa video berhenti, geser antar episode drama saat mendatar, dan TalkBack.
 - Aturan ketuk baru dan geser untuk maju atau mundur di kedua pemutar, di rilis ulang 1.6.5. Lolos tes unit dan lint, dan dicoba di emulator Android 16 dengan video sungguhan (drama hanya dalam layar tegak). Yang perlu dicoba di HP: kelancaran gambar saat digeser, drama dalam layar mendatar, gestur Kembali dari tepi layar, dan TalkBack.
@@ -120,7 +123,7 @@ Semua kode agy sudah dibaca, dan yang perlu sudah diperbaiki. Tugas aslinya ada 
 - Android saja. KMP dan Flutter sudah dibahas dan ditolak untuk versi 1. `core/link` dan logika PineDrama sengaja tanpa ketergantungan Android supaya bisa dipindah.
 - Dependensi dirangkai manual di `AppContainer`, tanpa Hilt dan tanpa pustaka navigasi.
 - Galeri mati berarti file di `Simpanin/Pribadi` jika folder `Simpanin` di memori utama dipakai: tidak muncul di galeri, tetapi terlihat di file manager dan tetap ada setelah uninstall. Ini permintaan pemilik proyek. Tanpa folder itu (Download, folder pilihan, atau izinnya mati), filenya di folder pribadi aplikasi, yang ikut terhapus saat uninstall. Perubahan tombol hanya berlaku untuk unduhan berikutnya.
-- Episode PineDrama hanya bisa diunduh jika `is_limited_free`, sudah dibeli, atau `is_paid` jelas false. Tanda yang tidak lengkap dianggap terkunci, dan aksesnya dicek ulang tepat sebelum diunduh. Jangan dilonggarkan untuk membuka episode berbayar.
+- Episode PineDrama hanya bisa diunduh jika `is_limited_free`, sudah dibeli, atau `is_paid` jelas false. Tanda yang tidak lengkap dianggap terkunci, dan aksesnya dicek ulang tepat sebelum diunduh, juga di setiap percobaan ulang. Jangan dilonggarkan untuk membuka episode berbayar.
 - Episode FreeReels hanya bisa diunduh jika `unlock` bernilai true **dan** ada URL videonya. `episode_price` tidak dipakai, karena terisi walaupun episodenya gratis. Jangan pernah memanggil endpoint pembuka episode, iklan, hadiah, atau dompet.
 - Kunci login FreeReels tidak masuk git. Kunci dibaca dari `freereels.signKey` di `local.properties` saat build, dan tidak boleh muncul di kode, tes, dokumen, atau log. Kunci itu tetap ada di dalam APK dan bisa dibongkar dari sana.
 - Bahasa FreeReels: dubbing Indonesia dulu, lalu subtitle Indonesia. Pilihan "tanpa subtitle" disimpan sebagai akhiran `:nosub` di `selector`, supaya Room tidak perlu migrasi. Episode yang ternyata tanpa dubbing tetap diberi subtitle.
@@ -141,7 +144,7 @@ Semua kode agy sudah dibaca, dan yang perlu sudah diperbaiki. Tugas aslinya ada 
 - Pemilih di Unduh (episode dan album) mengatur sendiri jarak bilah statusnya; `MainScreen` tidak menambahkannya saat `homeFocused`.
 - Folder `Simpanin` di memori utama dibuat aplikasi sendiri dengan izin akses semua file (`MANAGE_EXTERNAL_STORAGE`), atas permintaan pemilik proyek. Kode hanya boleh menyentuh folder itu. Izinnya tidak wajib: tanpa izin, unduhan masuk ke `Download/Simpanin`. Folder lain, dan Android 10 yang tidak punya izin ini, tetap lewat pemilih folder Android (SAF). Izin folder lama tidak pernah dilepas, karena file di dalamnya masih ada di Koleksi.
 - `StoredMedia.inGallery` bernilai true untuk file di folder bersama yang terlihat galeri: MediaStore (`Download/Simpanin`, atau `Movies`/`Pictures`/`Music` untuk file dari 1.3.0 ke bawah), folder pilihan, atau `Simpanin` di memori utama (lewat FileProvider `home_folder`). Tempatnya dibedakan dari URI-nya, bukan dari `inGallery`, karena `home_folder` juga berisi `Pribadi`.
-- File ditulis ke folder pilihan dengan nama tersembunyi `.<uuid>.part`, lalu diganti namanya di bawah kunci, karena Android tidak menjaga nama yang sama dari dua unduhan bersamaan. Jika proses mati di tengah, file `.part` itu tertinggal.
+- File ditulis ke folder pilihan dengan nama tersembunyi `.<uuid>.part`, lalu diganti namanya di bawah kunci, karena Android tidak menjaga nama yang sama dari dua unduhan bersamaan. Jika proses mati di tengah, file `.part` itu dihapus saat aplikasi dimulai lagi (`Leftovers.kt`). Yang dibuka hanya folder platform dan drama, dan hanya nama `.<uuid>.part` yang bukan dari proses ini, karena pengguna bisa memilih folder yang berisi hal lain dan bisa memindahkan file selagi pembersihan berjalan.
 - Pemindahan file lama dan pindah galeri/pribadi (`download/SwapFile.kt`) menyalin dulu, memperbarui catatan, baru menghapus aslinya. Folder lama yang kosong tidak ikut dihapus.
 - "Bersihkan" di Riwayat hanya menghapus catatan yang gagal atau dibatalkan. Episode selesai dari drama di bagian yang sama tidak ikut terhapus.
 - "Coba lagi" di Riwayat hanya muncul jika `canRetry()`, jadi konten privat atau terkunci hanya bisa dihapus dari daftar.
@@ -163,6 +166,13 @@ Semua kode agy sudah dibaca, dan yang perlu sudah diperbaiki. Tugas aslinya ada 
 - Unduh otomatis saat menonton (`episodesAhead`, bawaannya mati) memakai satu angka N: jika episode berurutan setelah yang ditonton kurang dari N, N episode berikutnya yang belum ada ditambahkan. Dicek setelah sebuah episode terbuka 10 detik di pemutar, supaya episode yang tidak sengaja dibuka atau digeser lewat tidak mengunduh apa pun. Berhenti di episode terkunci dan di episode yang dibatalkan pengguna; yang gagal dicoba lagi jika `canRetry()`. Kegagalannya tidak menampilkan pesan.
 - Episode yang belum ada di HP digabung menjadi satu halaman. Jumlah episode drama tidak disimpan, jadi halaman terakhir membaca ulang link dramanya untuk tahu apakah sudah tamat.
 - Catatan hanya dihapus jika filenya benar-benar hilang. Jika izin folder dicabut atau kartu SD dilepas, catatannya tetap ada sampai file bisa dijangkau lagi.
+- File yang dihapus dari luar aplikasi dihitung belum diunduh (sejak 1.6.7). Daftarnya ada di `Library.records`, yang dipakai Koleksi, Unduh, pemilih episode, tab Status, dan pemutar. Riwayat tetap menampilkan semuanya, dan catatannya tidak dihapus, karena file di sampah galeri bisa dikembalikan. File dicek setiap kali layar utama atau pemutar tampil lagi. `isGone` hanya benar jika filenya pasti hilang, bukan jika izinnya dicabut atau kartu SD dilepas.
+- Unduh otomatis mengunduh lagi episode di depan yang sengaja dihapus pengguna, sama seperti episode yang dihapus dari Koleksi.
+- Satu alamat file hanya dimiliki satu catatan. Unduhan baru yang mendapat alamat yang sama dengan catatan lama berarti file lamanya sudah hilang, jadi catatan lama itu dihapus (`deleteOthersAt`). Tanpa itu, menghapus catatan lama ikut menghapus file barunya. Sisa dari versi sebelum 1.6.7 dirapikan saat aplikasi dimulai (`deleteOlderOfSameFile`).
+- Android berhenti memberi nomor setelah `(31)`. Baru setelah itu aplikasi memilih nomor sendiri, mulai dari 32.
+- Status WhatsApp yang sudah tersimpan ditandai dari alamatnya. "Pilih semua" melewatinya, tetapi menekannya langsung tetap bisa menyimpannya lagi, sama seperti di pemilih episode. Pilihan yang tidak terlihat setelah filter diganti dilepas, supaya jumlah yang tampil sama dengan yang disimpan.
+- Folder status diterima di kedua letak pada semua versi Android. Jika keduanya diizinkan, isinya digabung dan nama yang sama hanya tampil sekali.
+- Data aplikasi tidak ikut cadangan maupun pindah HP (`data_extraction_rules.xml`), karena alamat file dan versi mesin yang tercatat tidak cocok lagi di HP baru.
 - Koneksi putus dicoba ulang di dalam unduhan yang sama (5 kali, sekitar 2 menit) sambil menahan satu slot unduhan, supaya antrean berikutnya tidak ikut gagal.
 - Unduhan yang terputus dilanjutkan, tidak mulai dari nol (setelah 1.6.4). Folder kerjanya (`cache/work/<id>`) tetap ada selama unduhan masih akan berjalan lagi: koneksi putus, dihentikan Android, proses mati, atau gagal karena `NO_INTERNET`. Folder itu dihapus jika unduhannya selesai, dibatalkan, dihapus, atau gagal karena hal lain. Yang dilanjutkan hanya unduhan lewat yt-dlp dan FreeReels; PineDrama dan foto tetap diulang dari awal. Untuk video yang datang dalam potongan (HLS: semua FreeReels, sebagian YouTube), gambar atau suara yang sudah utuh dipakai lagi dan yang belum utuh diulang.
 - `DownloadRunner` memakai satu kunci per kelompok platform, jadi pekerja baru menunggu yang lama benar-benar berhenti. "Coba lagi" setelah batal juga menunggu percobaan lama selesai dibersihkan, lalu mulai dari nol.
@@ -175,7 +185,7 @@ Semua kode agy sudah dibaca, dan yang perlu sudah diperbaiki. Tugas aslinya ada 
 - Popup resolusi (`askQuality`, bawaannya menyala) hanya untuk satu video. Drama dan album memakai pemilihnya sendiri, jadi kualitas drama selalu tampil di Pengaturan. Popup terbuka sendiri hanya jika tidak ada link lain yang menunggu; selain itu link menunggu dengan tombol "Pilih".
 - Resolusi yang dipilih di popup disimpan sebagai kualitas platformnya, kecuali jika itu usulan awalnya. Tanpa pengecualian itu, satu video yang mentok di 480p akan menurunkan kualitas video berikutnya.
 - "Hanya lewat Wi-Fi" menahan unduhan, APK pembaruan, dan pembaruan mesin otomatis. Membaca link tetap lewat data seluler, dan pembaruan mesin yang pertama juga, karena versi bawaannya terlalu tua.
-- CI (`.github/workflows/ci.yml`) menjalankan tes unit, lint, dan build debug di setiap push ke `main`. Rilis tetap dibuat di mesin pemilik, karena kuncinya hanya ada di sana.
+- CI (`.github/workflows/ci.yml`) menjalankan tes unit, lint, build debug, dan build rilis tanpa tanda tangan di setiap push ke `main`. Rilis tetap dibuat di mesin pemilik, karena kuncinya hanya ada di sana.
 - Build debug memakai akhiran paket `.debug`, jadi bisa berdampingan dengan versi rilis.
 
 - Logo di halaman "Platform yang didukung": YouTube, TikTok, Instagram, dan WhatsApp memakai bentuk dari Simple Icons (CC0); logo PineDrama digambar ulang dari ikon aplikasinya karena tidak ada versi vektornya.
@@ -188,6 +198,8 @@ Semua kode agy sudah dibaca, dan yang perlu sudah diperbaiki. Tugas aslinya ada 
 
 **yt-dlp di Android**
 - `youtubedl-android` 0.18.1 membawa Python 3.12, QuickJS, dan yt-dlp 2025.11.12 yang terlalu tua. `YtDlpEngine` memperbaruinya saat aplikasi dibuka, lalu mengecek tiap 2 hari lewat `YtDlpUpdater`. Jangan kembali ke `updateYoutubeDL` milik pustaka: tanpa batas waktu dan tanpa checksum. Versi terpasang dicatat di preferensi `youtubedl-android` (`dlpVersion`), yang juga dibaca pustaka.
+- Versi mesin ada di `shared_prefs`, programnya di `no_backup`. Jika programnya hilang, pustaka memasang lagi yang bawaan tanpa mengubah nomor versinya. `forgetLostUpdate` menghapus nomor itu jika programnya tidak ada atau seukuran bawaannya.
+- Versi Jackson, commons-compress, dan commons-io dinaikkan lewat `constraints` di `app/build.gradle.kts`. Setelah mengubahnya, uji pemasangan baru dengan versi rilis, karena Python dan FFmpeg dibongkar dengan commons-compress.
 - yt-dlp memberi judul `youtube video #<id>` tanpa format untuk video YouTube yang privat.
 - `curl_cffi` tidak ada di Android. Uji link di Mac harus tanpa pustaka itu supaya mewakili HP.
 - Bug FFmpeg `libc++_shared.so` (issue 369) tidak muncul jika FFmpeg dijalankan lewat yt-dlp, karena file itu ada di paket Python.
@@ -218,6 +230,8 @@ Semua kode agy sudah dibaca, dan yang perlu sudah diperbaiki. Tugas aslinya ada 
 - Media3 punya ejaan sendiri untuk bahasa Indonesia. Bandingkan `Format.language` dengan `Util.normalizeLanguageCode("id")`, bukan dengan `"id"`.
 
 **Lainnya**
+- Untuk dokumen yang sudah dihapus, penyedia folder Android melempar `IllegalArgumentException` ("Missing file for ..."), bukan jawaban kosong.
+- Di Robolectric, `FileProvider` mengingat folder dari tes sebelumnya. Panggil `forgetFileRoots()` di awal tes yang menyimpan file.
 - Material memilih warna teks dari nilai warna latarnya. Di `Theme.kt`, `surfaceVariant` dan `surfaceContainer` harus berbeda; jika sama, judul di dalam kartu ikut menjadi abu-abu.
 - Kompilasi memakai `compileSdk` 37.2 dengan build-tools 36.1.0, dan Gradle 9.9.4 dengan JDK 21.
 - MIUI meminta persetujuan di HP saat memasang APK tes, dan `KEYCODE_SLEEP` tidak mematikan layarnya.
@@ -238,6 +252,10 @@ adb shell am instrument -w -e links tiktok,instagram com.downloader.app.debug.te
 ```
 
 Cara lain adalah membuka ikon "Uji Simpanin" dari versi debug.
+
+`PickedFolderOnPhoneTest` dilewati sampai sebuah folder dipilih di versi debug lewat Pengaturan > Folder unduhan.
+
+Untuk mencoba pemasangan baru tanpa menghapus data aplikasi di emulator, buat pengguna kedua (`adb shell pm create-user`), pasang dengan `pm install-existing --user`, lalu hapus penggunanya setelah selesai.
 
 ## Rilis
 
