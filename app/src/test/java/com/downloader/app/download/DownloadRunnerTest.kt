@@ -75,9 +75,10 @@ class DownloadRunnerTest {
         }
     }
     private val deleted = mutableListOf<String>()
+    private var saves = 0
     private val storage = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(MediaStorage::class.java)) { _, method, arguments ->
         when (method.name) {
-            "save" -> stored("saved")
+            "save" -> stored("saved ${++saves}")
             "delete" -> deleted.add((arguments[0] as StoredMedia).uri).let { }
             else -> error(method.name)
         }
@@ -333,7 +334,7 @@ class DownloadRunnerTest {
         }
         runQueue(runner(broken)).join()
 
-        assertEquals(listOf("saved"), deleted)
+        assertEquals(listOf("saved 1"), deleted)
         assertEquals(DownloadError.STORAGE_FULL, downloads.get(1)?.error)
     }
 }

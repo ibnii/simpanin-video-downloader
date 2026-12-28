@@ -75,7 +75,7 @@ internal class PineDramaApi(private val http: OkHttpClient) {
         path: String,
         query: Map<String, String> = emptyMap(),
         body: RequestBody? = null,
-    ): JsonObject = withContext(Dispatchers.IO) {
+    ): JsonObject {
         val url = "https://api.tiktokv.com/$path".toHttpUrl().newBuilder().apply {
             (COMMON_QUERY + query).forEach { (key, value) -> addQueryParameter(key, value) }
         }.build()
@@ -84,15 +84,17 @@ internal class PineDramaApi(private val http: OkHttpClient) {
             .header("Accept", "application/json")
             .apply { if (body != null) post(body) }
             .build()
-        retryWhenRefused(listOf(1_000, 2_000, 4_000)) {
-            http.newCall(request).await().use { response ->
-                if (!response.isSuccessful) throw DownloadException(errorForStatus(response.code), "HTTP ${response.code}")
-                val json = parseObject(response.text())
-                    ?: throw DownloadException(DownloadError.RATE_LIMITED, "Empty answer from $path")
-                when (val status = json.int("status_code") ?: 0) {
-                    0 -> json
-                    8 -> throw DownloadException(DownloadError.LOGIN_REQUIRED, "status $status")
-                    else -> throw DownloadException(DownloadError.NOT_FOUND, "status $status ${json.string("status_msg")}")
+        return retryWhenRefused(listOf(1_000, 2_000, 4_000)) {
+            withContext(Dispatchers.IO) {
+                http.newCall(request).await().use { response ->
+                    if (!response.isSuccessful) throw DownloadException(errorForStatus(response.code), "HTTP ${response.code}")
+                    val json = parseObject(response.text())
+                        ?: throw DownloadException(DownloadError.RATE_LIMITED, "Empty answer from $path")
+                    when (val status = json.int("status_code") ?: 0) {
+                        0 -> json
+                        8 -> throw DownloadException(DownloadError.LOGIN_REQUIRED, "status $status")
+                        else -> throw DownloadException(DownloadError.NOT_FOUND, "status $status ${json.string("status_msg")}")
+                    }
                 }
             }
         }

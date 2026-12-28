@@ -19,7 +19,10 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import java.io.IOException
 
-private val Context.playbackDataStore: DataStore<Preferences> by preferencesDataStore(name = "playback")
+private val Context.playbackDataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "playback",
+    corruptionHandler = startOverWhenCorrupt,
+)
 
 class DataStorePlaybackStore internal constructor(private val dataStore: DataStore<Preferences>) : PlaybackStore {
 

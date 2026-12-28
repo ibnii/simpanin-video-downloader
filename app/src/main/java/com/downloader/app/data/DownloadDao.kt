@@ -113,6 +113,17 @@ interface DownloadDao {
         extension: String,
     ): Int
 
+    @Query("DELETE FROM downloads WHERE mediaUri = :uri AND id != :id")
+    suspend fun deleteOthersAt(uri: String, id: Long): Int
+
+    @Query(
+        """
+        DELETE FROM downloads WHERE mediaUri IS NOT NULL
+            AND id NOT IN (SELECT MAX(id) FROM downloads WHERE mediaUri IS NOT NULL GROUP BY mediaUri)
+        """,
+    )
+    suspend fun deleteOlderOfSameFile(): Int
+
     @Query("DELETE FROM downloads WHERE id = :id")
     suspend fun delete(id: Long): Int
 }

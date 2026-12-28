@@ -48,6 +48,29 @@ fun buildDramaPages(records: List<DownloadRecord>, platform: Platform, folder: S
     }
 }
 
+private fun DramaPage.holds(episode: Int): Boolean = when (this) {
+    is DramaPage.Watch -> number == episode
+    is DramaPage.Gap -> episode >= first && (last == null || episode <= last)
+}
+
+/**
+ * The page to start on for the download [id] of episode [number]. That may be a newer copy of the same episode, or the
+ * page that offers to download it again if its file is gone. Null if nothing is left of it.
+ */
+fun pageToOpen(pages: List<DramaPage>, id: Long, number: Int?): DramaPage? =
+    pages.firstOrNull { it is DramaPage.Watch && it.record.id == id }
+        ?: number?.let { episode -> pages.firstOrNull { it.holds(episode) } }
+
+/** Index of the page that has the episode of [left] now, or null if [left] is still there or its episode is unknown. */
+fun indexInstead(pages: List<DramaPage>, left: DramaPage): Int? {
+    if (pages.any { it.key == left.key }) return null
+    val episode = when (left) {
+        is DramaPage.Watch -> left.number
+        is DramaPage.Gap -> left.first
+    } ?: return null
+    return pages.indexOfFirst { it.holds(episode) }.takeIf { it >= 0 }
+}
+
 private val DownloadRecord.isWatchable get() = status == DownloadStatus.DONE && media != null
 
 /**

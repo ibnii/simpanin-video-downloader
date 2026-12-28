@@ -20,6 +20,7 @@ import com.downloader.app.data.RoomDownloadRepository
 import com.downloader.app.download.DownloadManager
 import com.downloader.app.download.DownloadRunner
 import com.downloader.app.download.DownloadWorker
+import com.downloader.app.download.Library
 import com.downloader.app.download.LibraryMover
 import com.downloader.app.download.LinkQueue
 import com.downloader.app.extractor.LinkExpander
@@ -65,8 +66,11 @@ class AppContainer(context: Context) {
 
     val settings: SettingsRepository = DataStoreSettingsRepository(context)
     val playback: PlaybackStore = DataStorePlaybackStore(context)
-    val downloads: DownloadRepository = RoomDownloadRepository(AppDatabase.create(context))
-    val storage: MediaStorage = AndroidMediaStorage(context) { settings.settings.first().downloadFolder }
+    private val records = RoomDownloadRepository(AppDatabase.create(context))
+    val downloads: DownloadRepository = records
+    private val files = AndroidMediaStorage(context) { settings.settings.first().downloadFolder }
+    val storage: MediaStorage = files
+    val library = Library(scope, downloads, storage)
     val statuses: WhatsAppStatusSource = SafWhatsAppStatusSource(context)
     val engine = YtDlpEngine(context, http, mayUpdateByItself = ::mayUseLargeDownloads)
 
@@ -90,6 +94,12 @@ class AppContainer(context: Context) {
     val ready = scope.launch {
         deleteLeftovers()
         downloads.requeueInterrupted()
+        records.deleteOlderOfSameFile()
+    }
+
+    init {
+        // Not part of [ready], because looking through every folder can take a while and new files are safe from it.
+        scope.launch { files.deleteLeftovers() }
     }
 
     val links = LinkQueue(scope, settings, ::resolve, manager::enqueue, manager::replace)

@@ -31,6 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -130,6 +131,16 @@ internal fun DramaContent(
     var wantsLandscape by rememberSaveable { mutableStateOf(false) }
     val landscape = staysLandscape(wantsLandscape, playback.aspect)
 
+    val shown = remember { arrayOf(pages) }
+    SideEffect {
+        val previous = shown[0]
+        if (previous !== pages) {
+            shown[0] = pages
+            // Files deleted outside the app join neighbouring pages, so the same index may be a later episode by now.
+            val index = previous.getOrNull(pager.currentPage)?.let { indexInstead(pages, it) }
+            if (index != null && index != pager.currentPage) pager.requestScrollToPage(index)
+        }
+    }
     LaunchedEffect(landscape) { actions.turn(landscape) }
     BackHandler(landscape) { wantsLandscape = false }
     LaunchedEffect(pager) {

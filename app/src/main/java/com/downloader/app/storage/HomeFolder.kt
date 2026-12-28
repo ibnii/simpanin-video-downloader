@@ -35,6 +35,10 @@ internal class HomeFolder(private val context: Context) : FileFolder(context) {
 
     override fun isReachable(): Boolean = hasAccess()
 
+    override suspend fun deleteLeftovers() {
+        if (hasAccess()) cleanUpEach(listOf(root(), File(root(), PRIVATE_NAME)), ::deleteLeftoversBelow)
+    }
+
     companion object {
         private const val NAME = "Simpanin"
         private const val PRIVATE_NAME = "Pribadi"

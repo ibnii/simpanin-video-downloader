@@ -69,6 +69,7 @@ fun StatusScreen(
                     statusSource = container.statuses,
                     settingsRepository = container.settings,
                     enqueuer = StatusEnqueuer { specs -> container.manager.enqueue(specs) },
+                    downloads = container.library.records,
                 )
             }
         },
@@ -215,6 +216,7 @@ private fun StatusContent(
                             StatusGrid(
                                 items = state.visibleItems,
                                 selectedUris = state.selectedUris,
+                                savedUris = state.savedUris,
                                 isSelectionMode = state.isSelectionMode,
                                 onItemClick = onItemClick,
                                 onItemLongClick = onItemLongClick,
@@ -237,6 +239,7 @@ private fun StatusContent(
     state.previewItem?.let { item ->
         StatusPreviewDialog(
             item = item,
+            isSaved = item.uri in state.savedUris,
             isSaving = state.isSaving,
             onSave = onSavePreview,
             onDismiss = onDismissPreview,
@@ -412,6 +415,7 @@ private fun StatusContentSelectionPreview() {
                 selectedAccount = WhatsAppAccount.PERSONAL,
                 hasAccess = true,
                 items = sampleItems,
+                savedUris = setOf("content://status/2", "content://status/3"),
                 selectedUris = setOf("content://status/1", "content://status/2"),
                 isSelectionMode = true,
                 hasLoaded = true,

@@ -1,11 +1,13 @@
 package com.downloader.app.extractor.ytdlp
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.os.Process
 import android.util.Log
 import androidx.core.content.edit
 import com.downloader.app.core.DownloadException
 import com.yausername.ffmpeg.FFmpeg
+import com.yausername.youtubedl_android.R as LibraryR
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLException
 import com.yausername.youtubedl_android.YoutubeDLRequest
@@ -42,6 +44,7 @@ class YtDlpEngine(
 
     /** Where youtubedl-android keeps the version it reports. */
     private val libraryPreferences = context.getSharedPreferences("youtubedl-android", Context.MODE_PRIVATE)
+    private val program = File(context.noBackupFilesDir, "youtubedl-android/yt-dlp/yt-dlp")
     private val plugins = File(context.filesDir, "ytdlp-plugins")
     private val updater = YtDlpUpdater(http, File(context.noBackupFilesDir, "ytdlp-update"))
 
@@ -105,7 +108,6 @@ class YtDlpEngine(
     private suspend fun installDownloaded() = withContext(Dispatchers.IO) {
         val new = downloaded ?: return@withContext
         if (running > 0) return@withContext
-        val program = File(context.noBackupFilesDir, "youtubedl-android/yt-dlp/yt-dlp")
         // Both are in the same storage, so this replaces the program in one step.
         if (!new.file.renameTo(program)) {
             downloaded = null
@@ -209,6 +211,8 @@ class YtDlpEngine(
 
     private suspend fun initialize() = withContext(Dispatchers.IO) {
         if (initialized) return@withContext
+        val bundledSize = context.resources.openRawResource(LibraryR.raw.ytdlp).use { it.available() }
+        forgetLostUpdate(program, bundledSize.toLong(), libraryPreferences, preferences)
         YoutubeDL.getInstance().init(context)
         FFmpeg.getInstance().init(context)
         plugins.deleteRecursively()
@@ -227,10 +231,28 @@ class YtDlpEngine(
     }
 
     private companion object {
-        const val KEY_VERSION = "dlpVersion"
-        const val KEY_VERSION_NAME = "dlpVersionName"
-        const val KEY_CHECKED_AT = "checked_at"
         const val CHECK_INTERVAL = 2 * 24 * 60 * 60_000L
+    }
+}
+
+private const val KEY_VERSION = "dlpVersion"
+private const val KEY_VERSION_NAME = "dlpVersionName"
+private const val KEY_CHECKED_AT = "checked_at"
+
+/**
+ * A phone move can keep the noted version but lose [program]. youtubedl-android then unpacks its old bundled one and goes
+ * on reporting the noted version. The bundled program has no version of its own to compare, but its size gives it away,
+ * also where this has already happened. Without a noted version the next link updates it.
+ */
+internal fun forgetLostUpdate(program: File, bundledSize: Long, versions: SharedPreferences, checks: SharedPreferences) {
+    if (!versions.contains(KEY_VERSION)) return
+    val size = program.length()
+    if (size != 0L && size != bundledSize) return
+    // The version goes last: as long as it is there, an interrupted attempt is repeated at the next start.
+    checks.edit(commit = true) { remove(KEY_CHECKED_AT) }
+    versions.edit(commit = true) {
+        remove(KEY_VERSION)
+        remove(KEY_VERSION_NAME)
     }
 }
 

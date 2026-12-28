@@ -1,6 +1,9 @@
 package com.downloader.app.whatsapp
 
+import android.os.Build
 import com.downloader.app.core.MediaKind
+import com.downloader.app.core.StatusItem
+import com.downloader.app.core.WhatsAppAccount
 import java.util.Locale
 
 internal const val EXTERNAL_STORAGE_AUTHORITY = "com.android.externalstorage.documents"
@@ -23,6 +26,18 @@ internal fun matchesStatusDocumentId(
     }
     return treeDocumentId.equals(statusDocumentId(statusPath), ignoreCase = true)
 }
+
+/** The folder WhatsApp uses on this version of Android. */
+internal fun currentStatusPath(account: WhatsAppAccount, sdk: Int): String =
+    if (sdk < Build.VERSION_CODES.R) account.oldStatusPath else account.statusPath
+
+internal fun isStatusFolder(authority: String?, treeDocumentId: String?, account: WhatsAppAccount): Boolean =
+    matchesStatusDocumentId(authority, treeDocumentId, account.statusPath) ||
+        matchesStatusDocumentId(authority, treeDocumentId, account.oldStatusPath)
+
+/** Newest first. A status that was copied to the other folder appears once. */
+internal fun mergeStatuses(folders: List<List<StatusItem>>): List<StatusItem> =
+    folders.flatten().sortedByDescending { it.modifiedAt }.distinctBy { it.name }
 
 internal fun resolveStatusMediaKind(mimeType: String?, fileName: String?): MediaKind? {
     val trimmedName = fileName?.trim()

@@ -37,5 +37,13 @@ interface MediaStorage {
      * reached to find out, such as after its folder was closed off.
      */
     suspend fun delete(media: StoredMedia)
+
+    /** Also false for a file that is out of reach. */
     suspend fun exists(media: StoredMedia): Boolean
+
+    /**
+     * Whether the user deleted the file outside the app, or put it in the trash of the gallery. False while it is out
+     * of reach, such as after its folder was closed off or its SD card was taken out: it may still be there.
+     */
+    suspend fun isGone(media: StoredMedia): Boolean
 }

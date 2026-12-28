@@ -1,6 +1,7 @@
 package com.downloader.app.whatsapp
 
 import com.downloader.app.core.MediaKind
+import com.downloader.app.core.StatusItem
 import com.downloader.app.core.WhatsAppAccount
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -93,6 +94,40 @@ class WhatsAppHelpersTest {
                 statusPath = path,
             ),
         )
+    }
+
+    @Test
+    fun currentStatusPath_usesOldFolderUpToAndroid10() {
+        assertEquals("WhatsApp/Media/.Statuses", currentStatusPath(WhatsAppAccount.PERSONAL, 29))
+        assertEquals("WhatsApp Business/Media/.Statuses", currentStatusPath(WhatsAppAccount.BUSINESS, 29))
+        assertEquals(
+            "Android/media/com.whatsapp/WhatsApp/Media/.Statuses",
+            currentStatusPath(WhatsAppAccount.PERSONAL, 30),
+        )
+    }
+
+    @Test
+    fun isStatusFolder_acceptsBothFoldersOfTheAccountOnly() {
+        val account = WhatsAppAccount.PERSONAL
+        assertTrue(isStatusFolder(EXTERNAL_STORAGE_AUTHORITY, "primary:${account.statusPath}", account))
+        assertTrue(isStatusFolder(EXTERNAL_STORAGE_AUTHORITY, "primary:${account.oldStatusPath}", account))
+        assertFalse(isStatusFolder(EXTERNAL_STORAGE_AUTHORITY, "primary:${WhatsAppAccount.BUSINESS.oldStatusPath}", account))
+        assertFalse(isStatusFolder(EXTERNAL_STORAGE_AUTHORITY, "primary:WhatsApp/Media", account))
+        assertFalse(isStatusFolder(EXTERNAL_STORAGE_AUTHORITY, null, account))
+    }
+
+    @Test
+    fun mergeStatuses_sortsNewestFirstAndShowsEachNameOnce() {
+        fun item(folder: String, name: String, modifiedAt: Long) =
+            StatusItem("content://$folder/$name", name, MediaKind.IMAGE, modifiedAt, 1L)
+        val old = listOf(item("old", "a.jpg", 10L), item("old", "b.jpg", 40L))
+        val new = listOf(item("new", "a.jpg", 30L), item("new", "c.jpg", 20L))
+
+        assertEquals(
+            listOf("content://old/b.jpg", "content://new/a.jpg", "content://new/c.jpg"),
+            mergeStatuses(listOf(old, new)).map { it.uri },
+        )
+        assertEquals(new, mergeStatuses(listOf(emptyList(), new)))
     }
 
     @Test

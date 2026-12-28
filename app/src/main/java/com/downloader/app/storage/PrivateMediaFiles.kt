@@ -25,6 +25,9 @@ internal class PrivateMediaFiles(private val context: Context) : FileFolder(cont
         else -> null
     }?.let { File(it, MEDIA_DIR_NAME) }
 
+    override suspend fun deleteLeftovers() =
+        cleanUpEach(listOf(EXTERNAL_PATH_NAME, INTERNAL_PATH_NAME)) { name -> rootNamed(name)?.let { deleteLeftoversBelow(it) } }
+
     private companion object {
         const val MEDIA_DIR_NAME = "media"
         const val EXTERNAL_PATH_NAME = "external_media"

@@ -146,8 +146,95 @@ class HomeViewModelTest {
         val viewModel = viewModel { awaitCancellation() }
         viewModel.submit("https://youtu.be/abc")
         viewModel.submit("https://youtu.be/abc")
-        assertEquals("Link ini sudah ada di antrean.", viewModel.state.value.pendingMessage)
+        assertEquals(REPEATED, viewModel.state.value.pendingMessage)
         assertEquals(1, links.pending.value.size)
+    }
+
+    @Test
+    fun repeatedLinkOpensItsClosedPickerAgain() = runTest(dispatcher) {
+        val viewModel = viewModel(resolve = ::drama)
+        viewModel.submit(DRAMA)
+        settle()
+        viewModel.closeChoice()
+
+        viewModel.submit(DRAMA)
+        settle()
+        assertEquals(links.pending.value.single().id, viewModel.state.value.choice?.linkId)
+        assertNull(viewModel.state.value.pendingMessage)
+    }
+
+    @Test
+    fun fullAddressOpensThePickerOfItsShortLink() = runTest(dispatcher) {
+        val viewModel = viewModel { drama(it).copy(sourceUrl = DRAMA) }
+        viewModel.submit("https://vt.tiktok.com/ZSabc/")
+        settle()
+        viewModel.closeChoice()
+
+        // "Tambah" on the page of a drama sends the address its downloads keep.
+        viewModel.submit(DRAMA)
+        settle()
+        assertEquals(links.pending.value.single().id, viewModel.state.value.choice?.linkId)
+        assertNull(viewModel.state.value.pendingMessage)
+    }
+
+    @Test
+    fun repeatedLinkOpensItsPickerWhileOthersWait() = runTest(dispatcher) {
+        val viewModel = viewModel { if (it.platform == Platform.FREEREELS) drama(it) else sampleVideo(it) }
+        viewModel.submit(DRAMA)
+        viewModel.submit("https://youtu.be/abc")
+        settle()
+        assertNull(viewModel.state.value.choice)
+
+        viewModel.submit(DRAMA)
+        settle()
+        assertTrue(viewModel.state.value.choice?.media is ResolvedMedia.Series)
+        assertNull(viewModel.state.value.pendingMessage)
+        assertEquals(2, links.pending.value.size)
+    }
+
+    @Test
+    fun repeatedLinkLeavesAnotherPickerOpen() = runTest(dispatcher) {
+        val viewModel = viewModel { if (it.platform == Platform.INSTAGRAM) album(it) else sampleVideo(it) }
+        viewModel.submit(ALBUM)
+        settle()
+        viewModel.toggleItem(1)
+        val open = viewModel.state.value.choice
+        assertNotNull(open)
+        viewModel.submit("https://youtu.be/abc")
+        settle()
+
+        viewModel.submit("https://youtu.be/abc")
+        settle()
+        assertEquals(open, viewModel.state.value.choice)
+        assertEquals(REPEATED, viewModel.state.value.pendingMessage)
+    }
+
+    @Test
+    fun repeatedLinkLeavesTheQualitySheetOpen() = runTest(dispatcher) {
+        val viewModel = viewModel(resolve = ::drama)
+        viewModel.submit(DRAMA)
+        settle()
+        viewModel.closeChoice()
+        viewModel.openQuality(7)
+
+        viewModel.submit(DRAMA)
+        settle()
+        assertNull(viewModel.state.value.choice)
+        assertEquals(7L, viewModel.state.value.qualityOf)
+        assertEquals(REPEATED, viewModel.state.value.pendingMessage)
+    }
+
+    @Test
+    fun repeatedLinkKeepsTheSelectionInItsOpenPicker() = runTest(dispatcher) {
+        val viewModel = viewModel(resolve = ::album)
+        viewModel.submit(ALBUM)
+        settle()
+        viewModel.toggleItem(1)
+
+        viewModel.submit(ALBUM)
+        settle()
+        assertEquals(setOf(0, 2), viewModel.state.value.choice?.selectedIndices)
+        assertNull(viewModel.state.value.pendingMessage)
     }
 
     @Test
@@ -232,7 +319,7 @@ class HomeViewModelTest {
 
     private fun TestScope.openDrama(): HomeViewModel {
         val viewModel = viewModel(resolve = ::drama)
-        viewModel.submit("https://m.mydramawave.com/free-app/share/episode/d")
+        viewModel.submit(DRAMA)
         settle()
         viewModel.enqueueEpisodes((viewModel.state.value.choice!!.media as ResolvedMedia.Series).episodes)
         settle()
@@ -256,5 +343,7 @@ class HomeViewModelTest {
 
     private companion object {
         const val ALBUM = "https://www.instagram.com/p/abc/"
+        const val DRAMA = "https://m.mydramawave.com/free-app/share/episode/d"
+        const val REPEATED = "Link ini sudah ada di antrean."
     }
 }

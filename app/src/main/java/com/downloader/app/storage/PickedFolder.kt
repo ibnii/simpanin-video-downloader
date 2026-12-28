@@ -14,7 +14,6 @@ import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
-import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
@@ -74,18 +73,34 @@ internal class PickedFolder(private val context: Context) : MediaPlace {
             subFolders(meta).fold(rootOf(Uri.parse(tree))) { parent, name -> findFolder(parent, name) ?: create(parent, Document.MIME_TYPE_DIR, name) }
         }
         // Hidden until it is complete, so the gallery never shows half a video.
-        var file = create(folder, PART_MIME_TYPE, ".${UUID.randomUUID()}.part")
+        var file = create(folder, PART_MIME_TYPE, PartNames.next())
         try {
             val sizeBytes = resolver.openOutputStream(file, "w")?.use { writer(it) }
                 ?: throw IOException("Failed to open output stream for $file")
-            val name = formatFileName(sanitizeFileName(meta.fileName), MediaMimeTypes.normalizeExtension(meta.extension))
-            // Android adds a number when the name is taken.
-            file = nameLock.withLock { DocumentsContract.renameDocument(resolver, file, name) } ?: throw IOException("Failed to name $file")
+            file = nameLock.withLock { rename(file, folder, meta) }
             return StoredMedia(file.toString(), inGallery = true, sizeBytes, mimeType, meta)
         } catch (e: Throwable) {
             withContext(NonCancellable) { deleteQuietly(file) }
             throw e
         }
+    }
+
+    /** Android adds a number when the name is taken, but only up to a limit. */
+    private fun rename(file: Uri, folder: Uri, meta: MediaMeta): Uri {
+        val baseName = sanitizeFileName(meta.fileName)
+        val extension = MediaMimeTypes.normalizeExtension(meta.extension)
+        val name = formatFileName(baseName, extension)
+        val refusal = try {
+            DocumentsContract.renameDocument(resolver, file, name)?.let { return it }
+            IOException("Failed to name $file")
+        } catch (e: FileNotFoundException) {
+            e
+        }
+        val names = childrenOf(folder).map { it.name }
+        // Android reports a file or folder that disappeared in the same way.
+        if (names.none { it.equals(name, ignoreCase = true) }) throw refusal
+        val freeName = formatFileName(baseName, extension, freeNumber(baseName, extension, names))
+        return DocumentsContract.renameDocument(resolver, file, freeName) ?: throw refusal
     }
 
     override fun openInputStream(uriString: String): InputStream =
@@ -108,11 +123,44 @@ internal class PickedFolder(private val context: Context) : MediaPlace {
     }
 
     override fun exists(uriString: String): Boolean = try {
-        resolver.query(Uri.parse(uriString), arrayOf(Document.COLUMN_DOCUMENT_ID), null, null, null)?.use { it.moveToFirst() } ?: false
+        resolver.query(Uri.parse(uriString), arrayOf(Document.COLUMN_DOCUMENT_ID), null, null)?.use { it.moveToFirst() } ?: false
     } catch (e: CancellationException) {
         throw e
     } catch (_: Exception) {
         false
+    }
+
+    override fun isGone(uriString: String): Boolean {
+        val uri = Uri.parse(uriString)
+        return isMissing(uri) && isReachable(uri)
+    }
+
+    private fun isMissing(uri: Uri): Boolean {
+        // Unlike the resolver, a client does not answer with null as well when the provider itself is out of order.
+        val client = resolver.acquireUnstableContentProviderClient(uri) ?: return false
+        return try {
+            client.use { it.query(uri, arrayOf(Document.COLUMN_DOCUMENT_ID), null, null)?.use { cursor -> !cursor.moveToFirst() } ?: true }
+        } catch (e: IllegalArgumentException) {
+            // Android fails to check that a deleted file is in the folder. Without its SD card the message is another one.
+            e.message?.contains("Missing file for") == true
+        }
+    }
+
+    override suspend fun deleteLeftovers() {
+        val trees = resolver.persistedUriPermissions
+            .filter { it.isWritePermission && isDocument(it.uri) && DocumentsContract.isTreeUri(it.uri) }
+        cleanUpEach(trees.map { rootOf(it.uri) }) { root ->
+            // The user may have picked a folder full of other things, so only the app's own folders are opened.
+            val platforms = childrenOf(root).filter { child -> child.isFolder && PLATFORM_FOLDERS.any { it.equals(child.name, ignoreCase = true) } }
+            cleanUpEach(platforms) { platform -> cleanUpEach(deleteLeftoversIn(platform)) { deleteLeftoversIn(it) } }
+        }
+    }
+
+    /** Returns the folders in [folder]. */
+    private fun deleteLeftoversIn(folder: Child): List<Child> {
+        val (leftovers, others) = childrenOf(folder.uri).partition { PartNames.isLeftover(it.name) }
+        leftovers.forEach { deleteQuietly(it.uri) }
+        return others.filter { it.isFolder }
     }
 
     private fun rootOf(tree: Uri): Uri =
@@ -121,15 +169,28 @@ internal class PickedFolder(private val context: Context) : MediaPlace {
     private fun create(parent: Uri, mimeType: String, name: String): Uri =
         DocumentsContract.createDocument(resolver, parent, mimeType, name) ?: throw IOException("Failed to create $name in $parent")
 
-    private fun findFolder(parent: Uri, name: String): Uri? {
+    // The phone's storage ignores case, so "Cinta" and "cinta" are one folder.
+    private fun findFolder(parent: Uri, name: String): Uri? =
+        childrenOf(parent).firstOrNull { it.isFolder && it.name.equals(name, ignoreCase = true) }?.uri
+
+    private class Child(val uri: Uri, val name: String, val isFolder: Boolean) {
+        override fun toString() = uri.toString()
+    }
+
+    private fun childrenOf(parent: Uri): List<Child> {
         val children = DocumentsContract.buildChildDocumentsUriUsingTree(parent, DocumentsContract.getDocumentId(parent))
         val columns = arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE)
-        return resolver.query(children, columns, null, null, null)?.use { cursor ->
-            // The phone's storage ignores case, so "Cinta" and "cinta" are one folder.
+        return resolver.query(children, columns, null, null)?.use { cursor ->
             generateSequence { cursor.takeIf { it.moveToNext() } }
-                .firstOrNull { it.getString(2) == Document.MIME_TYPE_DIR && it.getString(1).equals(name, ignoreCase = true) }
-                ?.let { DocumentsContract.buildDocumentUriUsingTree(parent, it.getString(0)) }
-        }
+                .map {
+                    Child(
+                        uri = DocumentsContract.buildDocumentUriUsingTree(parent, it.getString(0)),
+                        name = it.getString(1).orEmpty(),
+                        isFolder = it.getString(2) == Document.MIME_TYPE_DIR,
+                    )
+                }
+                .toList()
+        }.orEmpty()
     }
 
     companion object {

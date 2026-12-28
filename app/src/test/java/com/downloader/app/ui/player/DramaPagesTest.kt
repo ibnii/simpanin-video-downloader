@@ -71,6 +71,54 @@ class DramaPagesTest {
     fun `a drama with the same title on another platform is left out`() =
         assertEquals(listOf("watch:1", "gap:2"), keys(episode(1), episode(2, platform = Platform.FREEREELS)))
 
+    private fun pages(vararg numbers: Int) = buildDramaPages(numbers.map { episode(it) }, Platform.PINEDRAMA, "Drama")
+
+    @Test
+    fun `opens the page of the chosen download`() =
+        assertEquals("watch:2", pageToOpen(pages(1, 2, 3), id = 2, number = 2)?.key)
+
+    @Test
+    fun `opens the newer copy of an episode downloaded twice`() {
+        val pages = buildDramaPages(listOf(episode(1), episode(2), episode(2, id = 9)), Platform.PINEDRAMA, "Drama")
+        assertEquals("watch:9", pageToOpen(pages, id = 2, number = 2)?.key)
+    }
+
+    @Test
+    fun `an episode whose file is gone opens where it can be downloaded again`() {
+        assertEquals("gap:2", pageToOpen(pages(1, 3), id = 2, number = 2)?.key)
+        assertEquals("gap:2", pageToOpen(pages(1, 5), id = 4, number = 4)?.key)
+        assertEquals("gap:3", pageToOpen(pages(1, 2), id = 8, number = 8)?.key)
+    }
+
+    @Test
+    fun `nothing opens without the episode`() {
+        assertNull(pageToOpen(pages(), id = 1, number = 1))
+        assertNull(pageToOpen(pages(1, 2), id = 7, number = null))
+    }
+
+    @Test
+    fun `a page that is still there keeps its place`() =
+        assertNull(indexInstead(pages(1, 3, 4), DramaPage.Watch(episode(3), 3)))
+
+    @Test
+    fun `an episode deleted next to missing ones stays on its own page`() {
+        // Was 1, 2 to 4 missing, 5, 6. The index of episode 5 now belongs to episode 6.
+        assertEquals(1, indexInstead(pages(1, 6), DramaPage.Watch(episode(5), 5)))
+        assertEquals(1, indexInstead(pages(1), DramaPage.Watch(episode(5), 5)))
+    }
+
+    @Test
+    fun `a missing page follows its episode into the page before it`() =
+        assertEquals(1, indexInstead(pages(1, 6), DramaPage.Gap(3, 5, null)))
+
+    @Test
+    fun `a finished download takes the place of its missing page`() =
+        assertEquals(1, indexInstead(pages(1, 2, 6), DramaPage.Gap(2, 5, null)))
+
+    @Test
+    fun `a deleted file without a number has no page instead`() =
+        assertNull(indexInstead(pages(1, 2), DramaPage.Watch(episode(7), null)))
+
     @Test
     fun `continues with the first episode on the phone that is not watched yet`() {
         val episodes = listOf(episode(1), episode(2), episode(6))

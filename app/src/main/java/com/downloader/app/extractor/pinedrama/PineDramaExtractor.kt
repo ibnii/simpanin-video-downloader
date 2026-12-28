@@ -9,6 +9,7 @@ import com.downloader.app.core.ParsedLink
 import com.downloader.app.core.Platform
 import com.downloader.app.core.ResolvedMedia
 import com.downloader.app.extractor.downloadTo
+import com.downloader.app.extractor.retryDownloadWhenRefused
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import okhttp3.OkHttpClient
@@ -42,22 +43,33 @@ class PineDramaExtractor(private val http: OkHttpClient, private val preferredHe
 
     override suspend fun download(spec: DownloadSpec, workDir: File, onProgress: (Int?) -> Unit): File {
         val (collectionId, videoId) = spec.selector.split(':', limit = 2)
+        return retryDownloadWhenRefused(prepare = { playUrls(collectionId, videoId) }) { urls ->
+            downloadFirst(urls, File(workDir, "episode.mp4"), onProgress)
+        }
+    }
+
+    private suspend fun playUrls(collectionId: String, videoId: String): List<String> {
         // Free periods end without notice, so access is checked again right before downloading.
         val episode = panel(collectionId, PANEL_MAX_AGE).firstOrNull { it.videoId == videoId }
             ?: throw DownloadException(DownloadError.NOT_FOUND, "Episode $videoId is gone")
         if (!episode.isDownloadable) throw DownloadException(DownloadError.EPISODE_LOCKED, "Episode ${episode.number}")
 
-        val urls = api.video(videoId)?.playUrls(preferredHeight()).orEmpty()
-        var failure = DownloadException(DownloadError.NOT_FOUND, "No stream for $videoId")
+        return api.video(videoId)?.playUrls(preferredHeight()).orEmpty()
+            .ifEmpty { throw DownloadException(DownloadError.NOT_FOUND, "No stream for $videoId") }
+    }
+
+    private suspend fun downloadFirst(urls: List<String>, target: File, onProgress: (Int?) -> Unit): File {
+        var failure: DownloadException? = null
         for (url in urls) {
             try {
-                return http.downloadTo(url, PINEDRAMA_USER_AGENT, onProgress) { File(workDir, "episode.mp4") }
+                return http.downloadTo(url, PINEDRAMA_USER_AGENT, onProgress) { target }
             } catch (e: DownloadException) {
                 if (e.error == DownloadError.STORAGE_FULL) throw e
-                failure = e
+                // A refusal may be over in a moment, so it says more than what went wrong elsewhere.
+                if (failure?.error != DownloadError.RATE_LIMITED) failure = e
             }
         }
-        throw failure
+        throw checkNotNull(failure)
     }
 
     private suspend fun panel(collectionId: String, maxAgeMillis: Long): List<Episode> = panelLock.withLock {

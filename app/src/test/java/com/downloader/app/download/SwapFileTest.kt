@@ -45,6 +45,7 @@ class SwapFileTest {
         override suspend fun copy(media: StoredMedia, toGallery: Boolean) = error("Unused")
         override suspend fun isInCurrentFolder(media: StoredMedia) = error("Unused")
         override suspend fun exists(media: StoredMedia) = isStorageReachable && media.uri in present
+        override suspend fun isGone(media: StoredMedia) = error("Unused")
     }
 
     private suspend fun swap() = swapFile(repository, storage, 1, stored("original"), stored("copy", inGallery = false))

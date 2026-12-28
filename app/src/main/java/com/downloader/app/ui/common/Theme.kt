@@ -28,19 +28,18 @@ data class AppColors(
     val navigationBorder: Color,
     val control: Color,
     val controlBorder: Color,
-    val lockedControl: Color,
 )
 
 private val LightApp = AppColors(
     action = Color(0xFF1746D1), onAction = Color.White,
     navigationBar = Color.White, navigationBorder = Color.Transparent,
-    control = Color.White, controlBorder = Color(0xFF7A8596), lockedControl = Color(0xFFEEF1F7),
+    control = Color.White, controlBorder = Color(0xFF7A8596),
 )
 // A shadow does not show on a dark screen, so the bar gets an edge instead.
 private val DarkApp = AppColors(
     action = Color(0xFF79B8FF), onAction = Color(0xFF04254A),
     navigationBar = Color(0xFF212830), navigationBorder = Color(0xFF2D343D),
-    control = Color(0xFF1C232C), controlBorder = Color.Transparent, lockedControl = Color.Transparent,
+    control = Color(0xFF1C232C), controlBorder = Color.Transparent,
 )
 
 val LocalAppColors = staticCompositionLocalOf { LightApp }

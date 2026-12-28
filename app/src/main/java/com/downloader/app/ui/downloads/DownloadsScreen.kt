@@ -64,12 +64,14 @@ fun rememberDownloadsViewModel(container: AppContainer, showMessage: (String) ->
             initializer {
                 DownloadsViewModel(
                     repository = container.downloads,
+                    present = container.library.records,
                     storage = container.storage,
                     appScope = container.scope,
                     onCancel = container.manager::cancel,
                     onRetry = container.manager::retry,
                     onDelete = container.manager::delete,
                     onMove = container.manager::move,
+                    onFileMissing = container.library::check,
                 )
             }
         },

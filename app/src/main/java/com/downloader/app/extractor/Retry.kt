@@ -9,6 +9,27 @@ internal suspend fun <T> retryWhenRefused(delaysMillis: List<Long> = listOf(2_00
     retryOn(DownloadError.RATE_LIMITED, delaysMillis, block)
 
 /**
+ * Like [retryWhenRefused] for a download from an address that [prepare] looks up again for every attempt, counted from 0.
+ * [prepare] waits out its own refusals, so those are not tried again here.
+ */
+internal suspend fun <S, T> retryDownloadWhenRefused(
+    delaysMillis: List<Long> = listOf(2_000, 5_000),
+    prepare: suspend (attempt: Int) -> S,
+    download: suspend (S) -> T,
+): T {
+    var attempt = 0
+    while (true) {
+        val source = prepare(attempt)
+        try {
+            return download(source)
+        } catch (e: DownloadException) {
+            if (e.error != DownloadError.RATE_LIMITED || attempt == delaysMillis.size) throw e
+        }
+        delay(delaysMillis[attempt++])
+    }
+}
+
+/**
  * Waits long enough for WorkManager to notice that the network is gone. It then stops the work, which puts the
  * download back in the queue until there is a network again.
  */

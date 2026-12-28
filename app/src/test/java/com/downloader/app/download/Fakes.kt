@@ -49,6 +49,7 @@ class FakeDownloads : DownloadRepository {
 
     override suspend fun markDone(id: Long, media: StoredMedia) =
         change(id, DownloadStatus.RUNNING) { it.copy(status = DownloadStatus.DONE, media = media) }
+            .also { if (it) deleteOthersAt(media.uri, id) }
 
     override suspend fun markFailed(id: Long, error: DownloadError) =
         change(id, DownloadStatus.RUNNING) { it.copy(status = DownloadStatus.FAILED, error = error) }
@@ -68,10 +69,12 @@ class FakeDownloads : DownloadRepository {
     }
 
     override suspend fun updateMedia(id: Long, media: StoredMedia) {
-        change(id, DownloadStatus.DONE) { it.copy(media = media) }
+        if (change(id, DownloadStatus.DONE) { it.copy(media = media) }) deleteOthersAt(media.uri, id)
     }
 
     override suspend fun delete(id: Long) = all.update { list -> list.filter { it.id != id } }
+
+    private fun deleteOthersAt(uri: String, id: Long) = all.update { list -> list.filter { it.id == id || it.media?.uri != uri } }
 
     private fun change(id: Long, vararg from: DownloadStatus, edit: (DownloadRecord) -> DownloadRecord): Boolean {
         if (all.value.none { it.id == id && it.status in from }) return false

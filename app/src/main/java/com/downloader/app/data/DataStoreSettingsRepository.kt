@@ -24,6 +24,7 @@ import java.io.IOException
 
 private val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "settings",
+    corruptionHandler = startOverWhenCorrupt,
 )
 
 class DataStoreSettingsRepository internal constructor(

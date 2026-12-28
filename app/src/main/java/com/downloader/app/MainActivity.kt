@@ -49,6 +49,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        (application as DownloaderApp).container.library.check()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         readSharedText(intent)

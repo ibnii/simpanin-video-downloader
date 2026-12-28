@@ -7,6 +7,7 @@ import com.downloader.app.core.DownloadException
 import com.downloader.app.core.DownloadSpec
 import com.downloader.app.core.DownloadSpecs
 import com.downloader.app.core.Episode
+import com.downloader.app.core.ParsedLink
 import com.downloader.app.core.QualityOption
 import com.downloader.app.core.ResolvedMedia
 import com.downloader.app.core.SettingsRepository
@@ -104,8 +105,17 @@ class HomeViewModel(
                 else -> it.copy(isTyping = false, linkInput = "", inputError = null)
             }
         }
-        if (link != null && !links.add(link)) {
-            _state.update { it.copy(pendingMessage = "Link ini sudah ada di antrean.") }
+        if (link != null && !links.add(link)) openAgain(link)
+    }
+
+    /** Sending a link that waits for a choice asks for exactly that one, so other links in the list do not matter. */
+    private fun openAgain(link: ParsedLink) {
+        val waiting = links.pending.value.firstOrNull { it.isFor(link) && it.state is LinkState.Choosing }
+        val current = _state.value
+        when {
+            waiting != null && current.choice?.linkId == waiting.id -> Unit
+            waiting != null && current.choice == null && current.qualityOf == null -> openChoice(waiting.id)
+            else -> _state.update { it.copy(pendingMessage = "Link ini sudah ada di antrean.") }
         }
     }
 
@@ -124,7 +134,11 @@ class HomeViewModel(
             val toGallery = media.platform in current.galleryPlatforms
             val all = (media as? ResolvedMedia.Gallery)?.items?.indices?.toSet().orEmpty()
             val suggested = (media as? ResolvedMedia.Single)?.options?.preferred(current.preferredHeight(media.platform))
-            _state.update { it.copy(choice = HomeChoice(linkId, media, toGallery, all, suggested)) }
+            _state.update {
+                // Something else, or this same picker, can have opened while the settings were read.
+                if (it.choice != null || it.qualityOf != null) return@update it
+                it.copy(choice = HomeChoice(linkId, media, toGallery, all, suggested))
+            }
         }
     }
 

@@ -64,7 +64,7 @@ fun HomeScreen(
     val videos by container.links.videos.collectAsStateWithLifecycle()
     val settings by container.settings.settings.collectAsStateWithLifecycle(AppSettings())
     val overview by remember {
-        container.downloads.observeAll().map(::homeOverview).distinctUntilChanged().flowOn(Dispatchers.Default)
+        container.library.records.map(::homeOverview).distinctUntilChanged().flowOn(Dispatchers.Default)
     }.collectAsStateWithLifecycle(null)
     val context = LocalContext.current
 
@@ -96,7 +96,7 @@ fun HomeScreen(
     when (val media = choice?.media) {
         is ResolvedMedia.Series -> {
             val progress by remember(media.platform, media.collectionId) {
-                container.downloads.observeAll()
+                container.library.records
                     .map { episodeProgress(it, media.platform, media.collectionId) }
                     .distinctUntilChanged()
                     .flowOn(Dispatchers.Default)

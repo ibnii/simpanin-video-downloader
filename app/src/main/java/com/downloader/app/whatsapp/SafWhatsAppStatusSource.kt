@@ -3,6 +3,7 @@ package com.downloader.app.whatsapp
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.database.Cursor
 import android.net.Uri
 import android.os.Build
 import android.provider.DocumentsContract
@@ -38,7 +39,7 @@ class SafWhatsAppStatusSource(context: Context) : WhatsAppStatusSource {
     override fun accessIntent(account: WhatsAppAccount): Intent {
         val initialUri = DocumentsContract.buildDocumentUri(
             EXTERNAL_STORAGE_AUTHORITY,
-            statusDocumentId(account.statusPath),
+            statusDocumentId(currentStatusPath(account, Build.VERSION.SDK_INT)),
         )
         return Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
             addFlags(
@@ -61,81 +62,116 @@ class SafWhatsAppStatusSource(context: Context) : WhatsAppStatusSource {
         }
     }
 
-    override fun hasAccess(account: WhatsAppAccount): Boolean =
-        findPersistedTreeUri(account) != null
+    /**
+     * After an update from Android 10 WhatsApp moves its files, and may leave an empty folder behind. Access to that one
+     * does not count, or the screen would stay empty and never ask for the new one. On Android 10 the newer place
+     * counts as soon as it exists, because the user went there on purpose.
+     */
+    override fun hasAccess(account: WhatsAppAccount): Boolean {
+        val currentPath = currentStatusPath(account, Build.VERSION.SDK_INT)
+        return grantedTrees(account).any { tree ->
+            matchesStatusDocumentId(tree.authority, DocumentsContract.getTreeDocumentId(tree), currentPath) ||
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) hasStatuses(tree) else exists(tree)
+        }
+    }
 
     override suspend fun list(account: WhatsAppAccount): List<StatusItem> =
         withContext(Dispatchers.IO) {
-            val treeUri = findPersistedTreeUri(account) ?: return@withContext emptyList()
-            val treeDocumentId = try {
-                DocumentsContract.getTreeDocumentId(treeUri)
-            } catch (_: IllegalArgumentException) {
-                return@withContext emptyList()
-            }
-            val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, treeDocumentId)
-            val items = mutableListOf<StatusItem>()
-            try {
-                resolver.query(childrenUri, STATUS_PROJECTION, null, null, null)?.use { cursor ->
-                    val idCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
-                    val nameCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
-                    val mimeCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
-                    val modifiedCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
-                    val sizeCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
-
-                    while (cursor.moveToNext()) {
-                        coroutineContext.ensureActive()
-                        val documentId = if (idCol >= 0 && !cursor.isNull(idCol)) {
-                            cursor.getString(idCol)
-                        } else {
-                            continue
-                        }
-                        val name = if (nameCol >= 0 && !cursor.isNull(nameCol)) {
-                            cursor.getString(nameCol)
-                        } else {
-                            continue
-                        }
-                        if (name.isBlank()) continue
-
-                        val mimeType = if (mimeCol >= 0 && !cursor.isNull(mimeCol)) {
-                            cursor.getString(mimeCol)
-                        } else {
-                            null
-                        }
-                        val kind = resolveStatusMediaKind(mimeType, name) ?: continue
-                        val modifiedAt = if (modifiedCol >= 0 && !cursor.isNull(modifiedCol)) {
-                            cursor.getLong(modifiedCol)
-                        } else {
-                            0L
-                        }
-                        val sizeBytes = if (sizeCol >= 0 && !cursor.isNull(sizeCol)) {
-                            cursor.getLong(sizeCol)
-                        } else {
-                            0L
-                        }
-                        val itemUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, documentId)
-                        items += StatusItem(
-                            uri = itemUri.toString(),
-                            name = name,
-                            kind = kind,
-                            modifiedAt = modifiedAt,
-                            sizeBytes = sizeBytes,
-                        )
-                    }
-                }
-            } catch (_: SecurityException) {
-                return@withContext emptyList()
-            } catch (_: FileNotFoundException) {
-                return@withContext emptyList()
-            } catch (_: IllegalArgumentException) {
-                return@withContext emptyList()
-            }
-            items.sortedByDescending { it.modifiedAt }
+            mergeStatuses(grantedTrees(account).map { readFolder(it) })
         }
 
-    private fun findPersistedTreeUri(account: WhatsAppAccount): Uri? =
-        resolver.persistedUriPermissions.firstOrNull { permission ->
-            permission.isReadPermission && isMatchingStatusTreeUri(permission.uri, account)
-        }?.uri
+    /** Empty if the folder is gone or access to it was taken away. */
+    private suspend fun readFolder(treeUri: Uri): List<StatusItem> {
+        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(
+            treeUri,
+            DocumentsContract.getTreeDocumentId(treeUri),
+        )
+        val items = mutableListOf<StatusItem>()
+        try {
+            resolver.query(childrenUri, STATUS_PROJECTION, null, null, null)?.use { cursor ->
+                val idCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                val nameCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                val mimeCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
+                val modifiedCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+                val sizeCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
+
+                while (cursor.moveToNext()) {
+                    coroutineContext.ensureActive()
+                    val documentId = if (idCol >= 0 && !cursor.isNull(idCol)) {
+                        cursor.getString(idCol)
+                    } else {
+                        continue
+                    }
+                    val name = if (nameCol >= 0 && !cursor.isNull(nameCol)) {
+                        cursor.getString(nameCol)
+                    } else {
+                        continue
+                    }
+                    if (name.isBlank()) continue
+
+                    val mimeType = if (mimeCol >= 0 && !cursor.isNull(mimeCol)) {
+                        cursor.getString(mimeCol)
+                    } else {
+                        null
+                    }
+                    val kind = resolveStatusMediaKind(mimeType, name) ?: continue
+                    val modifiedAt = if (modifiedCol >= 0 && !cursor.isNull(modifiedCol)) {
+                        cursor.getLong(modifiedCol)
+                    } else {
+                        0L
+                    }
+                    val sizeBytes = if (sizeCol >= 0 && !cursor.isNull(sizeCol)) {
+                        cursor.getLong(sizeCol)
+                    } else {
+                        0L
+                    }
+                    val itemUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, documentId)
+                    items += StatusItem(
+                        uri = itemUri.toString(),
+                        name = name,
+                        kind = kind,
+                        modifiedAt = modifiedAt,
+                        sizeBytes = sizeBytes,
+                    )
+                }
+            }
+        } catch (_: SecurityException) {
+            return emptyList()
+        } catch (_: FileNotFoundException) {
+            return emptyList()
+        } catch (_: IllegalArgumentException) {
+            return emptyList()
+        }
+        return items
+    }
+
+    private fun grantedTrees(account: WhatsAppAccount): List<Uri> =
+        resolver.persistedUriPermissions
+            .filter { it.isReadPermission && isMatchingStatusTreeUri(it.uri, account) }
+            .map { it.uri }
+
+    private fun exists(treeUri: Uri): Boolean =
+        find(DocumentsContract.buildDocumentUriUsingTree(treeUri, DocumentsContract.getTreeDocumentId(treeUri))) { true }
+
+    private fun hasStatuses(treeUri: Uri): Boolean =
+        find(DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, DocumentsContract.getTreeDocumentId(treeUri))) {
+            val mimeType = it.getString(it.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_MIME_TYPE))
+            val name = it.getString(it.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DISPLAY_NAME))
+            resolveStatusMediaKind(mimeType, name) != null
+        }
+
+    /** Whether [uri] answers with a row that [matches]. */
+    private fun find(uri: Uri, matches: (Cursor) -> Boolean): Boolean = try {
+        resolver.query(uri, STATUS_PROJECTION, null, null, null)?.use { cursor ->
+            generateSequence { cursor.takeIf { it.moveToNext() } }.any(matches)
+        } ?: false
+    } catch (_: SecurityException) {
+        false
+    } catch (_: FileNotFoundException) {
+        false
+    } catch (_: IllegalArgumentException) {
+        false
+    }
 
     private fun isMatchingStatusTreeUri(uri: Uri, account: WhatsAppAccount): Boolean {
         if (uri.authority != EXTERNAL_STORAGE_AUTHORITY) {
@@ -146,7 +182,7 @@ class SafWhatsAppStatusSource(context: Context) : WhatsAppStatusSource {
         } catch (_: IllegalArgumentException) {
             return false
         }
-        return matchesStatusDocumentId(uri.authority, treeDocumentId, account.statusPath)
+        return isStatusFolder(uri.authority, treeDocumentId, account)
     }
 
     private companion object {

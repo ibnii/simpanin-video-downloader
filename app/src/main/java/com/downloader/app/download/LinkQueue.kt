@@ -38,7 +38,11 @@ sealed interface LinkState {
 }
 
 /** A pasted link that has not become a download yet. */
-data class PendingLink(val id: Long, val link: ParsedLink, val state: LinkState)
+data class PendingLink(val id: Long, val link: ParsedLink, val state: LinkState) {
+    /** Also true for the full address of a short link, which is what the downloads from it keep. */
+    fun isFor(other: ParsedLink): Boolean =
+        link == other || state is LinkState.Choosing && state.media.sourceUrl == other.url
+}
 
 /** A video that is not offered in the preferred quality and downloads in a lower one. */
 data class LowerQuality(val title: String, val height: Int, val preferredHeight: Int)
@@ -77,7 +81,7 @@ class LinkQueue(
     fun add(link: ParsedLink): Boolean {
         val entry = PendingLink(lastId.incrementAndGet(), link, LinkState.Reading)
         _pending.update { all ->
-            if (all.any { it.link == link && it.state !is LinkState.Failed }) return false
+            if (all.any { it.isFor(link) && it.state !is LinkState.Failed }) return false
             listOf(entry) + all.filter { it.link != link }
         }
         read(entry.id, link)

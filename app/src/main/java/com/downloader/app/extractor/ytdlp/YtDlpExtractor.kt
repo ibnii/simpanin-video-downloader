@@ -9,6 +9,7 @@ import com.downloader.app.core.Platform
 import com.downloader.app.core.ResolvedMedia
 import com.downloader.app.extractor.downloadTo
 import com.downloader.app.extractor.parseObject
+import com.downloader.app.extractor.retryDownloadWhenRefused
 import com.downloader.app.extractor.retryWhenRefused
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import kotlinx.serialization.json.JsonObject
@@ -30,9 +31,13 @@ class YtDlpExtractor(
 
     override suspend fun download(spec: DownloadSpec, workDir: File, onProgress: (Int?) -> Unit): File =
         when (val selector = Selector.decode(spec.selector)) {
-            is Selector.Image -> {
-                val url = imageUrl(metadata(spec.sourceUrl, METADATA_MAX_AGE), selector)
-                    ?: throw DownloadException(DownloadError.NOT_FOUND, "Picture is gone")
+            is Selector.Image -> retryDownloadWhenRefused(
+                prepare = { attempt ->
+                    // A refused address may have expired, so later attempts read the post again.
+                    imageUrl(metadata(spec.sourceUrl, if (attempt == 0) METADATA_MAX_AGE else 0), selector)
+                        ?: throw DownloadException(DownloadError.NOT_FOUND, "Picture is gone")
+                },
+            ) { url ->
                 http.downloadTo(url, "Mozilla/5.0", onProgress) { type -> File(workDir, "image.${imageExtension(type)}") }
             }
             is Selector.Video -> fetch(spec, workDir, onProgress) {

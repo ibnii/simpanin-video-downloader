@@ -20,9 +20,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -154,13 +156,16 @@ private fun rememberHomeFolder(container: AppContainer, showMessage: (String) ->
 @Composable
 fun FolderQuestion(container: AppContainer, showMessage: (String) -> Unit) {
     val settings by container.settings.settings.collectAsStateWithLifecycle(null)
+    // The answer may not be saved, for example on a full disk, and the question must still go away.
+    var isRefused by rememberSaveable { mutableStateOf(false) }
     val refuse = {
+        isRefused = true
         container.scope.launch { container.settings.setDownloadFolder(null) }
         showMessage("Unduhan disimpan di Download/Simpanin. Bisa diubah di Pengaturan.")
     }
     val pick = rememberFolderPicker(container, showMessage, onCancel = refuse)
     val useHome = rememberHomeFolder(container, showMessage, onCancel = refuse)
-    if (settings?.isFolderAsked == false) {
+    if (settings?.isFolderAsked == false && !isRefused) {
         FolderQuestionDialog(HomeFolder.isSupported, onAccept = if (HomeFolder.isSupported) useHome else pick, onRefuse = refuse)
     }
 }

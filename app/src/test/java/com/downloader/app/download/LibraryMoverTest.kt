@@ -137,5 +137,6 @@ class LibraryMoverTest {
             if (media.uri in unconfirmed) throw IOException()
         }
         override suspend fun exists(media: StoredMedia) = media.uri in present
+        override suspend fun isGone(media: StoredMedia) = error("Unused")
     }
 }

@@ -39,6 +39,7 @@ class DownloadManagerTest {
         override suspend fun save(temp: File, meta: MediaMeta, toGallery: Boolean) = error("Unused")
         override suspend fun isInCurrentFolder(media: StoredMedia) = error("Unused")
         override suspend fun exists(media: StoredMedia) = error("Unused")
+        override suspend fun isGone(media: StoredMedia) = error("Unused")
     }
     private val runner by lazy { DownloadRunner(downloads, storage, emptyList(), folder.root) }
     private val manager by lazy {

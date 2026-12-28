@@ -11,4 +11,10 @@ internal interface MediaPlace {
 
     /** Also false for a file that is out of reach. */
     fun exists(uriString: String): Boolean
+
+    /** True only if the file is certainly deleted. False, or an exception, if it is there or cannot be reached to find out. */
+    fun isGone(uriString: String): Boolean
+
+    /** Deletes unfinished files of a killed process. Only needed where Android does not do that by itself. */
+    suspend fun deleteLeftovers() = Unit
 }

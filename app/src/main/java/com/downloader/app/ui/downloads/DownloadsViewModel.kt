@@ -66,12 +66,15 @@ sealed interface DownloadsEvent {
 
 class DownloadsViewModel(
     repository: DownloadRepository,
+    /** Like the repository, but without the downloads whose file is gone. */
+    present: Flow<List<DownloadRecord>>,
     private val storage: MediaStorage,
     private val appScope: CoroutineScope,
     private val onCancel: suspend (List<Long>) -> Unit,
     private val onRetry: suspend (List<Long>) -> Unit,
     private val onDelete: suspend (Long) -> Unit,
     private val onMove: suspend (Long, Boolean) -> Unit,
+    private val onFileMissing: () -> Unit,
 ) : ViewModel() {
 
     private data class Filter(val platform: Platform? = null, val query: String? = null, val showAllFinished: Boolean = false)
@@ -114,7 +117,7 @@ class DownloadsViewModel(
         )
 
     /** Finished files by platform, or null until the first load. */
-    val collection: StateFlow<List<PlatformCollection>?> = repository.observeAll()
+    val collection: StateFlow<List<PlatformCollection>?> = present
         .map(::buildCollection)
         .distinctUntilChanged()
         .flowOn(Dispatchers.Default)
@@ -280,6 +283,7 @@ class DownloadsViewModel(
                 if (exists) {
                     _events.send(event(media))
                 } else {
+                    onFileMissing()
                     _events.send(DownloadsEvent.Message("File sudah tidak ada di HP ini"))
                 }
             } catch (e: CancellationException) {

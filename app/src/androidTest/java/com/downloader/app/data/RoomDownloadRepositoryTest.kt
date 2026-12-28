@@ -268,6 +268,52 @@ class RoomDownloadRepositoryTest {
     }
 
     @Test
+    fun aRecordTakesTheAddressOfAnOlderOne() = runTest {
+        val media = storedMedia()
+        val otherMedia = media.copy(uri = "content://media/external/video/media/2")
+        val (oldId, otherId, newId, canceledId) = repository.enqueue(
+            listOf(spec("old"), spec("other"), spec("new"), spec("canceled")),
+        )
+        repeat(4) { repository.claimNext(Platform.entries.toSet()) }
+        assertTrue(repository.markDone(oldId, media))
+        assertTrue(repository.markDone(otherId, otherMedia))
+
+        repository.cancel(listOf(canceledId))
+        assertFalse(repository.markDone(canceledId, media))
+        repository.updateMedia(canceledId, media)
+        assertEquals(media, repository.get(oldId)?.media)
+
+        assertTrue(repository.markDone(newId, media))
+        assertNull(repository.get(oldId))
+        assertEquals(media, repository.get(newId)?.media)
+        assertEquals(listOf(canceledId, newId, otherId), repository.observeAll().first().map { it.id })
+
+        repository.updateMedia(newId, otherMedia)
+        assertNull(repository.get(otherId))
+        repository.updateMedia(newId, media)
+        assertEquals(media, repository.get(newId)?.media)
+        assertEquals(listOf(canceledId, newId), repository.observeAll().first().map { it.id })
+    }
+
+    @Test
+    fun onlyTheNewestRecordOfAFileStays() = runTest {
+        val media = storedMedia()
+        val other = media.copy(uri = "content://media/external/video/media/2")
+        val ids = repository.enqueue(listOf(spec("a"), spec("b"), spec("c"), spec("d"), spec("waiting")))
+        repeat(4) { repository.claimNext(Platform.entries.toSet()) }
+        repository.markDone(ids[0], media)
+        repository.markDone(ids[1], other)
+        repository.markDone(ids[2], media.copy(uri = "content://media/external/video/media/3"))
+        // As version 1.6.6 left it.
+        database.openHelper.writableDatabase.execSQL("UPDATE downloads SET mediaUri = ? WHERE id = ?", arrayOf<Any>(media.uri, ids[2]))
+
+        repository.deleteOlderOfSameFile()
+
+        assertEquals(setOf(ids[1], ids[2], ids[3], ids[4]), repository.observeAll().first().map { it.id }.toSet())
+        assertEquals(media.uri, repository.get(ids[2])?.media?.uri)
+    }
+
+    @Test
     fun cancelAndRetryChunkMoreThan900Ids() = runTest {
         val ids = repository.enqueue((1..950).map { spec("bulk-$it") })
 

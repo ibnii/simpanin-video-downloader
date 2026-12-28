@@ -27,6 +27,25 @@ internal fun formatFileName(baseName: String, extension: String, suffix: Int = 0
     return if (extension.isNotEmpty()) "$indexedBase.$extension" else indexedBase
 }
 
+/** Android numbers a taken name itself, but some versions give up after this many names. */
+private const val FIRST_OWN_NUMBER = 32
+
+/** The number for a name that Android refused to number. [names] are those already in the folder, [isTaken] finds others. */
+internal fun freeNumber(
+    baseName: String,
+    extension: String,
+    names: Iterable<String>,
+    isTaken: (Int) -> Boolean = { false },
+): Int {
+    val start = "$baseName ("
+    val end = formatFileName(")", extension)
+    val taken = names
+        .filter { it.startsWith(start, ignoreCase = true) && it.indexOf(end, start.length, ignoreCase = true) >= 0 }
+        .mapNotNull { it.substring(start.length).substringBefore(')').toIntOrNull() }
+        .toSet()
+    return generateSequence(FIRST_OWN_NUMBER) { it + 1 }.first { it !in taken && !isTaken(it) }
+}
+
 /** Runs [block] on the I/O threads. A cancellation right after it finished would lose the result, so [discard] gets it. */
 internal suspend fun <T : Any> ioOrDiscard(discard: (T) -> Unit, block: suspend () -> T): T {
     var result: T? = null

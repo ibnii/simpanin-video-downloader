@@ -12,7 +12,6 @@ import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
-import java.util.UUID
 import kotlinx.coroutines.CancellationException
 
 /** Files the app reaches by path and hands out through its FileProvider. */
@@ -43,6 +42,11 @@ internal abstract class FileFolder(private val context: Context) : MediaPlace {
         false
     }
 
+    override fun isGone(uriString: String): Boolean {
+        val file = resolveFile(uriString) ?: return false
+        return !file.exists() && isReachable()
+    }
+
     private fun resolveFile(uriString: String): File? {
         val uri = Uri.parse(uriString)
         if (uri.scheme != ContentResolver.SCHEME_CONTENT || uri.authority != authority) return null
@@ -65,7 +69,7 @@ internal class SavedFile(val file: File, val sizeBytes: Long)
 internal suspend fun saveFile(root: File, meta: MediaMeta, writer: suspend (OutputStream) -> Long): SavedFile {
     val dir = subFolders(meta).fold(root, ::File)
     ensureDirectory(dir)
-    val part = File(dir, ".${UUID.randomUUID()}.part")
+    val part = File(dir, PartNames.next())
     try {
         val sizeBytes = part.outputStream().use { writer(it) }
         val destination = reserveUniqueFile(dir, sanitizeFileName(meta.fileName), MediaMimeTypes.normalizeExtension(meta.extension))

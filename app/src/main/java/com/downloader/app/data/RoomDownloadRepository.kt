@@ -41,7 +41,7 @@ class RoomDownloadRepository(
         runningProgress.set(id, progress)
     }
 
-    override suspend fun markDone(id: Long, media: StoredMedia): Boolean =
+    override suspend fun markDone(id: Long, media: StoredMedia): Boolean = replacingOthersAt(media.uri, id) {
         dao.markDone(
             id = id,
             uri = media.uri,
@@ -53,7 +53,8 @@ class RoomDownloadRepository(
             folder = media.meta.folder,
             fileName = media.meta.fileName,
             extension = media.meta.extension,
-        ) > 0
+        )
+    }
 
     override suspend fun markFailed(id: Long, error: DownloadError): Boolean =
         dao.markFailed(id, error.name) > 0
@@ -81,18 +82,35 @@ class RoomDownloadRepository(
     }
 
     override suspend fun updateMedia(id: Long, media: StoredMedia) {
-        dao.updateMedia(
-            id = id,
-            uri = media.uri,
-            inGallery = media.inGallery,
-            sizeBytes = media.sizeBytes,
-            mimeType = media.mimeType,
-            platform = media.meta.platform.name,
-            kind = media.meta.kind.name,
-            folder = media.meta.folder,
-            fileName = media.meta.fileName,
-            extension = media.meta.extension,
-        )
+        replacingOthersAt(media.uri, id) {
+            dao.updateMedia(
+                id = id,
+                uri = media.uri,
+                inGallery = media.inGallery,
+                sizeBytes = media.sizeBytes,
+                mimeType = media.mimeType,
+                platform = media.meta.platform.name,
+                kind = media.meta.kind.name,
+                folder = media.meta.folder,
+                fileName = media.meta.fileName,
+                extension = media.meta.extension,
+            )
+        }
+    }
+
+    /** Runs [update] and, if it changed the record [id], deletes the other records at [uri]. */
+    private suspend fun replacingOthersAt(uri: String, id: Long, update: suspend () -> Int): Boolean = database.withTransaction {
+        val isChanged = update() > 0
+        if (isChanged) dao.deleteOthersAt(uri, id)
+        isChanged
+    }
+
+    /**
+     * Up to version 1.6.6 a file that was deleted outside the app and downloaded again left two records of one file.
+     * Deleting one of them would take the file of the other along.
+     */
+    suspend fun deleteOlderOfSameFile() {
+        dao.deleteOlderOfSameFile()
     }
 
     override suspend fun delete(id: Long) {

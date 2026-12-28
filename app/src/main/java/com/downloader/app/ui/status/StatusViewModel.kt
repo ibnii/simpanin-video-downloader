@@ -3,8 +3,10 @@ package com.downloader.app.ui.status
 import android.net.Uri
 import com.downloader.app.core.DownloadError
 import com.downloader.app.core.DownloadException
+import com.downloader.app.core.DownloadRecord
 import com.downloader.app.core.DownloadSpec
 import com.downloader.app.core.DownloadSpecs
+import com.downloader.app.core.DownloadStatus
 import com.downloader.app.core.MediaKind
 import com.downloader.app.core.Platform
 import com.downloader.app.core.SettingsRepository
@@ -16,10 +18,14 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -36,11 +42,20 @@ fun interface StatusEnqueuer {
     suspend fun enqueue(specs: List<DownloadSpec>)
 }
 
+/** Addresses of the statuses that are saved or on their way. */
+internal fun savedStatusUris(records: List<DownloadRecord>): Set<String> = records
+    .filter { it.spec.platform == Platform.WHATSAPP && it.status in SAVED_STATUSES }
+    .mapTo(HashSet()) { it.spec.sourceUrl }
+
+private val SAVED_STATUSES = setOf(DownloadStatus.DONE, DownloadStatus.QUEUED, DownloadStatus.RUNNING)
+
 data class StatusUiState(
     val installedAccounts: List<WhatsAppAccount> = emptyList(),
     val selectedAccount: WhatsAppAccount? = null,
     val hasAccess: Boolean = false,
     val items: List<StatusItem> = emptyList(),
+    /** Saved or on their way. May hold addresses that are not in [items]. */
+    val savedUris: Set<String> = emptySet(),
     val filter: StatusFilter = StatusFilter.ALL,
     val selectedUris: Set<String> = emptySet(),
     val isSelectionMode: Boolean = false,
@@ -62,6 +77,7 @@ class StatusViewModel(
     private val statusSource: WhatsAppStatusSource,
     private val settingsRepository: SettingsRepository,
     private val enqueuer: StatusEnqueuer,
+    downloads: Flow<List<DownloadRecord>>,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : ViewModel() {
     private val _state = MutableStateFlow(StatusUiState())
@@ -69,6 +85,14 @@ class StatusViewModel(
 
     private var loadJob: Job? = null
     private var loadVersion: Long = 0L
+
+    init {
+        viewModelScope.launch {
+            downloads.map(::savedStatusUris).distinctUntilChanged().flowOn(ioDispatcher).collect { saved ->
+                _state.update { it.copy(savedUris = saved) }
+            }
+        }
+    }
 
     fun refresh(fromPull: Boolean = false) {
         val version = ++loadVersion
@@ -184,7 +208,15 @@ class StatusViewModel(
     }
 
     fun selectFilter(filter: StatusFilter) {
-        _state.update { it.copy(filter = filter) }
+        _state.update { current ->
+            val filtered = current.copy(filter = filter)
+            val visibleUris = filtered.visibleItems.mapTo(HashSet()) { it.uri }
+            val keptSelection = current.selectedUris.filterTo(HashSet()) { it in visibleUris }
+            filtered.copy(
+                selectedUris = keptSelection,
+                isSelectionMode = current.isSelectionMode && keptSelection.isNotEmpty(),
+            )
+        }
     }
 
     fun onItemClick(item: StatusItem) {
@@ -220,10 +252,11 @@ class StatusViewModel(
     fun selectAll() {
         _state.update { current ->
             val visibleUris = current.visibleItems.mapTo(HashSet()) { it.uri }
-            if (visibleUris.isEmpty()) {
-                current
-            } else {
-                current.copy(isSelectionMode = true, selectedUris = visibleUris)
+            val unsavedUris = visibleUris - current.savedUris
+            when {
+                visibleUris.isEmpty() -> current
+                unsavedUris.isEmpty() -> current.copy(message = ALL_SAVED_MESSAGE)
+                else -> current.copy(isSelectionMode = true, selectedUris = unsavedUris)
             }
         }
     }
@@ -239,7 +272,7 @@ class StatusViewModel(
     fun saveSelected() {
         val current = _state.value
         if (current.isSaving) return
-        val itemsToSave = current.items.filter { it.uri in current.selectedUris }
+        val itemsToSave = current.visibleItems.filter { it.uri in current.selectedUris }
         if (itemsToSave.isEmpty()) return
         enqueueItems(itemsToSave, closePreview = false, exitSelection = true)
     }
@@ -284,5 +317,6 @@ class StatusViewModel(
     companion object {
         const val INVALID_FOLDER_MESSAGE =
             "Folder yang dipilih bukan folder status. Coba lagi tanpa pindah folder."
+        const val ALL_SAVED_MESSAGE = "Semua status di sini sudah disimpan"
     }
 }

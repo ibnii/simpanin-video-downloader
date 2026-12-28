@@ -43,6 +43,12 @@ class PlayerActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (!mayPlay(intent.action, intent.data?.scheme)) {
+            showMessage("Video ini tidak bisa dibuka di Simpanin")
+            finish()
+            // Without a view model: Android skips onStart and onStop after this.
+            return
+        }
         val bars = SystemBarStyle.dark(Color.TRANSPARENT)
         enableEdgeToEdge(bars, bars)
         WindowCompat.getInsetsController(window, window.decorView).run {
@@ -81,6 +87,7 @@ class PlayerActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        (application as DownloaderApp).container.library.check()
         viewModel.onStart()
     }
 
@@ -106,3 +113,6 @@ class PlayerActivity : ComponentActivity() {
             context.startActivity(Intent(context, PlayerActivity::class.java).putExtra(EXTRA_URI, media.uri))
     }
 }
+
+/** Other apps can start the player directly, past the intent filter. A file:// address could not be passed on to another player. */
+internal fun mayPlay(action: String?, scheme: String?): Boolean = action != Intent.ACTION_VIEW || scheme == "content"

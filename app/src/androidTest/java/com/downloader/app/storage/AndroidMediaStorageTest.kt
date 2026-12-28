@@ -2,6 +2,7 @@ package com.downloader.app.storage
 
 import android.content.Context
 import android.net.Uri
+import android.provider.MediaStore
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.downloader.app.core.MediaKind
@@ -11,6 +12,7 @@ import com.downloader.app.core.StoredMedia
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
@@ -191,6 +193,84 @@ class AndroidMediaStorageTest {
         storage.delete(privateSaved)
         assertFalse(storage.exists(privateSaved))
     }
+
+    @Test
+    fun manyFilesWithTheSameNameAreAllSaved(): Unit = runBlocking {
+        val meta = sameNameMeta()
+
+        val saved = List(40) { save(meta, toGallery = true) }
+
+        assertEquals(40, saved.map { it.uri }.toSet().size)
+        assertEquals(List(40) { formatFileName("fyp", "jpg", it) }.toSet(), saved.map(::displayName).toSet())
+    }
+
+    @Test
+    fun parallelSavesPastAndroidsLimitAllSucceed(): Unit = runBlocking {
+        val meta = sameNameMeta()
+        val before = List(31) { save(meta, toGallery = true) }
+
+        val texts = List(8) { "parallel $it" }
+        // Every result is recorded before a failure is reported, so that tearDown can delete it.
+        val results = texts
+            .map { text ->
+                val temp = createTempFileWith(text.encodeToByteArray(), "jpg")
+                async { runCatching { storage.save(temp, meta, toGallery = true) } }
+            }
+            .awaitAll()
+        results.mapNotNullTo(createdMedia) { it.getOrNull() }
+        val saved = results.map { it.getOrThrow() }
+
+        assertEquals(39, (before + saved).map { it.uri }.toSet().size)
+        assertEquals(39, (before + saved).map(::displayName).toSet().size)
+        assertEquals(texts, saved.map { readBytes(it.uri).decodeToString() })
+    }
+
+    @Test
+    fun onlyDeletedFilesAreGone(): Unit = runBlocking {
+        val shown = save(sameNameMeta(), toGallery = true)
+        val hidden = save(sameNameMeta(), toGallery = false)
+        assertFalse(storage.isGone(shown))
+        assertFalse(storage.isGone(hidden))
+
+        assertEquals(1, context.contentResolver.delete(Uri.parse(shown.uri), null, null))
+        assertTrue(File(privateTestFolder(), "fyp.jpg").delete())
+
+        assertTrue(storage.isGone(shown))
+        assertTrue(storage.isGone(hidden))
+    }
+
+    @Test
+    fun onlyLeftoversOfAKilledProcessAreDeleted(): Unit = runBlocking {
+        val saved = save(sameNameMeta(), toGallery = false)
+        val leftover = File(privateTestFolder(), ".${UUID.randomUUID()}.part").apply { writeText("x") }
+        val other = File(privateTestFolder(), "film.part").apply { writeText("x") }
+
+        storage.deleteLeftovers()
+
+        assertFalse(leftover.exists())
+        assertTrue(other.exists())
+        assertTrue(storage.exists(saved))
+    }
+
+    private fun sameNameMeta() = MediaMeta(
+        platform = Platform.TIKTOK,
+        kind = MediaKind.IMAGE,
+        folder = testFolder,
+        fileName = "fyp",
+        extension = "jpg",
+    )
+
+    private suspend fun save(meta: MediaMeta, toGallery: Boolean): StoredMedia =
+        storage.save(createTempFileWith("same-name".encodeToByteArray(), "jpg"), meta, toGallery).also(createdMedia::add)
+
+    private fun privateTestFolder() =
+        File(context.getExternalFilesDir(null) ?: context.filesDir, "media/${Platform.TIKTOK.label}/$testFolder")
+
+    private fun displayName(media: StoredMedia): String =
+        context.contentResolver.query(Uri.parse(media.uri), arrayOf(MediaStore.MediaColumns.DISPLAY_NAME), null, null, null)!!.use {
+            it.moveToFirst()
+            it.getString(0)
+        }
 
     private fun createTempFileWith(content: ByteArray, extension: String): File {
         val file = File(context.cacheDir, "test-${UUID.randomUUID()}.$extension")

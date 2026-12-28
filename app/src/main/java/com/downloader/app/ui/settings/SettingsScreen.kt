@@ -382,7 +382,7 @@ private fun EpisodesAheadSheet(count: Int, onChange: (Int) -> Unit, onDismiss: (
         onDismiss = onDismiss,
     ) {
         Text(
-            "Contoh dengan 3 episode: saat kamu menonton Episode 5 dan yang tersimpan baru sampai Episode 6, " +
+            "Contoh dengan 3 episode: saat Anda menonton Episode 5 dan yang tersimpan baru sampai Episode 6, " +
                 "Episode 7 sampai 9 diunduh di latar belakang. Berlaku untuk PineDrama dan FreeReels.",
             Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             style = MaterialTheme.typography.bodyMedium,

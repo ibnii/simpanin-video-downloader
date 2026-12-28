@@ -79,6 +79,21 @@ class AndroidMediaStorage(
         }
     }
 
+    override suspend fun isGone(media: StoredMedia): Boolean = withContext(Dispatchers.IO) {
+        try {
+            placeOf(media).isGone(media.uri)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /** Deletes the unfinished files of a process that was killed while saving. Files being saved now are left alone. */
+    suspend fun deleteLeftovers(): Unit = withContext(Dispatchers.IO) {
+        cleanUpEach(listOf(home, privateFiles, picked)) { it.deleteLeftovers() }
+    }
+
     private fun placeOf(media: StoredMedia): MediaPlace {
         val uri = Uri.parse(media.uri)
         return when {

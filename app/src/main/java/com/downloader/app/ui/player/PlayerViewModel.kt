@@ -194,12 +194,19 @@ class PlayerViewModel(context: Context, private val container: AppContainer, sou
     }
 
     private suspend fun open(uri: String) {
+        // Also those without a file: it may come back from the trash, and then continues where it was.
         val records = container.downloads.observeAll().first()
         container.scope.launch { container.playback.keepOnly(records.mapTo(mutableSetOf()) { it.id }) }
-        val record = records.firstOrNull { it.media?.uri == uri }
-        val folder = record?.spec?.folder?.trim()?.takeIf { it.isNotEmpty() && record.spec.platform.hasEpisodes }
+        val record = records.firstOrNull { it.media?.uri == uri } ?: return showMissing()
+        val folder = record.spec.folder?.trim()?.takeIf { it.isNotEmpty() && record.spec.platform.hasEpisodes }
+        if (folder != null) {
+            // The place the player returns to after Android stopped the app counts only the pages of files that exist.
+            records.filter { it.spec.platform == record.spec.platform && it.spec.folder?.trim() == folder }
+                .forEach { container.library.isGone(it) }
+        }
+        val isGone = container.library.isGone(record)
         when {
-            record == null -> _screen.value = PlayerScreen.Missing
+            folder == null && isGone -> showMissing()
             folder == null -> {
                 _screen.value = PlayerScreen.Video(record.spec.title, uri)
                 play(record)
@@ -207,17 +214,36 @@ class PlayerViewModel(context: Context, private val container: AppContainer, sou
             else -> {
                 // The opened file may be an older copy of an episode that was downloaded twice.
                 val number = extractEpisodeNumber(record.spec)
-                container.downloads.observeAll()
+                var startKey: String? = null
+                container.library.records
                     .map { buildDramaPages(it, record.spec.platform, folder) }
                     .distinctUntilChanged()
                     .flowOn(Dispatchers.Default)
                     .collect { pages ->
-                        val start = pages.firstOrNull { it is DramaPage.Watch && (it.record.id == record.id || number != null && it.number == number) }
-                        val startKey = start?.key ?: pages.firstOrNull()?.key.orEmpty()
-                        _screen.value = PlayerScreen.Drama(record.spec.platform, folder, pages, startKey)
+                        // Only the first pages decide where to start. An open drama keeps its own place.
+                        val key = startKey ?: pageToOpen(pages, record.id, number)?.key
+                        startKey = key
+                        if (pages.isEmpty() || key == null) {
+                            showMissing()
+                        } else {
+                            _screen.value = PlayerScreen.Drama(record.spec.platform, folder, pages, key)
+                        }
                     }
             }
         }
+    }
+
+    private fun showMissing() {
+        settling?.cancel()
+        unload()
+        _screen.value = PlayerScreen.Missing
+    }
+
+    private fun unload() {
+        leave()
+        player.stop()
+        player.clearMediaItems()
+        _playback.update { it.forNext() }
     }
 
     /** Called when a page of a drama comes to rest. */
@@ -239,10 +265,7 @@ class PlayerViewModel(context: Context, private val container: AppContainer, sou
             }
             is DramaPage.Gap -> {
                 rememberEpisode(drama.title, page.first)
-                leave()
-                player.stop()
-                player.clearMediaItems()
-                _playback.update { it.forNext() }
+                unload()
                 if (page.last == null) checkEnd(drama)
             }
             null -> Unit
@@ -446,7 +469,7 @@ class PlayerViewModel(context: Context, private val container: AppContainer, sou
     }
 
     private suspend fun downloadsOf(drama: PlayerScreen.Drama): Map<Int, DownloadRecord> {
-        val records = container.downloads.observeAll().first()
+        val records = container.library.records.first()
         return withContext(Dispatchers.Default) { newestByEpisode(records, drama.platform, drama.title) }
     }
 
@@ -554,7 +577,23 @@ class PlayerViewModel(context: Context, private val container: AppContainer, sou
 
     override fun onRenderedFirstFrame() = _playback.update { it.copy(hasPicture = true) }
 
-    override fun onPlayerError(error: PlaybackException) = _playback.update { it.copy(failed = true) }
+    override fun onPlayerError(error: PlaybackException) {
+        val clip = current ?: return
+        viewModelScope.launch {
+            val record = if (clip.id == OUTSIDE_ID) null else container.downloads.get(clip.id)
+            val media = record?.media
+            val isGone = clip.id != OUTSIDE_ID && (record == null || container.library.isGone(record))
+            // The user may have moved on during the check, even to the same video again.
+            if (current !== clip) return@launch
+            when {
+                // Moved to another folder while it was open.
+                !isGone && media != null && media.uri != clip.uri -> play(Clip(clip.id, media.uri, media.mimeType))
+                !isGone -> _playback.update { it.copy(failed = true) }
+                _screen.value is PlayerScreen.Video -> showMissing()
+                else -> Unit // The page of a drama now offers the download again.
+            }
+        }
+    }
 
     override fun onCleared() {
         savePosition()

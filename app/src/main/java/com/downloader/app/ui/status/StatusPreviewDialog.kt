@@ -42,6 +42,7 @@ import com.downloader.app.core.StatusItem
 @Composable
 internal fun StatusPreviewDialog(
     item: StatusItem,
+    isSaved: Boolean,
     isSaving: Boolean,
     onSave: () -> Unit,
     onDismiss: () -> Unit,
@@ -90,7 +91,7 @@ internal fun StatusPreviewDialog(
                             .heightIn(min = 48.dp)
                             .padding(end = 8.dp),
                     ) {
-                        Text("Simpan")
+                        Text(if (isSaved) "Simpan lagi" else "Simpan")
                     }
                 }
 

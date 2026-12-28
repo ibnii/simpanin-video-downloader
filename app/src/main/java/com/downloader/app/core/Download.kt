@@ -60,7 +60,12 @@ interface DownloadRepository {
     /** Changes progress only while the record is RUNNING. */
     suspend fun setProgress(id: Long, progress: Int?)
 
-    /** RUNNING -> DONE. Returns false, changing nothing, if the record is no longer RUNNING. */
+    /**
+     * RUNNING -> DONE. Returns false, changing nothing, if the record is no longer RUNNING.
+     *
+     * Saving never overwrites a file, so another record with the same address lost its file outside the app. That
+     * record is deleted: deleting it later would take the new file along.
+     */
     suspend fun markDone(id: Long, media: StoredMedia): Boolean
 
     /** RUNNING -> FAILED. Returns false, changing nothing, if the record is no longer RUNNING. */
@@ -75,7 +80,7 @@ interface DownloadRepository {
     /** RUNNING -> QUEUED, in one step, for the records of [platforms] whose download was stopped by the system. */
     suspend fun requeueInterrupted(platforms: Set<Platform> = Platform.entries.toSet())
 
-    /** Replaces the stored file of a DONE record after it moved in or out of the gallery. */
+    /** Replaces the stored file of a DONE record after it moved. Another record with the same address goes, as in [markDone]. */
     suspend fun updateMedia(id: Long, media: StoredMedia)
     suspend fun delete(id: Long)
 }
