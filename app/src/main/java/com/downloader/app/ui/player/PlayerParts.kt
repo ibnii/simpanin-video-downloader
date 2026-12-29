@@ -133,6 +133,11 @@ internal fun pausesOnTap(isFocused: Boolean, isCenter: Boolean): Boolean = isCen
 internal fun isCenterTap(x: Float, y: Float, width: Int, height: Int): Boolean =
     x in width / 4f..width * 3 / 4f && y in height / 3f..height * 2 / 3f
 
+/** Where the back gesture begins. The system does not report its own width for it while the bars are hidden. */
+private val BACK_EDGE = 40.dp
+
+internal fun isAtEdge(x: Float, width: Int, edge: Float): Boolean = x < edge || x > width - edge
+
 private sealed interface Press {
     data class Tap(val change: PointerInputChange) : Press
     data class Slide(val change: PointerInputChange) : Press
@@ -141,6 +146,7 @@ private sealed interface Press {
 
 /**
  * Taps, sideways swipes, and holding down for double speed. Swipes up and down are left to whatever is around it.
+ * Sideways swipes from the edges are left to the back gesture.
  * [onSlide] gets the part of the width that was swiped so far.
  */
 @Composable
@@ -197,6 +203,7 @@ private suspend fun AwaitPointerEventScope.awaitPress(down: PointerInputChange):
             }
             abs(moved.x) <= slop && abs(moved.y) <= slop -> Unit
             abs(moved.x) > abs(moved.y) -> {
+                if (isAtEdge(down.position.x, size.width, BACK_EDGE.toPx())) return Press.Other
                 change.consume()
                 return Press.Slide(change)
             }

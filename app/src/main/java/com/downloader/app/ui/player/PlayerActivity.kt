@@ -11,6 +11,10 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.areNavigationBarsVisible
+import androidx.compose.foundation.layout.areStatusBarsVisible
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.core.view.WindowCompat
@@ -24,6 +28,7 @@ import com.downloader.app.core.StoredMedia
 import com.downloader.app.core.ThemeMode
 import com.downloader.app.ui.common.DownloaderTheme
 import com.downloader.app.ui.downloads.openInOtherApp
+import kotlinx.coroutines.delay
 
 /** Its own activity, so it can turn the screen and hide the system bars without touching the tabs behind it. */
 class PlayerActivity : ComponentActivity() {
@@ -41,6 +46,7 @@ class PlayerActivity : ComponentActivity() {
         }
     }
 
+    @OptIn(ExperimentalLayoutApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (!mayPlay(intent.action, intent.data?.scheme)) {
@@ -51,11 +57,19 @@ class PlayerActivity : ComponentActivity() {
         }
         val bars = SystemBarStyle.dark(Color.TRANSPARENT)
         enableEdgeToEdge(bars, bars)
-        WindowCompat.getInsetsController(window, window.decorView).run {
-            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            hide(WindowInsetsCompat.Type.systemBars())
-        }
+        val systemBars = WindowCompat.getInsetsController(window, window.decorView)
+        // With transient bars, the first swipe from the edge would only show the bars instead of going back.
+        systemBars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
+        systemBars.hide(WindowInsetsCompat.Type.systemBars())
         setContent {
+            // areSystemBarsVisible also asks for a caption bar, which phones do not have.
+            val barsVisible = WindowInsets.areStatusBarsVisible || WindowInsets.areNavigationBarsVisible
+            LaunchedEffect(barsVisible) {
+                if (barsVisible) {
+                    delay(BARS_MS)
+                    systemBars.hide(WindowInsetsCompat.Type.systemBars())
+                }
+            }
             val screen by viewModel.screen.collectAsStateWithLifecycle()
             LaunchedEffect(Unit) { viewModel.messages.collect(::showMessage) }
             DownloaderTheme(ThemeMode.DARK) {
@@ -108,6 +122,7 @@ class PlayerActivity : ComponentActivity() {
 
     companion object {
         private const val EXTRA_URI = "uri"
+        private const val BARS_MS = 3_000L
 
         fun open(context: Context, media: StoredMedia) =
             context.startActivity(Intent(context, PlayerActivity::class.java).putExtra(EXTRA_URI, media.uri))
