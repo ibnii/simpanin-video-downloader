@@ -6,6 +6,7 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Lets Simpanin create its own folder at the top of the phone's storage. Off until the user turns it on. -->
     <uses-permission
@@ -70,6 +71,22 @@
                 <data android:mimeType="video/*" />
             </intent-filter>
         </activity>
+
+        <!-- Always above the tabs in their own task, also from the notification, so it keeps the app's affinity. -->
+        <activity
+            android:name=".ui.audio.AudioActivity"
+            android:exported="false"
+            android:launchMode="singleTop" />
+
+        <!-- Not exported: the system's controls reach the session without it. Media3 finds the service through the filter. -->
+        <service
+            android:name=".ui.audio.AudioService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback">
+            <intent-filter>
+                <action android:name="androidx.media3.session.MediaSessionService" />
+            </intent-filter>
+        </service>
 
         <provider
             android:name="androidx.core.content.FileProvider"

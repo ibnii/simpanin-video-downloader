@@ -33,6 +33,8 @@ sealed interface ResolvedMedia {
         val author: String?,
         val durationSeconds: Int?,
         val options: List<QualityOption>,
+        /** What can be put into the video file. Empty where the site has none. */
+        val subtitles: List<SubtitleOption> = emptyList(),
     ) : ResolvedMedia
 
     /** A post with one or more photos and videos. */
@@ -55,6 +57,20 @@ sealed interface ResolvedMedia {
         /** Null when the platform does not say whether there is an Indonesian dub. */
         val hasDub: Boolean? = null,
     ) : ResolvedMedia
+
+    /** Many videos that each download on their own, all in one of the same [options]. */
+    data class Playlist(
+        override val platform: Platform,
+        override val sourceUrl: String,
+        override val title: String,
+        override val thumbnailUrl: String?,
+        val author: String?,
+        val videos: List<PlaylistVideo>,
+        /** Offered without looking at the videos. One without the chosen height downloads in the closest one. */
+        val options: List<QualityOption>,
+        /** Whether the list goes on after [videos]. */
+        val isCut: Boolean = false,
+    ) : ResolvedMedia
 }
 
 /** [selector] is opaque to the UI: the extractor that produced it knows how to read it. */
@@ -65,6 +81,28 @@ data class QualityOption(
     val height: Int?,
     /** Estimate, or null when the site does not say. */
     val sizeBytes: Long? = null,
+)
+
+/** [selector] goes behind the one of a [QualityOption] and is just as opaque. */
+data class SubtitleOption(
+    val selector: String,
+    /** The language, in Indonesian. */
+    val label: String,
+    /** Written or translated by a machine. */
+    val isAutomatic: Boolean,
+)
+
+/** Whether a download with this [selector] uses the option, with or without subtitles. */
+fun QualityOption.isIn(selector: String): Boolean = selector == this.selector || selector.startsWith("${this.selector}:")
+
+/** [url] is the address of the video itself, as a pasted link to it would be kept. */
+data class PlaylistVideo(
+    val url: String,
+    val title: String,
+    val thumbnailUrl: String?,
+    val durationSeconds: Int?,
+    /** False for private, deleted and unfinished live videos. */
+    val isAvailable: Boolean = true,
 )
 
 data class GalleryItem(val selector: String, val kind: MediaKind, val thumbnailUrl: String?)

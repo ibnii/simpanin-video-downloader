@@ -8,9 +8,11 @@ import com.downloader.app.core.DownloadSpec
 import com.downloader.app.core.DownloadSpecs
 import com.downloader.app.core.Episode
 import com.downloader.app.core.ParsedLink
+import com.downloader.app.core.PlaylistVideo
 import com.downloader.app.core.QualityOption
 import com.downloader.app.core.ResolvedMedia
 import com.downloader.app.core.SettingsRepository
+import com.downloader.app.core.SubtitleOption
 import com.downloader.app.core.link.parseLink
 import com.downloader.app.core.preferred
 import com.downloader.app.download.LinkQueue
@@ -34,7 +36,7 @@ data class HomeChoice(
     val media: ResolvedMedia,
     val saveToGallery: Boolean,
     val selectedIndices: Set<Int> = emptySet(),
-    /** For a video: the quality that is selected at first. */
+    /** For a video or a playlist: the quality that is selected at first. */
     val suggested: QualityOption? = null,
     val language: LanguageChoice? = null,
 )
@@ -133,7 +135,8 @@ class HomeViewModel(
             val current = settings.settings.first()
             val toGallery = media.platform in current.galleryPlatforms
             val all = (media as? ResolvedMedia.Gallery)?.items?.indices?.toSet().orEmpty()
-            val suggested = (media as? ResolvedMedia.Single)?.options?.preferred(current.preferredHeight(media.platform))
+            val options = (media as? ResolvedMedia.Single)?.options ?: (media as? ResolvedMedia.Playlist)?.options
+            val suggested = options?.preferred(current.preferredHeight(media.platform))
             _state.update {
                 // Something else, or this same picker, can have opened while the settings were read.
                 if (it.choice != null || it.qualityOf != null) return@update it
@@ -143,10 +146,10 @@ class HomeViewModel(
     }
 
     /** The sheet closes itself. If this fails, the link is still in the list. */
-    fun downloadVideo(option: QualityOption) {
+    fun downloadVideo(option: QualityOption, subtitle: SubtitleOption? = null) {
         val choice = _state.value.choice ?: return
         launchReporting {
-            links.choose(choice.linkId, option)
+            links.choose(choice.linkId, option, subtitle)
             // The suggestion can be lower than the usual quality, just because this video has nothing better.
             if (option.height != null && option != choice.suggested) {
                 settings.setPreferredHeight(setOf(choice.media.platform), option.height)
@@ -174,6 +177,12 @@ class HomeViewModel(
         val gallery = choice.media as? ResolvedMedia.Gallery ?: return
         val items = gallery.items.filterIndexed { index, _ -> index in choice.selectedIndices }
         enqueueChosen(choice, DownloadSpecs.gallery(gallery, items, choice.saveToGallery))
+    }
+
+    fun enqueueVideos(videos: List<PlaylistVideo>, option: QualityOption) {
+        val choice = _state.value.choice ?: return
+        val playlist = choice.media as? ResolvedMedia.Playlist ?: return
+        enqueueChosen(choice, DownloadSpecs.playlist(playlist, videos, option, choice.saveToGallery))
     }
 
     fun enqueueEpisodes(episodes: List<Episode>) {

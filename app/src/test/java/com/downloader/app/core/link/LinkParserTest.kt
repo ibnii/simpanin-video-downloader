@@ -25,10 +25,29 @@ class LinkParserTest {
     }
 
     @Test
+    fun parsesYouTubePlaylistsAndKeepsOnlyTheListId() {
+        val expected = ParsedLink("https://www.youtube.com/playlist?list=PL12_3-a", Platform.YOUTUBE)
+        assertEquals(expected, parseLink("https://www.youtube.com/playlist?list=PL12_3-a"))
+        assertEquals(expected, parseLink("https://youtube.com/playlist?list=PL12_3-a&si=xyz"))
+        assertEquals(expected, parseLink("http://m.youtube.com/playlist?si=xyz&list=PL12_3-a"))
+        assertEquals(expected, parseLink("https://music.youtube.com/playlist?list=PL12_3-a&feature=share"))
+        assertEquals(expected, parseLink("Dengar ini: youtube.com/playlist?list=PL12_3-a."))
+    }
+
+    @Test
+    fun rejectsYouTubePlaylistsWithoutIdOrOnlyForTheSignedInUser() {
+        assertNull(parseLink("https://www.youtube.com/playlist"))
+        assertNull(parseLink("https://www.youtube.com/playlist?list="))
+        assertNull(parseLink("https://www.youtube.com/playlist?list=PL%20123"))
+        assertNull(parseLink("https://www.youtube.com/playlist?list=WL"))
+        assertNull(parseLink("https://www.youtube.com/playlist?list=LL&si=xyz"))
+        assertNull(parseLink("https://music.youtube.com/playlist?list=LM"))
+    }
+
+    @Test
     fun rejectsYouTubePagesWithoutVideoId() {
         assertNull(parseLink("https://www.youtube.com/"))
         assertNull(parseLink("https://www.youtube.com/@channel"))
-        assertNull(parseLink("https://www.youtube.com/playlist?list=PL123"))
         assertNull(parseLink("https://www.youtube.com/watch?v=&list=PL123"))
         assertNull(parseLink("https://www.youtube.com/shorts/"))
         assertNull(parseLink("https://www.youtube.com/live/"))

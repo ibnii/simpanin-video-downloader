@@ -18,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
@@ -158,6 +159,7 @@ internal fun EpisodeSheet(
     onRetry: () -> Unit,
     onRequestDelete: () -> Unit,
     onDeleteFromHistory: () -> Unit,
+    onReport: () -> Unit,
 ) {
     TitledSheet(episodeLabel(record.spec), onDismiss) { close ->
         Text(
@@ -186,6 +188,9 @@ internal fun EpisodeSheet(
             DownloadStatus.FAILED, DownloadStatus.CANCELED -> {
                 if (record.canRetry()) {
                     SheetAction("Coba lagi", rememberVectorPainter(Icons.Default.Refresh)) { onRetry(); close() }
+                }
+                if (record.status == DownloadStatus.FAILED) {
+                    SheetAction("Salin laporan", rememberVectorPainter(Icons.Default.Info)) { onReport(); close() }
                 }
                 SheetAction("Hapus dari riwayat", rememberVectorPainter(Icons.Default.Delete)) { onDeleteFromHistory(); close() }
             }

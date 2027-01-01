@@ -33,6 +33,8 @@ data class UpdateUiState(
     val downloaded: File? = null,
     /** Set once when a download finishes, so the installer opens by itself. */
     val openInstaller: Boolean = false,
+    /** Whether to tell the user about [release] outside this page. */
+    val isOffered: Boolean = false,
 )
 
 class UpdateViewModel(
@@ -41,13 +43,27 @@ class UpdateViewModel(
     private val download: suspend (AppRelease, (Int?) -> Unit) -> File,
     private val mayDownload: suspend () -> Boolean = { true },
     private val now: () -> LocalTime = LocalTime::now,
+    private val elapsedMs: () -> Long = { System.nanoTime() / 1_000_000 },
 ) : ViewModel() {
     private val _state = MutableStateFlow(UpdateUiState(installedVersion))
     val state: StateFlow<UpdateUiState> = _state.asStateFlow()
 
     private var downloadJob: Job? = null
+    private var enteredAt: Long? = null
 
-    fun check() {
+    /** Like [check], and offers what it finds. Coming back from another app after a moment does not count as entering. */
+    fun checkOnEntry() {
+        val time = elapsedMs()
+        if (enteredAt?.let { time - it < ENTRY_MS } == true) return
+        enteredAt = time
+        check(isEntry = true)
+    }
+
+    fun dismissOffer() = _state.update { it.copy(isOffered = false) }
+
+    fun check() = check(isEntry = false)
+
+    private fun check(isEntry: Boolean) {
         if (_state.value.isChecking || _state.value.isDownloading) return
         _state.update {
             it.copy(
@@ -66,6 +82,8 @@ class UpdateViewModel(
                         release = release,
                         checkedAt = now(),
                         downloaded = current.downloaded.takeIf { release == current.release },
+                        // Without a file for this phone there is nothing to accept.
+                        isOffered = available && release.apk != null && (isEntry || current.isOffered),
                     )
                 }
             } catch (e: CancellationException) {
@@ -122,6 +140,7 @@ class UpdateViewModel(
     }
 
     private companion object {
+        const val ENTRY_MS = 60 * 60_000L
         const val WIFI_ONLY = "“Hanya lewat Wi-Fi” sedang menyala. Sambungkan ke Wi-Fi, atau matikan di Pengaturan."
     }
 

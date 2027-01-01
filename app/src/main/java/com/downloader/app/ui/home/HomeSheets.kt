@@ -2,6 +2,7 @@ package com.downloader.app.ui.home
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -16,8 +17,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -30,15 +36,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.downloader.app.core.MediaKind
 import com.downloader.app.core.Platform
 import com.downloader.app.core.QualityOption
 import com.downloader.app.core.ResolvedMedia
+import com.downloader.app.core.SubtitleOption
+import com.downloader.app.core.hasRoomFor
+import com.downloader.app.core.spaceNeeded
 import com.downloader.app.ui.common.ActionButton
 import com.downloader.app.ui.common.LocalAppColors
 import com.downloader.app.ui.common.MediaThumbnail
@@ -51,18 +64,24 @@ import com.downloader.app.ui.common.formatSize
 internal fun DownloadSheet(
     media: ResolvedMedia.Single,
     suggested: QualityOption,
-    onDownload: (QualityOption) -> Unit,
+    freeBytes: Long?,
+    onDownload: (QualityOption, SubtitleOption?) -> Unit,
     onDismiss: () -> Unit,
 ) = TitledSheet("Pilih resolusi", onDismiss) { close ->
     // The sheet takes a moment to close, long enough for a second tap.
     var isDone by remember { mutableStateOf(false) }
-    QualityOptions(media, suggested, note = null) { selected ->
+    var subtitleSelector by rememberSaveable { mutableStateOf<String?>(null) }
+    val subtitle = media.subtitles.firstOrNull { it.selector == subtitleSelector }
+    QualityOptions(media, suggested, note = null, freeBytes) { selected ->
+        if (media.subtitles.isNotEmpty() && selected.kind == MediaKind.VIDEO) {
+            SubtitleChoice(media.subtitles, subtitle) { subtitleSelector = it?.selector }
+        }
         val size = selected.sizeBytes?.let { " · ± ${formatSize(it)}" }.orEmpty()
         ActionButton(
-            "Unduh ${selected.label.replaceFirstChar(Char::lowercase)}$size",
+            "${if (hasRoomFor(selected.sizeBytes, freeBytes ?: Long.MAX_VALUE)) "Unduh" else "Tetap unduh"} ${selected.label.replaceFirstChar(Char::lowercase)}$size",
             onClick = {
                 isDone = true
-                onDownload(selected)
+                onDownload(selected, subtitle)
                 close()
             },
             modifier = Modifier.fillMaxWidth(),
@@ -76,11 +95,12 @@ internal fun DownloadSheet(
 internal fun QualitySheet(
     media: ResolvedMedia.Single,
     current: QualityOption,
+    freeBytes: Long?,
     onChange: (QualityOption) -> Unit,
     onDismiss: () -> Unit,
 ) = TitledSheet("Ganti kualitas", onDismiss) { close ->
     val note = "Sedang mengunduh ${current.shortLabel}. Jika diganti, unduhan dimulai dari awal."
-    QualityOptions(media, current, note) { selected ->
+    QualityOptions(media, current, note, freeBytes) { selected ->
         if (selected.selector == current.selector) {
             FilledTonalButton(close, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Tetap ${current.shortLabel}") }
         } else {
@@ -102,6 +122,7 @@ private fun QualityOptions(
     media: ResolvedMedia.Single,
     initial: QualityOption,
     note: String?,
+    freeBytes: Long?,
     button: @Composable (QualityOption) -> Unit,
 ) {
     var selector by rememberSaveable { mutableStateOf(initial.selector) }
@@ -141,9 +162,67 @@ private fun QualityOptions(
                 )
             }
         }
+        if (freeBytes != null && !hasRoomFor(selected.sizeBytes, freeBytes)) {
+            Text(
+                "Ruang di HP mungkin tidak cukup: butuh sekitar ${formatSize(spaceNeeded(selected.sizeBytes ?: 0))} selama mengunduh, " +
+                    "tersisa ${formatSize(freeBytes)}. Pilih resolusi lebih rendah, atau kosongkan ruang dulu.",
+                Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
         button(selected)
     }
 }
+
+/** A row that opens the list of languages in place, because a sheet over this sheet would hide the quality. */
+@Composable
+private fun SubtitleChoice(options: List<SubtitleOption>, selected: SubtitleOption?, onSelect: (SubtitleOption?) -> Unit) {
+    var isOpen by rememberSaveable { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .clip(MaterialTheme.shapes.small)
+                .clickable(role = Role.Button, onClickLabel = if (isOpen) "Tutup daftar bahasa" else "Pilih bahasa") { isOpen = !isOpen }
+                .semantics { stateDescription = if (isOpen) "Terbuka" else "Tertutup" },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Subtitle", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+            Text(
+                selected?.name ?: "Tanpa subtitle",
+                Modifier.weight(2f).padding(horizontal = 8.dp),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.End,
+            )
+            Icon(if (isOpen) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown, contentDescription = null)
+        }
+        if (isOpen) {
+            Column(Modifier.fillMaxWidth().selectableGroup()) {
+                (listOf(null) + options).forEach { option ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .selectable(option == selected, role = Role.RadioButton) {
+                                onSelect(option)
+                                isOpen = false
+                            },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        RadioButton(option == selected, onClick = null)
+                        Text(option?.name ?: "Tanpa subtitle", style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private val SubtitleOption.name: String get() = if (isAutomatic) "$label (otomatis)" else label
 
 internal val QualityOption.shortLabel: String get() = label.removePrefix("Audio ")
 

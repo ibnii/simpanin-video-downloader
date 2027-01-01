@@ -35,7 +35,7 @@
 
 | Dari | Yang didapat |
 |---|---|
-| ▶️ **YouTube** | Video dan Shorts dengan kualitas pilihan Anda, atau suaranya saja (MP3 atau M4A) |
+| ▶️ **YouTube** | Video dan Shorts dengan kualitas pilihan Anda, atau suaranya saja (MP3 atau M4A). Bisa juga playlist, dan subtitle di dalam videonya |
 | 🎵 **TikTok** | Video dan postingan foto |
 | 📷 **Instagram** | Reels, foto, dan carousel dari akun publik |
 | 💬 **WhatsApp** | Status foto dan video yang sudah Anda lihat, termasuk WA Business |
@@ -47,6 +47,8 @@
 - **Unduh drama sekaligus.** Pilih banyak episode dalam sekali jalan. Episode yang sudah ada diberi tanda.
 - **HP tetap bisa dipakai.** Unduhan jalan terus di latar belakang, juga saat layar mati.
 - **Tonton langsung di aplikasi.** Geser untuk pindah episode drama, ketuk dua kali untuk lompat 5 detik di video lain, dan atur tampilan subtitle sesuka Anda.
+- **Dengarkan dengan layar mati.** Audio yang tersimpan diputar di aplikasi dan tetap jalan di latar belakang.
+- **Kosongkan ruang.** Lihat apa yang memakan tempat, dan hapus semua episode yang sudah ditonton sekaligus.
 - **Galeri tetap rapi.** Tentukan untuk tiap platform apakah filenya muncul di galeri. File bisa dipindah kapan saja.
 - **Mudah dicari lagi.** Koleksi terbagi per platform, dan drama dikelompokkan per judul.
 - **Jarang perlu pasang ulang.** Mesin unduhnya memperbarui diri sendiri saat situs berubah.

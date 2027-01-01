@@ -2,6 +2,7 @@ package com.downloader.app.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
@@ -30,6 +31,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.downloader.app.AppContainer
 import com.downloader.app.core.DownloadStatus
 import com.downloader.app.core.Platform
+import com.downloader.app.ui.audio.MiniPlayer
 import com.downloader.app.ui.collection.CollectionScreen
 import com.downloader.app.ui.common.LocalBottomBarSpace
 import com.downloader.app.ui.common.SAVE_FAILED
@@ -39,6 +41,8 @@ import com.downloader.app.ui.home.HomeScreen
 import com.downloader.app.ui.settings.SettingsPage
 import com.downloader.app.ui.settings.SettingsScreen
 import com.downloader.app.ui.status.StatusScreen
+import com.downloader.app.ui.update.UpdatePrompt
+import com.downloader.app.ui.update.rememberUpdateViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
@@ -74,6 +78,19 @@ fun MainScreen(container: AppContainer, sharedText: String?, onSharedTextUsed: (
     LaunchedEffect(container) { container.storageFailures.collect { showMessage(SAVE_FAILED) } }
     LaunchedEffect(sharedText) { if (sharedText != null) tab = Tab.HOME }
     FolderQuestion(container, showMessage)
+    val updates = rememberUpdateViewModel(container)
+    val updateState by updates.state.collectAsStateWithLifecycle()
+    val settings by container.loadedSettings.collectAsStateWithLifecycle()
+    val links by container.links.pending.collectAsStateWithLifecycle()
+    UpdatePrompt(
+        updates, updateState,
+        // A link that was just shared comes first, and so does the question about the folder.
+        canShow = settings?.isFolderAsked == true && sharedText == null && links.isEmpty() && !homeFocused && settingsPage != SettingsPage.UPDATE,
+        onAccept = {
+            settingsPage = SettingsPage.UPDATE
+            tab = Tab.SETTINGS
+        },
+    )
     // Registered before the tabs, so their own handlers win.
     BackHandler(enabled = tab != Tab.HOME) { tab = Tab.HOME }
     val showTabs = !(tab == Tab.HOME && homeFocused) && !(tab == Tab.SETTINGS && settingsPage != null)
@@ -85,14 +102,17 @@ fun MainScreen(container: AppContainer, sharedText: String?, onSharedTextUsed: (
         },
         bottomBar = {
             if (showTabs) {
-                NavBar(selected = tab, activeDownloads = active, hasDock = tab == Tab.HOME, onSelect = { item ->
-                    if (tab == item) {
-                        collectionPlatform = null
-                        collectionVisit++
-                        settingsPage = null
-                    }
-                    tab = item
-                })
+                Column {
+                    MiniPlayer()
+                    NavBar(selected = tab, activeDownloads = active, hasDock = tab == Tab.HOME, onSelect = { item ->
+                        if (tab == item) {
+                            collectionPlatform = null
+                            collectionVisit++
+                            settingsPage = null
+                        }
+                        tab = item
+                    })
+                }
             }
         },
     ) { padding ->

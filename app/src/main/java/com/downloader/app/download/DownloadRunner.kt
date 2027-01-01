@@ -37,6 +37,8 @@ class DownloadRunner(
     private val storage: MediaStorage,
     private val extractors: List<MediaExtractor>,
     private val workRoot: File,
+    /** Hears of every failure the user gets to see, before the record says so. */
+    private val onFailure: (Long, Throwable) -> Unit = { _, _ -> },
 ) {
     /** The current attempt of each record, until it has ended completely. */
     private val active = ConcurrentHashMap<Long, Job>()
@@ -143,6 +145,7 @@ class DownloadRunner(
             if (e !is DownloadException) android.util.Log.e("DownloadRunner", "Download ${record.id} failed", e)
             // First, because a full disk would also refuse to save the error.
             if (error != DownloadError.NO_INTERNET) workDir.deleteRecursively()
+            onFailure(record.id, e)
             isOffline = repository.markFailed(record.id, error) && error == DownloadError.NO_INTERNET
         } finally {
             withContext(NonCancellable) {

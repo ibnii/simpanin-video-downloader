@@ -38,7 +38,7 @@ internal val Platform.info: PlatformInfo
     get() = when (this) {
         Platform.YOUTUBE -> PlatformInfo(
             R.drawable.logo_youtube,
-            "Video, Shorts, dan audio",
+            "Video, Shorts, playlist, dan audio",
         )
         Platform.TIKTOK -> PlatformInfo(
             R.drawable.logo_tiktok,
@@ -78,7 +78,7 @@ internal fun PlatformsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) 
             PlatformGroup("Tanpa link", withoutLink)
             SettingsGroup("Belum bisa diunduh") {
                 Text(
-                    "Konten privat, Story Instagram, dan playlist YouTube.",
+                    "Konten privat dan Story Instagram.",
                     Modifier.padding(16.dp),
                     style = MaterialTheme.typography.bodyMedium,
                 )

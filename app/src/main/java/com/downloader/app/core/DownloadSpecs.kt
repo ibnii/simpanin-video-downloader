@@ -5,8 +5,20 @@ const val NO_SUBTITLES = ":nosub"
 
 /** Turns what the user picked into downloads. File names are cleaned later by the storage layer. */
 object DownloadSpecs {
-    fun single(media: ResolvedMedia.Single, option: QualityOption, toGallery: Boolean) =
-        spec(media, option.selector, option.kind, media.title, folder = null, media.title, media.thumbnailUrl, toGallery)
+    fun single(media: ResolvedMedia.Single, option: QualityOption, toGallery: Boolean, subtitle: SubtitleOption? = null) =
+        spec(media, option.selector + subtitle?.takeIf { option.kind == MediaKind.VIDEO }?.let { ":${it.selector}" }.orEmpty(), option.kind, media.title, folder = null, media.title, media.thumbnailUrl, toGallery)
+
+    fun playlist(
+        media: ResolvedMedia.Playlist,
+        videos: List<PlaylistVideo>,
+        option: QualityOption,
+        toGallery: Boolean,
+    ): List<DownloadSpec> = videos.filter(PlaylistVideo::isAvailable).map { video ->
+        DownloadSpec(
+            media.platform, video.url, option.selector, option.kind, video.title,
+            folder = null, fileName = video.title, video.thumbnailUrl, toGallery,
+        )
+    }
 
     fun gallery(media: ResolvedMedia.Gallery, items: List<GalleryItem>, toGallery: Boolean): List<DownloadSpec> =
         items.map { item ->

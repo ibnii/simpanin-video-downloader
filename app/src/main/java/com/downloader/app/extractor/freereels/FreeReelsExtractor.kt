@@ -19,6 +19,7 @@ import com.downloader.app.extractor.ytdlp.YtDlpEngine
 import com.downloader.app.extractor.ytdlp.continueIn
 import com.downloader.app.extractor.ytdlp.dropStaleResults
 import com.downloader.app.extractor.ytdlp.finishedFile
+import com.downloader.app.extractor.ytdlp.requireRoom
 import java.io.File
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -71,6 +72,7 @@ class FreeReelsExtractor(
         val height = preferredHeight()
         return retryWhenRefused {
             dropStaleResults(workDir)
+            requireRoom(workDir)
             fetch(playlist, episode.subtitleUrl, selector.wantsSubtitles, height, workDir, onProgress)
         }
     }

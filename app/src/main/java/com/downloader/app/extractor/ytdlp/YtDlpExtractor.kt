@@ -3,6 +3,7 @@ package com.downloader.app.extractor.ytdlp
 import com.downloader.app.core.DownloadError
 import com.downloader.app.core.DownloadException
 import com.downloader.app.core.DownloadSpec
+import com.downloader.app.core.MIN_FREE_BYTES
 import com.downloader.app.core.MediaExtractor
 import com.downloader.app.core.ParsedLink
 import com.downloader.app.core.Platform
@@ -33,8 +34,22 @@ class YtDlpExtractor(
 
     private val cache = MetadataCache(load = ::readMetadata)
 
-    override suspend fun resolve(link: ParsedLink): ResolvedMedia = parseMedia(metadata(link.url, maxAgeMillis = 0), link)
+    override suspend fun resolve(link: ParsedLink): ResolvedMedia = read(link)
         ?: throw DownloadException(DownloadError.NOT_FOUND, "Nothing to download at ${link.url}")
+
+    private suspend fun read(link: ParsedLink): ResolvedMedia? =
+        if (isPlaylist(link.url)) parsePlaylist(readPlaylist(link.url), link) else parseMedia(metadata(link.url, maxAgeMillis = 0), link)
+
+    /** Only the list. Reading every video in it would take minutes, and YouTube would refuse before the end. */
+    private suspend fun readPlaylist(url: String): JsonObject = retryWhenRefused {
+        parseMetadata(
+            engine.run(url) {
+                addOption("--flat-playlist")
+                addOption("--playlist-items", "1:$MAX_PLAYLIST")
+                addOption("-J")
+            },
+        )
+    }
 
     override suspend fun download(spec: DownloadSpec, workDir: File, onProgress: (Int?) -> Unit): File =
         when (val selector = Selector.decode(spec.selector)) {
@@ -47,9 +62,10 @@ class YtDlpExtractor(
             ) { url ->
                 http.downloadTo(url, "Mozilla/5.0", onProgress) { type -> File(workDir, "image.${imageExtension(type)}") }
             }
-            is Selector.Video -> fetch(spec, workDir, onProgress) {
+            is Selector.Video -> fetch(spec, workDir, onProgress, hasSubtitle = selector.subtitle != null) {
                 addOption("--no-playlist")
                 videoOptions(selector.height, isYouTube(spec.sourceUrl))
+                selector.subtitle?.let { subtitleOptions(it) }
             }
             is Selector.EntryVideo -> {
                 val height = preferredHeight(spec.platform)
@@ -66,6 +82,14 @@ class YtDlpExtractor(
                 addOption("--audio-quality", 0)
             }
         }
+
+    private fun YoutubeDLRequest.subtitleOptions(subtitle: Subtitle) {
+        addOption(if (subtitle.isAutomatic) "--write-auto-subs" else "--write-subs")
+        addOption("--sub-langs", subtitle.language)
+        // In the others, automatic lines roll: each one appears twice.
+        addOption("--sub-format", "srt/vtt/best")
+        addOption("--embed-subs")
+    }
 
     private fun YoutubeDLRequest.videoOptions(height: Int?, isYouTube: Boolean) {
         addOption("-f", "bv*+ba/b")
@@ -88,10 +112,12 @@ class YtDlpExtractor(
         workDir: File,
         onProgress: (Int?) -> Unit,
         convertsTo: String? = null,
+        hasSubtitle: Boolean = false,
         options: YoutubeDLRequest.() -> Unit,
     ): File = retryDownloadWhenRefused(
         prepare = { attempt ->
             dropStaleResults(workDir, convertsTo)
+            requireRoom(workDir)
             // Reading a YouTube page takes many seconds on a phone, so reuse what the preview already read once. yt-dlp
             // does not look up a refused address again by itself, so later attempts read the page.
             val maxAge = if (isYouTube(spec.sourceUrl)) YOUTUBE_MAX_AGE else METADATA_MAX_AGE
@@ -100,10 +126,14 @@ class YtDlpExtractor(
         },
     ) { infoFile ->
         val progress = StreamProgress(onProgress)
-        engine.run(spec.sourceUrl, progress::onLine) {
+        val output = engine.run(spec.sourceUrl, progress::onLine) {
             if (infoFile != null) addOption("--load-info-json", infoFile.absolutePath)
             continueIn(workDir)
             options()
+        }
+        // yt-dlp only mentions in passing that a language is not there.
+        if (hasSubtitle && "[EmbedSubtitle] Embedding subtitles" !in output) {
+            throw DownloadException(DownloadError.UNKNOWN, "The subtitle was not embedded")
         }
         finishedFile(workDir)
     }
@@ -139,6 +169,11 @@ class YtDlpExtractor(
             else -> "jpg"
         }
     }
+}
+
+/** yt-dlp would only notice a full disk halfway. */
+internal fun requireRoom(workDir: File) {
+    if (workDir.usableSpace < MIN_FREE_BYTES) throw DownloadException(DownloadError.STORAGE_FULL, "${workDir.usableSpace} bytes left")
 }
 
 private const val RESULT_FILE = "result.txt"

@@ -13,7 +13,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -24,16 +28,22 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.downloader.app.AppContainer
 import com.downloader.app.core.AppSettings
-import com.downloader.app.ui.common.deleteFailedMessage
 import com.downloader.app.core.Platform
 import com.downloader.app.core.ResolvedMedia
+import com.downloader.app.core.isIn
 import com.downloader.app.download.LinkState
+import com.downloader.app.ui.common.deleteFailedMessage
 import com.downloader.app.ui.downloads.DownloadListItem
 import com.downloader.app.ui.episodes.EpisodePicker
 import com.downloader.app.ui.episodes.EpisodeProgress
 import com.downloader.app.ui.episodes.LanguageDialog
 import com.downloader.app.ui.episodes.episodeProgress
 import com.downloader.app.ui.folder.privateFilesHint
+import com.downloader.app.ui.playlist.PlaylistPicker
+import com.downloader.app.ui.playlist.PlaylistProgress
+import com.downloader.app.ui.playlist.playlistProgress
+import com.downloader.app.ui.report.ReportDialog
+import com.downloader.app.ui.report.reportSubject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.conflate
@@ -68,6 +78,8 @@ fun HomeScreen(
         container.library.records.conflate().map(::homeOverview).distinctUntilChanged().flowOn(Dispatchers.Default)
     }.collectAsStateWithLifecycle(null)
     val context = LocalContext.current
+    // The failed link whose report is open.
+    var reported by rememberSaveable { mutableStateOf<Long?>(null) }
 
     LaunchedEffect(sharedText) {
         if (sharedText != null) {
@@ -115,6 +127,25 @@ fun HomeScreen(
             )
             choice.language?.let { LanguageDialog(it.question, viewModel::answerLanguage, viewModel::dismissLanguage) }
         }
+        is ResolvedMedia.Playlist -> {
+            val progress by remember {
+                container.library.records.conflate().map(::playlistProgress).distinctUntilChanged().flowOn(Dispatchers.Default)
+            }.collectAsStateWithLifecycle(PlaylistProgress(emptySet(), emptySet()))
+            choice.suggested?.let { suggested ->
+                PlaylistPicker(
+                    playlist = media,
+                    progress = progress,
+                    suggested = suggested,
+                    saveToGallery = choice.saveToGallery,
+                    privateHint = privateFilesHint(settings.downloadFolder),
+                    isEnqueuing = state.isEnqueuing,
+                    onSaveToGalleryChange = viewModel::setSaveToGallery,
+                    onDownload = viewModel::enqueueVideos,
+                    onClose = viewModel::closeChoice,
+                    modifier = modifier.statusBarsPadding(),
+                )
+            }
+        }
         is ResolvedMedia.Gallery -> GalleryPicker(
             media = media,
             selectedIndices = choice.selectedIndices,
@@ -139,6 +170,7 @@ fun HomeScreen(
                     onChoose = viewModel::openChoice,
                     onRetryLink = container.links::retry,
                     onRemoveLink = container.links::remove,
+                    onReport = { reported = it },
                     onChangeQuality = viewModel::openQuality,
                     onCancel = { launch { container.manager.cancel(listOf(it)) } },
                     onRetry = { launch { container.manager.retry(it) } },
@@ -169,22 +201,31 @@ fun HomeScreen(
     }
 
     if (choice?.media is ResolvedMedia.Single && choice.suggested != null) {
-        DownloadSheet(choice.media, choice.suggested, viewModel::downloadVideo, viewModel::closeChoice)
+        DownloadSheet(choice.media, choice.suggested, freeBytes(container), viewModel::downloadVideo, viewModel::closeChoice)
+    }
+    val failed = pending.firstOrNull { it.id == reported }
+    val failure = failed?.state as? LinkState.Failed
+    if (failure != null) {
+        ReportDialog(container, reportSubject(failed.link, failure.error), { failure.detail }, { reported = null }, showMessage)
     }
     state.qualityOf?.let { downloadId ->
         val media = videos[downloadId]
         val selector = overview?.running
             ?.firstNotNullOfOrNull { (it as? DownloadListItem.Record)?.record?.takeIf { record -> record.id == downloadId } }
             ?.spec?.selector
-        val current = media?.options?.firstOrNull { it.selector == selector }
+        val current = media?.options?.firstOrNull { selector != null && it.isIn(selector) }
         if (media != null && current != null) {
-            QualitySheet(media, current, { viewModel.changeQuality(downloadId, it) }, viewModel::closeQuality)
+            QualitySheet(media, current, freeBytes(container), { viewModel.changeQuality(downloadId, it) }, viewModel::closeQuality)
         } else {
             // Finished or canceled while the sheet was open.
             LaunchedEffect(downloadId) { viewModel.closeQuality() }
         }
     }
 }
+
+/** Null until it is known. */
+@Composable
+private fun freeBytes(container: AppContainer): Long? = produceState<Long?>(null) { value = container.freeBytes() }.value
 
 @Composable
 private fun AskForNotificationsOnce(isNeeded: Boolean) {

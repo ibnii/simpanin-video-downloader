@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MoreVert
@@ -249,6 +250,7 @@ internal fun DownloadRecordRow(
     onRetry: () -> Unit,
     onRequestDelete: () -> Unit,
     onDeleteFromHistory: () -> Unit,
+    onReport: () -> Unit,
     modifier: Modifier = Modifier,
     showDay: Boolean = false,
 ) {
@@ -319,6 +321,7 @@ internal fun DownloadRecordRow(
             onRetry = onRetry,
             onRequestDelete = onRequestDelete,
             onDeleteFromHistory = onDeleteFromHistory,
+            onReport = onReport,
         )
     }
 }
@@ -333,6 +336,7 @@ internal fun RecordActions(
     onRetry: () -> Unit,
     onRequestDelete: () -> Unit,
     onDeleteFromHistory: () -> Unit,
+    onReport: () -> Unit,
     menuLabel: String = "Menu lainnya",
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
@@ -355,6 +359,16 @@ internal fun RecordActions(
                         Icon(Icons.Default.MoreVert, contentDescription = menuLabel)
                     }
                     DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                        if (record.status == DownloadStatus.FAILED) {
+                            DropdownMenuItem(
+                                text = { Text("Salin laporan") },
+                                leadingIcon = { Icon(Icons.Default.Info, contentDescription = null) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onReport()
+                                },
+                            )
+                        }
                         DropdownMenuItem(
                             text = { Text("Hapus dari riwayat") },
                             leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null) },

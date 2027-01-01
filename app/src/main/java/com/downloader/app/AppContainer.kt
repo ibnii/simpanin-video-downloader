@@ -6,6 +6,7 @@ import android.os.Build
 import android.util.Log
 import com.downloader.app.core.AppSettings
 import com.downloader.app.core.DownloadRepository
+import com.downloader.app.core.DownloadStatus
 import com.downloader.app.core.MediaExtractor
 import com.downloader.app.core.MediaStorage
 import com.downloader.app.core.ParsedLink
@@ -21,6 +22,7 @@ import com.downloader.app.data.RoomDownloadRepository
 import com.downloader.app.download.DownloadManager
 import com.downloader.app.download.DownloadRunner
 import com.downloader.app.download.DownloadWorker
+import com.downloader.app.download.FailureLog
 import com.downloader.app.download.Library
 import com.downloader.app.download.LibraryMover
 import com.downloader.app.download.LinkQueue
@@ -96,7 +98,8 @@ class AppContainer(context: Context) {
     val versionName: String = context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
     val updater = AppUpdater(http, File(context.cacheDir, "updates"), Build.SUPPORTED_ABIS.toList())
 
-    val runner = DownloadRunner(downloads, storage, extractors, File(context.cacheDir, "work"))
+    val failures = FailureLog(File(context.filesDir, "failures"))
+    val runner = DownloadRunner(downloads, storage, extractors, File(context.cacheDir, "work"), failures::write)
     val manager = DownloadManager(downloads, storage, settings, runner) { isLocal, network, policy ->
         DownloadWorker.start(context, isLocal, network, policy)
     }
@@ -114,13 +117,19 @@ class AppContainer(context: Context) {
         scope.launch { files.deleteLeftovers() }
     }
 
-    val links = LinkQueue(scope, settings, ::resolve, manager::enqueue, manager::replace)
+    val links = LinkQueue(scope, settings, ::resolve, manager::enqueue, manager::replace, ::freeBytes)
+
+    private val workFolder = context.cacheDir
+
+    /** What is left where downloads are put together. */
+    suspend fun freeBytes(): Long = withContext(Dispatchers.IO) { workFolder.usableSpace }
 
     private suspend fun deleteLeftovers() {
         try {
             withContext(Dispatchers.IO) {
                 updater.clearOld()
                 runner.deleteLeftovers()
+                failures.keepOnly(downloads.getAll().filter { it.status == DownloadStatus.FAILED }.mapTo(mutableSetOf()) { it.id })
             }
         } catch (e: CancellationException) {
             throw e

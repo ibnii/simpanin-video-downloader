@@ -1,6 +1,6 @@
 # Catatan serah terima
 
-Terakhir diperbarui: 2 Januari 2027, setelah versi 1.6.9.
+Terakhir diperbarui: 2 Januari 2027, setelah versi 1.7.0.
 
 Versi 1.1.0 hanya mengganti nama aplikasi dari Downloader menjadi **Simpanin**. ID paket, kode, dan kunci rilis tetap sama, jadi bisa dipasang sebagai pembaruan. Folder galeri baru adalah `Movies/Simpanin`, `Pictures/Simpanin`, dan `Music/Simpanin`; file lama tetap di folder `Downloader` dan masih terbaca di Riwayat.
 
@@ -49,13 +49,15 @@ Versi 1.6.9 juga memuat perbaikan performa, yang diukur di emulator Android 16 d
 
 Waktu start aplikasi tidak berubah berarti. Belum ada yang diukur di HP.
 
+Versi 1.7.0: semua temuan audit pemutar video diperbaiki, popup versi baru saat aplikasi dibuka, peringatan ruang kosong sebelum mengunduh, "Salin laporan" untuk unduhan dan link yang gagal, playlist YouTube, pemutar audio dengan pemutar mini, subtitle YouTube, dan halaman Penyimpanan di Pengaturan. Semuanya dicoba di emulator Android 16, belum di HP; lihat "Belum diuji".
+
 **Pekerjaan berikutnya:** mencoba daftar "Belum diuji" di HP (tanya pemilik dulu), merilis versi berikutnya, dan memastikan pemilik punya cadangan `downloader-release.keystore` dan `keystore.properties` di luar mesinnya.
 
 ## Keadaan sekarang
 
 Semua fase di `PLAN.md` selesai. APK rilis dibuat di `dist/` (tidak masuk git). HP uji pemilik adalah Xiaomi 23049PCD8G dengan Android 15; versi rilis dengan R8 (dari sebelum 1.3.0, masih bernomor 1.2.0) terpasang di sana sejak 27 Desember 2026.
 
-Lolos: 477 tes unit dan lint tanpa error. 32 tes instrumentasi (Room, DataStore, penyimpanan, folder pilihan, `SubtitleTrackTest`) dan `EndToEndTest` dengan semua link lolos di emulator Android 16. Sebagian tes unit memakai Robolectric (`src/test/resources/robolectric.properties`), jadi bisa diulang di Mac dan CI. Di HP, tes itu lolos sebelum layar dibuat dan belum diulang sejak paket debug menjadi `com.downloader.app.debug`.
+Lolos: 567 tes unit dan lint tanpa error. 32 tes instrumentasi (Room, DataStore, penyimpanan, folder pilihan, `SubtitleTrackTest`) dan `EndToEndTest` dengan semua link lolos di emulator Android 16. Sebagian tes unit memakai Robolectric (`src/test/resources/robolectric.properties`), jadi bisa diulang di Mac dan CI. Di HP, tes itu lolos sebelum layar dibuat dan belum diulang sejak paket debug menjadi `com.downloader.app.debug`.
 
 ### Terbukti di HP
 
@@ -75,6 +77,7 @@ Warna gelap baru (latar GitHub, satu aksen biru `#79B8FF`, kolom dan chip berupa
 
 ### Belum diuji
 
+- Fitur baru di 1.7.0. Yang perlu dicoba di HP: audio dengan layar mati lama (MIUI suka mematikan aplikasi), telepon masuk dan earphone saat audio diputar, playlist panjang yang diunduh sampai selesai, popup pembaruan pada rilis berikutnya, dan TalkBack. Di emulator, subtitle YouTube dan peringatan ruang diuji dengan hasil baca link yang disuntikkan, karena YouTube sedang menolak IP penguji. Subtitle otomatis baru diambil di Mac, belum lewat aplikasi.
 - Perbaikan audit di 1.6.7, yang semuanya baru dicoba di emulator Android 16. Yang perlu dicoba di HP: menghapus episode lewat Galeri Xiaomi lalu melihat Koleksi, pemilih, dan pemutar; menyimpan status WhatsApp dari folder asli beserta tandanya; dan pembaruan mesin unduh. Yang belum pernah dicoba di mana pun: Android 10 (letak lama folder status, dan file yang dihapus file manager), serta pindah HP dengan alat pemindah data.
 - Tahan lalu geser di pemilih episode (`ui/episodes/EpisodePicker.kt`, gesturnya di `ui/common/DragToSelect.kt`, dipakai juga oleh halaman drama di Koleksi), di 1.6.6. Lolos tes unit dan dicoba di emulator Android 16 dengan drama FreeReels asli: geser maju dan balik, gulir otomatis ke bawah, tekan lama tanpa geser, serta usapan biasa. Yang perlu dicoba di HP: rasa getarannya, gulir otomatis ke atas, layar mendatar, dan TalkBack.
 - Unduh otomatis saat menonton (`ui/player/EpisodesAhead.kt`, `downloadAhead` di `PlayerViewModel`), di 1.6.6. Lolos tes unit dan dicoba di emulator Android 16 dengan FreeReels dan PineDrama asli, setelan 3 episode: jeda 10 detik, geser cepat tanpa unduhan ganda, berhenti di episode yang dibatalkan, dan akhir drama. Yang perlu dicoba di HP: kelancaran video selama unduhan berjalan, dan "Hanya lewat Wi-Fi" dengan data seluler.
@@ -136,6 +139,9 @@ link → parseLink → LinkQueue → AppContainer.resolve (LinkExpander → extr
 | `update/`, `ui/update` | Cek dan unduh rilis dari GitHub | Claude |
 | `ui/collection` | Koleksi per platform | Claude |
 | `ui/player` | Pemutar drama dan video | Claude |
+| `ui/audio` | Pemutar audio, pemutar mini, dan service-nya | Claude |
+| `ui/playlist` | Pemilih video playlist | Claude |
+| `ui/report` | Laporan kegagalan | Claude |
 | `ui/common`, `ui/MainScreen.kt` | Tema, komponen, navigasi | Claude |
 
 Semua kode agy sudah dibaca, dan yang perlu sudah diperbaiki. Tugas aslinya ada di `docs/tasks/`.
@@ -172,7 +178,7 @@ Semua kode agy sudah dibaca, dan yang perlu sudah diperbaiki. Tugas aslinya ada 
 - "Bersihkan" di Riwayat hanya menghapus catatan yang gagal atau dibatalkan. Episode selesai dari drama di bagian yang sama tidak ikut terhapus.
 - "Coba lagi" di Riwayat hanya muncul jika `canRetry()`, jadi konten privat atau terkunci hanya bisa dihapus dari daftar.
 - "Hapus semua episode" di Koleksi hanya menghapus yang sudah selesai. Episode yang menunggu atau gagal tetap di Riwayat.
-- Pemutar memakai Media3 ExoPlayer dalam activity sendiri (`PlayerActivity`), supaya arah layar dan bilah sistem tidak mengganggu tab di belakangnya. Hanya video yang dibuka di sini; foto dan audio tetap ke aplikasi lain.
+- Pemutar memakai Media3 ExoPlayer dalam activity sendiri (`PlayerActivity`), supaya arah layar dan bilah sistem tidak mengganggu tab di belakangnya. Hanya video yang dibuka di sini. Audio dibuka di `AudioActivity` (setelah 1.6.9); foto tetap ke aplikasi lain.
 - File TikTok memang pelan: 6 video dari 3 akun terukur -20 sampai -33 LUFS, sama dengan `volumeInfo` di halaman webnya. Pemutar menaikkannya ke -14 LUFS (paling banyak 20 dB, dengan pembatas supaya tidak pecah) dan berlaku untuk semua platform. Video yang sudah keras tidak dikecilkan, dan filenya tidak diubah, jadi di aplikasi lain tetap pelan.
 - Kenyaringan diukur saat video dibuka: utuh sampai 4,8 detik, selebihnya 8 potongan 0,6 detik, karena dekoder audio HP hanya sekitar 10 kali waktu putar. Selisihnya dengan ukuran penuh paling besar 2,3 dB pada 9 video TikTok. Pemutar menunggu paling lama 1,5 detik (biasanya 0,6–0,9) sebelum `prepare()`, karena ExoPlayer langsung mengolah detik pertama audio. Kalau belum selesai, volumenya menyusul. Hasilnya disimpan sebagai LUFS per unduhan di DataStore `playback` (setelah 1.6.8), dan episode sesudah serta sebelum yang sedang diputar diukur lebih dulu setelah gambar pertamanya tampil (`LoudnessKeeper.kt`), supaya geser episode tidak menunggu.
 - Video dari aplikasi lain hanya diterima lewat URI `content://` dengan tipe `video/*`, selalu dibuka sebagai video biasa (bukan drama), dan posisinya tidak diingat. `PlayerActivity` memakai `taskAffinity` kosong supaya Kembali tidak masuk ke tab Simpanin. "Buka di aplikasi lain" untuk video selalu lewat pemilih tanpa Simpanin, karena Simpanin bisa jadi pemutar bawaan.
@@ -221,6 +227,12 @@ Semua kode agy sudah dibaca, dan yang perlu sudah diperbaiki. Tugas aslinya ada 
 - Build debug memakai akhiran paket `.debug`, jadi bisa berdampingan dengan versi rilis.
 
 - Logo di halaman "Platform yang didukung": YouTube, TikTok, Instagram, dan WhatsApp memakai bentuk dari Simple Icons (CC0); logo PineDrama digambar ulang dari ikon aplikasinya karena tidak ada versi vektornya.
+- Popup versi baru muncul setiap aplikasi dibuka, tanpa jadwal harian (permintaan pemilik). Kembali dalam waktu kurang dari satu jam tidak dihitung sebagai membuka. Popup menunggu pertanyaan folder dan link yang belum dipilih.
+- Unduhan butuh ruang dua kali ukurannya (`core/FreeSpace.kt`), karena gambar dan suara digabung ke file baru lalu disalin. Ukurannya hanya perkiraan, jadi pengguna tetap boleh melanjutkan. Jika "Tanya setiap kali unduh" mati dan ruangnya kurang, popup resolusi tetap dibuka. Di bawah 50 MB, unduhan lewat yt-dlp ditolak sebelum mulai.
+- Pesan kesalahan asli disimpan di `files/failures/<id>.txt` (`FailureLog`), bukan di Room, supaya tidak perlu migrasi. Laporan tidak memuat link, judul, atau ID kecuali pengguna menyalakannya, dan tidak pernah dikirim otomatis.
+- Playlist hanya dibaca daftarnya (`--flat-playlist`, paling banyak 200), lalu tiap video menjadi unduhan biasa tanpa folder. Folder akan membuatnya dianggap drama di Koleksi dan Riwayat. Sekali unduh paling banyak 50, supaya YouTube tidak menolak. Link `watch?v=...&list=...` tetap berarti satu video.
+- Subtitle YouTube disimpan di akhir `selector` (`video:720:sub:id`, atau `:auto:` untuk yang otomatis). Yang ditawarkan hanya buatan manusia dan yang otomatis dalam bahasa yang diucapkan. Karena pengguna sudah memilihnya, pemutar menampilkan subtitle bahasa apa pun di unduhan sendiri; video dari aplikasi lain tetap seperti dulu.
+- Tampilan pemutar audio mengikuti YT Music (permintaan pemilik), selalu gelap dengan warna dari sampulnya. `AudioService` tetap memutar setelah layarnya ditutup. Pemutar mini membaca keadaannya langsung dari service, karena prosesnya sama. Sesi medianya ber-id `audio`, karena dua sesi dengan id yang sama membuat aplikasi berhenti.
 - `LinkQueue` hidup selama proses aplikasi, bukan di Room: link yang masih dibaca hilang jika prosesnya mati. Daftar kualitas video juga hanya diingat selama itu, jadi tombol ganti kualitas tidak muncul lagi setelah aplikasi dimulai ulang.
 - Mengganti kualitas membuat unduhan baru dan menghapus yang lama. Jika yang lama terlanjur selesai, keduanya disimpan.
 - Pemilih album atau episode hanya terbuka sendiri jika tidak ada link lain di antrean. Selain itu pengguna menekan "Pilih" di barisnya.
@@ -242,6 +254,8 @@ Semua kode agy sudah dibaca, dan yang perlu sudah diperbaiki. Tugas aslinya ada 
 - yt-dlp dibongkar menjadi folder (`unpackProgram`), karena Python mengompilasi ulang isi zip di setiap proses. `ZipFile` Android menolak zip yt-dlp (diawali baris `#!`), jadi dipakai `ZipInputStream`.
 - Jangan memakai satu klien YouTube saja (misalnya `player_client=visionos`). Lebih cepat, tetapi gagal total saat klien itu ditolak.
 - Membaca link YouTube berulang kali untuk uji membuat IP ditolak ("not a bot") untuk sementara. Pakai `info.json` yang sudah ada untuk menguji unduhan.
+- YouTube menjawab setiap permintaan subtitle terjemahan (`tlang=`) dengan HTTP 429, walaupun yt-dlp mencantumkannya di `automatic_captions`. Yang asli (`-orig`) lancar.
+- Jika subtitle gagal diambil dari `--load-info-json`, yt-dlp membaca ulang halamannya. Kesalahan terakhir lalu sering berbunyi "not a bot", padahal penyebabnya lain; karena itu laporan juga memuat kesalahan percobaan pertama.
 - yt-dlp tidak mengenal link TikTok `/photo/`. `tiktokphoto.py` menaruh fotonya di `thumbnails` dengan id `photo-N`.
 - `--ignore-no-formats-error` hanya untuk TikTok dan Instagram. Di YouTube opsi itu mengubah error menjadi peringatan, lalu sampul videonya tersimpan sebagai foto.
 - yt-dlp melanjutkan file `.part` apa pun yang namanya cocok. Karena itu id format ada di jalur filenya (`%(format_id)s/media.%(ext)s`), supaya dua format tidak pernah tercampur.
@@ -269,6 +283,7 @@ Semua kode agy sudah dibaca, dan yang perlu sudah diperbaiki. Tugas aslinya ada 
 
 **Lainnya**
 - Untuk dokumen yang sudah dihapus, penyedia folder Android melempar `IllegalArgumentException` ("Missing file for ..."), bukan jawaban kosong.
+- Saat ruang hampir habis, Android menghapus cache aplikasi, termasuk folder kerja unduhan.
 - Di Robolectric, `FileProvider` mengingat folder dari tes sebelumnya. Panggil `forgetFileRoots()` di awal tes yang menyimpan file.
 - Material memilih warna teks dari nilai warna latarnya. Di `Theme.kt`, `surfaceVariant` dan `surfaceContainer` harus berbeda; jika sama, judul di dalam kartu ikut menjadi abu-abu.
 - Kompilasi memakai `compileSdk` 37.2 dengan build-tools 36.1.0, dan Gradle 9.9.4 dengan JDK 21.

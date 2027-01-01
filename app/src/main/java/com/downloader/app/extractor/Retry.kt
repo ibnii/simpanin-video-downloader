@@ -18,12 +18,20 @@ internal suspend fun <S, T> retryDownloadWhenRefused(
     download: suspend (S) -> T,
 ): T {
     var attempt = 0
+    var first: DownloadException? = null
     while (true) {
-        val source = prepare(attempt)
         try {
-            return download(source)
+            val source = prepare(attempt)
+            try {
+                return download(source)
+            } catch (e: DownloadException) {
+                if (e.error != DownloadError.RATE_LIMITED || attempt == delaysMillis.size) throw e
+                if (first == null) first = e
+            }
         } catch (e: DownloadException) {
-            if (e.error != DownloadError.RATE_LIMITED || attempt == delaysMillis.size) throw e
+            // A later attempt often fails for another reason, which would hide the one that matters.
+            first?.takeIf { it !== e }?.let(e::addSuppressed)
+            throw e
         }
         delay(delaysMillis[attempt++])
     }

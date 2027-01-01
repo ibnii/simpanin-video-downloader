@@ -35,7 +35,7 @@
 
 | From | What you get |
 |---|---|
-| ▶️ **YouTube** | Videos and Shorts in the quality you choose, or only the sound as MP3 or M4A |
+| ▶️ **YouTube** | Videos and Shorts in the quality you choose, or only the sound as MP3 or M4A. Also playlists, and subtitles inside the video |
 | 🎵 **TikTok** | Videos and photo posts |
 | 📷 **Instagram** | Reels, photos, and carousels from public accounts |
 | 💬 **WhatsApp** | Photo and video statuses you have already viewed, also from WA Business |
@@ -47,6 +47,8 @@
 - **Download a drama in one go.** Select many episodes at once. The ones you already have are marked.
 - **Keep using your phone.** Downloads continue in the background, also with the screen off.
 - **Watch in the app.** Swipe to the next drama episode, double-tap to skip 5 seconds in other videos, and change how subtitles look.
+- **Listen with the screen off.** Saved audio plays in the app and keeps going in the background.
+- **Free up space.** See what takes up room, and delete every episode you have watched at once.
 - **Keep your gallery tidy.** Choose per platform whether files show up in the gallery. You can move a file in or out later.
 - **Find everything again.** Your collection is sorted by platform, and dramas by title.
 - **Fewer updates to install.** The download engine updates itself when sites change.

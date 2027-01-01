@@ -523,6 +523,7 @@ internal fun FileActions(
         onRetry = {},
         onRequestDelete = { actions.delete(record) },
         onDeleteFromHistory = {},
+        onReport = {},
         menuLabel = menuLabel,
     )
 }
@@ -540,6 +541,7 @@ private fun FileRow(record: DownloadRecord, movingIds: Set<Long>, actions: Colle
         onRetry = {},
         onRequestDelete = { actions.delete(record) },
         onDeleteFromHistory = {},
+        onReport = {},
     )
 }
 

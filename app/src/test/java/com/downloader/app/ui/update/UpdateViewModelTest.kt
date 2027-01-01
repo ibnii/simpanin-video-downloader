@@ -163,4 +163,40 @@ class UpdateViewModelTest {
         assertEquals(File("simpanin.apk"), viewModel.state.value.downloaded)
         assertNull(viewModel.state.value.error)
     }
+
+    @Test
+    fun enteringTheAppOffersANewVersionUntilItIsTurnedDown() = runTest(dispatcher) {
+        var time = 0L
+        var checks = 0
+        val viewModel = UpdateViewModel("1.1.0", { checks++; release("1.2.0") }, { _, _ -> error("unused") }, elapsedMs = { time })
+        viewModel.checkOnEntry()
+        advanceUntilIdle()
+        assertTrue(viewModel.state.value.isOffered)
+
+        viewModel.dismissOffer()
+        time = 60_000
+        viewModel.checkOnEntry()
+        advanceUntilIdle()
+        assertFalse("a look at another app is no new visit", viewModel.state.value.isOffered)
+        assertEquals(1, checks)
+
+        time = 2 * 60 * 60_000
+        viewModel.checkOnEntry()
+        advanceUntilIdle()
+        assertTrue(viewModel.state.value.isOffered)
+    }
+
+    @Test
+    fun nothingIsOfferedWithoutANewerVersionOrWithoutAFileForThisPhone() = runTest(dispatcher) {
+        for (found in listOf(release("1.1.0"), release("1.2.0").copy(apk = null))) {
+            val viewModel = UpdateViewModel("1.1.0", { found }, { _, _ -> error("unused") })
+            viewModel.checkOnEntry()
+            advanceUntilIdle()
+            assertFalse(viewModel.state.value.isOffered)
+        }
+        val viewModel = UpdateViewModel("1.1.0", { release("1.2.0") }, { _, _ -> error("unused") })
+        viewModel.check()
+        advanceUntilIdle()
+        assertFalse("the page shows it itself", viewModel.state.value.isOffered)
+    }
 }

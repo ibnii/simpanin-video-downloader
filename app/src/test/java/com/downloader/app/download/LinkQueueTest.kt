@@ -10,6 +10,7 @@ import com.downloader.app.core.MediaKind
 import com.downloader.app.core.ParsedLink
 import com.downloader.app.core.Platform
 import com.downloader.app.core.ResolvedMedia
+import com.downloader.app.core.SubtitleOption
 import com.downloader.app.sampleVideo
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -191,5 +192,45 @@ class LinkQueueTest {
         runCurrent()
         assertEquals("video:1080", enqueued.last().selector)
         assertEquals(listOf(1080 to 2160), reported.map { it.height to it.preferredHeight })
+    }
+
+    @Test
+    fun aVideoThatMayNotFitIsNotDownloadedWithoutAsking() = runTest {
+        var free = 2_000_000_000L
+        val queue = LinkQueue(
+            this, settings,
+            resolve = { link -> sampleVideo(link).let { it.copy(options = it.options.map { option -> option.copy(sizeBytes = 1_000_000_000) }) } },
+            enqueue = { specs -> specs.map { enqueued += it; enqueued.size.toLong() } },
+            replace = { _, _ -> error("unused") },
+            freeBytes = { free },
+        )
+        queue.add(youtube)
+        advanceUntilIdle()
+        assertTrue(queue.pending.value.single().state is LinkState.Choosing)
+
+        free = 3_000_000_000
+        queue.add(tiktok)
+        advanceUntilIdle()
+        assertEquals(listOf(Platform.TIKTOK), enqueued.map { it.platform })
+    }
+
+    @Test
+    fun subtitlesStayWhenTheQualityChanges() = runTest {
+        settings.setAskQuality(true)
+        val queue = queue(::sampleVideo)
+        queue.add(youtube)
+        advanceUntilIdle()
+        val options = sampleVideo(youtube).options.filter { it.kind == MediaKind.VIDEO }
+        queue.choose(queue.pending.value.single().id, options.first(), SubtitleOption("sub:id", "Indonesia", isAutomatic = false))
+        queue.changeQuality(1, options.last())
+        assertEquals(listOf(options.first(), options.last()).map { it.selector + ":sub:id" }, enqueued.map { it.selector })
+    }
+
+    @Test
+    fun aFailedLinkKeepsWhatTheSiteSaid() = runTest {
+        val queue = queue { throw DownloadException(DownloadError.PRIVATE, "ERROR: private") }
+        queue.add(youtube)
+        advanceUntilIdle()
+        assertEquals("ERROR: private", (queue.pending.value.single().state as LinkState.Failed).detail)
     }
 }

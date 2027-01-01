@@ -70,7 +70,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /** Screens opened from Pengaturan that take its place. */
-enum class SettingsPage { FREEREELS, SUBTITLES, PLATFORMS, UPDATE }
+enum class SettingsPage { FREEREELS, SUBTITLES, STORAGE, PLATFORMS, UPDATE }
 
 @Composable
 fun SettingsScreen(
@@ -104,6 +104,8 @@ fun SettingsScreen(
     val updateState by updates.state.collectAsStateWithLifecycle()
     // Kept here, so coming back from a page does not start at the top again.
     val scroll = rememberScrollState()
+    // The page about subtitles can be opened from two places.
+    var cameFromFreeReels by rememberSaveable { mutableStateOf(false) }
     if (page == SettingsPage.FREEREELS) {
         state.settings?.let { settings ->
             FreeReelsScreen(
@@ -111,7 +113,10 @@ fun SettingsScreen(
                 onPreferredHeightChange = { viewModel.setPreferredHeight(Platform.FREEREELS, it) },
                 onUseHeightEverywhere = viewModel::setPreferredHeightEverywhere,
                 onSubtitlesWithDubChange = viewModel::setSubtitlesWithDub,
-                onOpenSubtitles = { onPageChange(SettingsPage.SUBTITLES) },
+                onOpenSubtitles = {
+                    cameFromFreeReels = true
+                    onPageChange(SettingsPage.SUBTITLES)
+                },
                 onBack = { onPageChange(null) },
                 modifier = modifier,
             )
@@ -119,8 +124,12 @@ fun SettingsScreen(
         return
     }
     if (page == SettingsPage.SUBTITLES) {
-        val back = { onPageChange(SettingsPage.FREEREELS) }
+        val back = { onPageChange(SettingsPage.FREEREELS.takeIf { cameFromFreeReels }) }
         state.settings?.let { SubtitleScreen(it.subtitleStyle, viewModel::setSubtitleStyle, back, modifier) }
+        return
+    }
+    if (page == SettingsPage.STORAGE) {
+        StorageScreen(container, { onPageChange(null) }, showMessage, modifier)
         return
     }
     if (page == SettingsPage.PLATFORMS) {
@@ -159,7 +168,10 @@ fun SettingsScreen(
         appVersion = container.versionName,
         updateAvailable = updateState.status == UpdateStatus.AVAILABLE,
         scroll = scroll,
-        onOpenPage = onPageChange,
+        onOpenPage = {
+            cameFromFreeReels = false
+            onPageChange(it)
+        },
         onAskQualityChange = viewModel::setAskQuality,
         onPreferredHeightChange = viewModel::setPreferredHeight,
         onUseHeightEverywhere = viewModel::setPreferredHeightEverywhere,
@@ -241,6 +253,8 @@ private fun SettingsContent(
         SettingsGroup("Semua unduhan") {
             LinkRow("Folder unduhan", folder?.summary.orEmpty(), onOpenFolder, highlighted = folder?.isMissing == true)
             HorizontalDivider()
+            LinkRow("Penyimpanan", "Ukuran unduhan, dan hapus yang sudah ditonton", { onOpenPage(SettingsPage.STORAGE) })
+            HorizontalDivider()
             LinkRow("Simpan ke galeri", gallerySummary(settings.galleryPlatforms), { sheet = SettingsSheet.GALLERY })
             HorizontalDivider()
             SwitchRow(
@@ -252,6 +266,8 @@ private fun SettingsContent(
         }
         SettingsGroup("Aplikasi") {
             LinkRow("Tema", settings.theme.label, { sheet = SettingsSheet.THEME })
+            HorizontalDivider()
+            LinkRow("Tampilan subtitle", "Ukuran, warna, dan posisi di pemutar", { onOpenPage(SettingsPage.SUBTITLES) })
             HorizontalDivider()
             LinkRow("Platform yang didukung", "Apa saja yang bisa diunduh", { onOpenPage(SettingsPage.PLATFORMS) })
             HorizontalDivider()

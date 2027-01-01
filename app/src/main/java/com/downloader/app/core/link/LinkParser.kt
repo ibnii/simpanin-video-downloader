@@ -17,6 +17,8 @@ private val URL_REGEX = Regex(
 )
 
 private val YOUTUBE_HOSTS = setOf("youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com")
+// Watch later, liked videos and liked music: everyone has their own, so without a login there is nothing behind them.
+private val PERSONAL_LISTS = setOf("WL", "LL", "LM")
 private val TIKTOK_MAIN_HOSTS = setOf("tiktok.com", "www.tiktok.com", "m.tiktok.com")
 private val TIKTOK_SHORT_HOSTS = setOf("vm.tiktok.com", "vt.tiktok.com")
 private val INSTAGRAM_HOSTS = setOf("instagram.com", "www.instagram.com")
@@ -78,6 +80,7 @@ private fun parseYouTubeShort(segments: List<String>): ParsedLink? {
 }
 
 private fun parseYouTube(segments: List<String>, rawQuery: String?): ParsedLink? {
+    if (segments == listOf("playlist")) return parseYouTubePlaylist(rawQuery)
     val id = when {
         segments.size == 1 && segments[0] == "watch" -> findQueryParam(rawQuery, "v")
         segments.size == 2 && (segments[0] == "shorts" || segments[0] == "live") -> segments[1]
@@ -86,6 +89,12 @@ private fun parseYouTube(segments: List<String>, rawQuery: String?): ParsedLink?
 
     if (!ID_REGEX.matches(id)) return null
     return ParsedLink(url = "https://www.youtube.com/watch?v=$id", platform = Platform.YOUTUBE)
+}
+
+private fun parseYouTubePlaylist(rawQuery: String?): ParsedLink? {
+    val id = findQueryParam(rawQuery, "list") ?: return null
+    if (!ID_REGEX.matches(id) || id in PERSONAL_LISTS) return null
+    return ParsedLink(url = "https://www.youtube.com/playlist?list=$id", platform = Platform.YOUTUBE)
 }
 
 private fun parsePineDramaShortHost(

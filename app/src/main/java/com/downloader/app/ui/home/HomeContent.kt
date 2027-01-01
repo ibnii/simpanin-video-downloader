@@ -45,6 +45,7 @@ import com.downloader.app.core.Platform
 import com.downloader.app.core.QualityOption
 import com.downloader.app.core.ResolvedMedia
 import com.downloader.app.core.ThemeMode
+import com.downloader.app.core.isIn
 import com.downloader.app.download.LinkState
 import com.downloader.app.download.PendingLink
 import com.downloader.app.ui.collection.CollectionEntry
@@ -62,6 +63,7 @@ internal class HomeActions(
     val onChoose: (Long) -> Unit = {},
     val onRetryLink: (Long) -> Unit = {},
     val onRemoveLink: (Long) -> Unit = {},
+    val onReport: (Long) -> Unit = {},
     val onChangeQuality: (Long) -> Unit = {},
     val onCancel: (Long) -> Unit = {},
     val onRetry: (List<Long>) -> Unit = {},
@@ -154,6 +156,7 @@ private fun LazyGridScope.queue(
                 onChoose = { actions.onChoose(item.id) },
                 onRetry = { actions.onRetryLink(item.id) },
                 onRemove = { actions.onRemoveLink(item.id) },
+                onReport = { actions.onReport(item.id) },
             )
         }
     }
@@ -191,7 +194,7 @@ private fun LazyGridScope.recent(entries: List<CollectionEntry>, actions: HomeAc
 
 private fun Map<Long, ResolvedMedia.Single>.currentQuality(item: DownloadListItem): String? {
     val record = (item as? DownloadListItem.Record)?.record ?: return null
-    return this[record.id]?.options?.firstOrNull { it.selector == record.spec.selector }?.shortLabel
+    return this[record.id]?.options?.firstOrNull { it.isIn(record.spec.selector) }?.shortLabel
 }
 
 private fun previewRecord(id: Long, status: DownloadStatus, progress: Int? = null, error: DownloadError? = null) = DownloadRecord(

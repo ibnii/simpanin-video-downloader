@@ -1,8 +1,8 @@
 package com.downloader.app.ui.downloads
 
 import android.content.ActivityNotFoundException
-import android.content.ComponentName
 import android.content.ClipData
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -50,11 +50,14 @@ import com.downloader.app.core.MediaMeta
 import com.downloader.app.core.Platform
 import com.downloader.app.core.StoredMedia
 import com.downloader.app.core.WatchHistory
+import com.downloader.app.ui.audio.AudioActivity
 import com.downloader.app.ui.common.EmptyState
 import com.downloader.app.ui.common.LocalBottomBarSpace
 import com.downloader.app.ui.common.ScreenTitle
 import com.downloader.app.ui.common.SearchField
 import com.downloader.app.ui.player.PlayerActivity
+import com.downloader.app.ui.report.ReportDialog
+import com.downloader.app.ui.report.reportSubject
 
 /** One instance serves Riwayat and Koleksi. Only the visible one collects its events. */
 @Composable
@@ -84,12 +87,14 @@ fun rememberDownloadsViewModel(container: AppContainer, showMessage: (String) ->
         viewModel.events.collect { event ->
             when (event) {
                 is DownloadsEvent.Message -> currentShowMessage(event.text)
-                is DownloadsEvent.Open -> if (event.media.meta.kind == MediaKind.VIDEO) {
-                    PlayerActivity.open(context, event.media)
-                } else {
-                    openInOtherApp(context, event.media.uri, event.media.mimeType, currentShowMessage)
+                is DownloadsEvent.Open -> when (event.media.meta.kind) {
+                    MediaKind.VIDEO -> PlayerActivity.open(context, event.media)
+                    MediaKind.AUDIO -> AudioActivity.open(context, event.media)
+                    MediaKind.IMAGE -> openInOtherApp(context, event.media.uri, event.media.mimeType, currentShowMessage)
                 }
-                is DownloadsEvent.Share -> shareMediaIntent(context, event.media, currentShowMessage)
+                is DownloadsEvent.Share -> shareMediaIntent(
+                    context, event.media.uri, event.media.mimeType, event.media.meta.fileName, currentShowMessage,
+                )
             }
         }
     }
@@ -106,6 +111,7 @@ fun DownloadsScreen(
     val viewModel = rememberDownloadsViewModel(container, showMessage)
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val history by container.playback.history.collectAsStateWithLifecycle(WatchHistory())
+    var reported by rememberSaveable { mutableStateOf<Long?>(null) }
     BackHandler(enabled = state.query != null) { viewModel.search(null) }
 
     DownloadsContent(
@@ -124,11 +130,22 @@ fun DownloadsScreen(
         onRequestDeleteGroup = viewModel::requestDeleteGroup,
         onRequestClearSection = viewModel::requestClearSection,
         onDeleteFromHistory = viewModel::deleteFromHistory,
+        onReport = { reported = it },
         onConfirmDelete = viewModel::confirmDelete,
         onDismissDelete = viewModel::dismissDeleteDialog,
         modifier = modifier,
         history = history,
     )
+    val record = state.feed.items.firstNotNullOfOrNull { it.recordOf(reported) }
+    if (record != null) {
+        ReportDialog(container, reportSubject(record), { container.failures.read(record.id) }, { reported = null }, showMessage)
+    }
+}
+
+private fun DownloadListItem.recordOf(id: Long?): DownloadRecord? = when (this) {
+    is DownloadListItem.Header -> null
+    is DownloadListItem.Group -> episodes.firstOrNull { it.id == id }
+    is DownloadListItem.Record -> record.takeIf { it.id == id }
 }
 
 @Composable
@@ -148,6 +165,7 @@ internal fun DownloadsContent(
     onRequestDeleteGroup: (DownloadListItem.Group) -> Unit,
     onRequestClearSection: (DownloadSection, List<Long>) -> Unit,
     onDeleteFromHistory: (Long) -> Unit,
+    onReport: (Long) -> Unit,
     onConfirmDelete: () -> Unit,
     onDismissDelete: () -> Unit,
     modifier: Modifier = Modifier,
@@ -248,6 +266,7 @@ internal fun DownloadsContent(
                             onRetry = { onRetry(listOf(record.id)) },
                             onRequestDelete = { onRequestDeleteRecord(record) },
                             onDeleteFromHistory = { onDeleteFromHistory(record.id) },
+                            onReport = { onReport(record.id) },
                             modifier = rowModifier,
                             showDay = true,
                         )
@@ -287,6 +306,7 @@ internal fun DownloadsContent(
             onRetry = { onRetry(listOf(openEpisode.id)) },
             onRequestDelete = { onRequestDeleteRecord(openEpisode) },
             onDeleteFromHistory = { onDeleteFromHistory(openEpisode.id) },
+            onReport = { onReport(openEpisode.id) },
         )
     }
 
@@ -324,16 +344,18 @@ private fun otherPlayers(context: Context, intent: Intent): Intent =
     Intent.createChooser(intent, null)
         .putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, arrayOf(ComponentName(context, PlayerActivity::class.java)))
 
-private fun shareMediaIntent(
+internal fun shareMediaIntent(
     context: Context,
-    media: StoredMedia,
+    address: String,
+    mimeType: String,
+    name: String,
     showMessage: (String) -> Unit,
 ) {
-    val uri = Uri.parse(media.uri)
+    val uri = Uri.parse(address)
     val sendIntent = Intent(Intent.ACTION_SEND).apply {
-        type = media.mimeType
+        type = mimeType
         putExtra(Intent.EXTRA_STREAM, uri)
-        clipData = ClipData.newRawUri(media.meta.fileName, uri)
+        clipData = ClipData.newRawUri(name, uri)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
     val chooser = Intent.createChooser(sendIntent, "Bagikan").apply {
@@ -367,6 +389,7 @@ private fun DownloadsEmptyPreview() {
                 onRequestDeleteGroup = {},
                 onRequestClearSection = { _, _ -> },
                 onDeleteFromHistory = {},
+                onReport = {},
                 onConfirmDelete = {},
                 onDismissDelete = {},
             )
@@ -461,6 +484,7 @@ private fun DownloadsPopulatedPreview() {
                 onRequestDeleteGroup = {},
                 onRequestClearSection = { _, _ -> },
                 onDeleteFromHistory = {},
+                onReport = {},
                 onConfirmDelete = {},
                 onDismissDelete = {},
             )

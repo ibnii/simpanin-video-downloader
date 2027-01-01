@@ -27,10 +27,13 @@ import kotlin.math.roundToInt
 
 internal const val SUBTITLE_LANGUAGE = "id"
 
-/** Whether the player would show this track: one in the user's language, or the one the file marks as its default. */
+/**
+ * Whether the player would show this track: one in the user's language, or the one the file marks as its default. With
+ * [isChosen] every track counts, because the user picked the subtitles when downloading the video.
+ */
 @OptIn(UnstableApi::class)
-internal fun isOfferedSubtitle(format: Format): Boolean =
-    format.selectionFlags and C.SELECTION_FLAG_DEFAULT != 0 || format.language == Util.normalizeLanguageCode(SUBTITLE_LANGUAGE)
+internal fun isOfferedSubtitle(format: Format, isChosen: Boolean = false): Boolean =
+    isChosen || format.selectionFlags and C.SELECTION_FLAG_DEFAULT != 0 || format.language == Util.normalizeLanguageCode(SUBTITLE_LANGUAGE)
 
 /** Everything spoken at this moment, or null for silence. */
 internal fun subtitleText(cues: List<CharSequence?>): String? =

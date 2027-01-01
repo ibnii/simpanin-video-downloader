@@ -8,17 +8,20 @@ import com.downloader.app.core.ParsedLink
 import com.downloader.app.core.Platform
 import com.downloader.app.core.QualityOption
 import com.downloader.app.core.ResolvedMedia
+import com.downloader.app.core.SubtitleOption
 import com.downloader.app.extractor.array
 import com.downloader.app.extractor.bool
 import com.downloader.app.extractor.int
 import com.downloader.app.extractor.long
+import com.downloader.app.extractor.obj
 import com.downloader.app.extractor.string
+import java.util.Locale
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 
 /** Selectors written by [parseMedia] and read by [YtDlpExtractor.download]. */
 internal sealed interface Selector {
-    data class Video(val height: Int?) : Selector
+    data class Video(val height: Int?, val subtitle: Subtitle? = null) : Selector
     data class Audio(val format: String) : Selector
 
     /** Zero-based entry of a post, and zero-based picture inside that entry (null: its best picture). */
@@ -26,7 +29,7 @@ internal sealed interface Selector {
     data class EntryVideo(val entry: Int) : Selector
 
     fun encode(): String = when (this) {
-        is Video -> "video:${height ?: "best"}"
+        is Video -> "video:${height ?: "best"}${subtitle?.let { ":${it.encode()}" }.orEmpty()}"
         is Audio -> "audio:$format"
         is Image -> "image:$entry:${picture ?: "best"}"
         is EntryVideo -> "entry:$entry"
@@ -36,13 +39,23 @@ internal sealed interface Selector {
         fun decode(text: String): Selector {
             val parts = text.split(':')
             return when (parts[0]) {
-                "video" -> Video(parts[1].toIntOrNull())
+                "video" -> Video(parts[1].toIntOrNull(), parts.getOrNull(3)?.let { Subtitle(it, isAutomatic = parts[2] == Subtitle.AUTOMATIC) })
                 "audio" -> Audio(parts[1])
                 "image" -> Image(parts[1].toInt(), parts[2].toIntOrNull())
                 "entry" -> EntryVideo(parts[1].toInt())
                 else -> error("Unknown selector $text")
             }
         }
+    }
+}
+
+/** [language] is the name yt-dlp has for it, such as "id" or "en-orig". */
+internal data class Subtitle(val language: String, val isAutomatic: Boolean) {
+    fun encode() = "${if (isAutomatic) AUTOMATIC else WRITTEN}:$language"
+
+    companion object {
+        const val AUTOMATIC = "auto"
+        const val WRITTEN = "sub"
     }
 }
 
@@ -65,6 +78,7 @@ internal fun parseMedia(json: JsonObject, link: ParsedLink): ResolvedMedia? {
             author = json.string("uploader") ?: json.string("channel"),
             durationSeconds = json.int("duration"),
             options = qualityOptions(json),
+            subtitles = if (link.platform == Platform.YOUTUBE) subtitleOptions(json) else emptyList(),
         )
     }
 
@@ -149,3 +163,29 @@ private fun JsonElement?.photoPictures(): List<String> = array("thumbnails")
         if (number == null || url == null) null else number to url
     }
     .sortedBy { it.first }.map { it.second }
+
+/**
+ * Every language somebody wrote, and the automatic subtitles in the language that is spoken. YouTube also lists its own
+ * translations into more than a hundred languages, but answers every request for one with error 429. Indonesian comes
+ * first, then what is spoken.
+ */
+private fun subtitleOptions(json: JsonObject): List<SubtitleOption> {
+    fun languages(key: String) = json.obj(key)?.keys.orEmpty().filter { ':' !in it && it != "live_chat" }
+    val written = languages("subtitles")
+    val writtenNames = written.map(::languageName)
+    val automatic = languages("automatic_captions").let { all ->
+        all.filter { it.endsWith(ORIGINAL) }.ifEmpty { all.filter { it == json.string("language") } }
+    }.filter { languageName(it) !in writtenNames }
+    val (own, others) = written.sortedBy(::languageName).partition { languageName(it) == languageName(INDONESIAN) }
+    return own.map { it to false }.plus(automatic.map { it to true }).plus(others.map { it to false })
+        .map { (language, isAutomatic) -> SubtitleOption(Subtitle(language, isAutomatic).encode(), languageName(language), isAutomatic) }
+}
+
+private const val INDONESIAN = "id"
+private const val ORIGINAL = "-orig"
+
+private fun languageName(code: String): String {
+    val indonesian = Locale.forLanguageTag(INDONESIAN)
+    val name = Locale.forLanguageTag(code.removeSuffix(ORIGINAL)).getDisplayName(indonesian)
+    return name.ifEmpty { code }.replaceFirstChar { it.titlecase(indonesian) }
+}

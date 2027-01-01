@@ -377,6 +377,8 @@ class PlayerViewModel(
             } else {
                 positions[clip.id] ?: container.playback.position(clip.id)
             }
+            player.trackSelectionParameters =
+                player.trackSelectionParameters.buildUpon().setSelectTextByDefault(clip.id != OUTSIDE_ID).build()
             player.setMediaItem(MediaItem.fromUri(clip.uri), start)
             player.prepare()
         }
@@ -725,7 +727,7 @@ class PlayerViewModel(
     override fun onTracksChanged(tracks: Tracks) {
         val hasSubtitles = tracks.groups.any { group ->
             group.type == C.TRACK_TYPE_TEXT && (0 until group.length).any { index ->
-                group.isTrackSupported(index) && isOfferedSubtitle(group.getTrackFormat(index))
+                group.isTrackSupported(index) && isOfferedSubtitle(group.getTrackFormat(index), isChosen = current?.id != OUTSIDE_ID)
             }
         }
         _playback.update { it.copy(hasSubtitles = hasSubtitles) }

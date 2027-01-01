@@ -9,6 +9,8 @@ import com.downloader.app.core.Platform
 import com.downloader.app.core.QualityOption
 import com.downloader.app.core.ResolvedMedia
 import com.downloader.app.core.SettingsRepository
+import com.downloader.app.core.SubtitleOption
+import com.downloader.app.core.hasRoomFor
 import com.downloader.app.core.preferred
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
@@ -31,7 +33,15 @@ import kotlinx.coroutines.withContext
 
 sealed interface LinkState {
     data object Reading : LinkState
-    data class Failed(val error: DownloadError) : LinkState
+    data class Failed(val error: DownloadError) : LinkState {
+        /** What the site or the download engine said, for a report. */
+        var detail: String? = null
+            private set
+
+        constructor(error: DownloadError, detail: String) : this(error) {
+            this.detail = detail
+        }
+    }
 
     /** An album or a drama, where only the user knows which parts to take, or a video whose quality is asked. */
     data class Choosing(val media: ResolvedMedia) : LinkState
@@ -57,6 +67,7 @@ class LinkQueue(
     private val resolve: suspend (ParsedLink) -> ResolvedMedia,
     private val enqueue: suspend (List<DownloadSpec>) -> List<Long>,
     private val replace: suspend (Long, DownloadSpec) -> Long,
+    private val freeBytes: suspend () -> Long = { Long.MAX_VALUE },
 ) {
     private val _pending = MutableStateFlow<List<PendingLink>>(emptyList())
 
@@ -72,6 +83,9 @@ class LinkQueue(
 
     /** Each one is delivered once, also when nobody was listening at the time. */
     val lowerQuality: Flow<LowerQuality> = _lowerQuality.receiveAsFlow()
+
+    /** The subtitles of those downloads, which a change of quality keeps. */
+    private val subtitles = ConcurrentHashMap<Long, SubtitleOption>()
 
     private val lastId = AtomicLong()
     private val jobs = ConcurrentHashMap<Long, Job>()
@@ -100,11 +114,11 @@ class LinkQueue(
     }
 
     /** Downloads the video behind the link [id], which waits for this choice, as [option]. */
-    suspend fun choose(id: Long, option: QualityOption) {
+    suspend fun choose(id: Long, option: QualityOption, subtitle: SubtitleOption? = null) {
         val state = _pending.value.firstOrNull { it.id == id }?.state as? LinkState.Choosing
         val media = state?.media as? ResolvedMedia.Single ?: return
         withContext(NonCancellable) {
-            download(media, option)
+            download(media, option, subtitle)
             remove(id)
         }
     }
@@ -114,7 +128,8 @@ class LinkQueue(
         val media = _videos.value[id] ?: return
         // Stopping halfway would drop the old download without starting the new one.
         withContext(NonCancellable) {
-            remember(replace(id, spec(media, option)), media)
+            val subtitle = subtitles.remove(id)
+            remember(replace(id, spec(media, option, subtitle)), media, subtitle)
             _videos.update { it - id }
         }
     }
@@ -128,9 +143,9 @@ class LinkQueue(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: DownloadException) {
-                setState(id, LinkState.Failed(e.error))
-            } catch (@Suppress("TooGenericExceptionCaught") _: Exception) {
-                setState(id, LinkState.Failed(DownloadError.UNKNOWN))
+                setState(id, LinkState.Failed(e.error, describeFailure(e)))
+            } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+                setState(id, LinkState.Failed(DownloadError.UNKNOWN, describeFailure(e)))
             }
         }
     }
@@ -143,7 +158,8 @@ class LinkQueue(
                 val preferredHeight = current.preferredHeight(media.platform)
                 val option = media.options.preferred(preferredHeight)
                     ?: throw DownloadException(DownloadError.UNKNOWN, "No format for ${media.sourceUrl}")
-                if (current.askQuality) {
+                // Without room for the usual quality, only the user knows whether to take a lower one or to clean up.
+                if (current.askQuality || !hasRoomFor(option.sizeBytes, freeBytes())) {
                     setState(id, LinkState.Choosing(media))
                     return
                 }
@@ -161,16 +177,18 @@ class LinkQueue(
         }
     }
 
-    private suspend fun download(media: ResolvedMedia.Single, option: QualityOption) =
-        remember(enqueue(listOf(spec(media, option))).first(), media)
+    private suspend fun download(media: ResolvedMedia.Single, option: QualityOption, subtitle: SubtitleOption? = null) =
+        remember(enqueue(listOf(spec(media, option, subtitle))).first(), media, subtitle)
 
-    private suspend fun spec(media: ResolvedMedia.Single, option: QualityOption) =
-        DownloadSpecs.single(media, option, toGallery(media.platform))
+    private suspend fun spec(media: ResolvedMedia.Single, option: QualityOption, subtitle: SubtitleOption?) =
+        DownloadSpecs.single(media, option, toGallery(media.platform), subtitle)
 
     private suspend fun toGallery(platform: Platform) = platform in settings.settings.first().galleryPlatforms
 
-    private fun remember(downloadId: Long, media: ResolvedMedia.Single) =
+    private fun remember(downloadId: Long, media: ResolvedMedia.Single, subtitle: SubtitleOption?) {
+        if (subtitle != null) subtitles[downloadId] = subtitle
         _videos.update { it + (downloadId to media) }
+    }
 
     private fun setState(id: Long, state: LinkState) =
         _pending.update { all -> all.map { if (it.id == id) it.copy(state = state) else it } }

@@ -21,6 +21,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -113,6 +114,7 @@ internal fun PendingRow(
     onChoose: () -> Unit,
     onRetry: () -> Unit,
     onRemove: () -> Unit,
+    onReport: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val platform = item.link.platform
@@ -133,6 +135,9 @@ internal fun PendingRow(
             modifier = live,
             subtitleLines = 4,
             button = if (state.error.canRetry()) ({ SmallButton("Coba lagi", onRetry) }) else null,
+            below = {
+                TextButton(onReport, Modifier.heightIn(min = 48.dp), contentPadding = PaddingValues(0.dp)) { Text("Salin laporan") }
+            },
         ) { CloseButton("Hapus dari antrean", onRemove) }
 
         is LinkState.Choosing -> {
@@ -142,6 +147,7 @@ internal fun PendingRow(
                 is ResolvedMedia.Gallery -> "${media.items.size} foto dan video"
                     .takeIf { media.items.distinctBy { it.kind }.size > 1 }
                     ?: "${media.items.size} ${if (media.items.first().kind == MediaKind.VIDEO) "video" else "foto"}"
+                is ResolvedMedia.Playlist -> "${media.videos.size} video"
                 is ResolvedMedia.Single -> "Pilih resolusi dulu"
             }
             QueueRow(
