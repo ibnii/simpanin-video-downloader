@@ -53,6 +53,7 @@ import com.downloader.app.R
 import com.downloader.app.core.DownloadError
 import com.downloader.app.core.DownloadRecord
 import com.downloader.app.core.DownloadStatus
+import com.downloader.app.core.DramaWatch
 import com.downloader.app.core.Platform
 import com.downloader.app.core.StoredMedia
 import com.downloader.app.ui.common.ChoiceChip
@@ -128,6 +129,7 @@ private fun TwoActionTitle(title: String, onRetry: () -> Unit, onClear: () -> Un
 @Composable
 internal fun DownloadGroupRow(
     group: DownloadListItem.Group,
+    watch: DramaWatch,
     onToggleExpand: () -> Unit,
     onOpenEpisode: (Long) -> Unit,
     onCancelAll: () -> Unit,
@@ -170,6 +172,7 @@ internal fun DownloadGroupRow(
                     append(group.platform.label)
                     append(" · ")
                     append("${group.doneCount} dari ${group.totalCount} selesai")
+                    if (group.goneCount > 0) append(" · ${group.goneCount}\u00A0file tidak ada")
                     if (group.failedCount > 0) append(" · ${group.failedCount}\u00A0gagal")
                     if (!group.isActive) append(" · ${dayLabel(group.newestAt)}")
                 }
@@ -212,7 +215,7 @@ internal fun DownloadGroupRow(
                 }
             }
         }
-        if (group.expanded) EpisodeGrid(group.episodes, onOpenEpisode)
+        if (group.expanded) EpisodeGrid(group.episodes, watch, onOpenEpisode)
         val canContinue = !group.isActive && group.canceledIds.isNotEmpty()
         if (group.isActive || group.retryIds.isNotEmpty() || canContinue) {
             FlowRow(
@@ -251,7 +254,7 @@ internal fun DownloadRecordRow(
 ) {
     val media = record.media
     val canOpen = record.status == DownloadStatus.DONE && media != null && !isMoving
-    val thumbnailModel: Any? = if (record.status == DownloadStatus.DONE) media?.uri else record.spec.thumbnailUrl
+    val thumbnailModel: Any? = media?.uri ?: record.spec.thumbnailUrl
     val startPadding = if (isEpisode) 24.dp else 16.dp
 
     Row(
@@ -365,7 +368,7 @@ internal fun RecordActions(
             }
         }
         DownloadStatus.DONE -> {
-            val media = record.media ?: return
+            val media = record.media
             Box {
                 IconButton(onClick = { menuExpanded = true }, enabled = !isMoving) {
                     if (isMoving) {
@@ -381,6 +384,17 @@ internal fun RecordActions(
                     expanded = menuExpanded && !isMoving,
                     onDismissRequest = { menuExpanded = false },
                 ) {
+                    if (media == null) {
+                        DropdownMenuItem(
+                            text = { Text("Hapus dari riwayat") },
+                            leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null) },
+                            onClick = {
+                                menuExpanded = false
+                                onDeleteFromHistory()
+                            },
+                        )
+                        return@DropdownMenu
+                    }
                     DropdownMenuItem(
                         text = { Text("Bagikan") },
                         leadingIcon = { Icon(Icons.Default.Share, contentDescription = null) },
@@ -439,7 +453,7 @@ internal fun recordDetail(record: DownloadRecord, isMoving: Boolean): String {
                 val place = if (media.inGallery) "Galeri" else "Pribadi"
                 "${formatSize(media.sizeBytes)} · $place"
             } else {
-                "Selesai"
+                "File sudah tidak ada"
             }
         }
         DownloadStatus.FAILED -> (record.error ?: DownloadError.UNKNOWN).message()

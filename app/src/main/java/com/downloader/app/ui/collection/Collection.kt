@@ -4,8 +4,8 @@ import com.downloader.app.core.DownloadRecord
 import com.downloader.app.core.DownloadStatus
 import com.downloader.app.core.MediaKind
 import com.downloader.app.core.Platform
+import com.downloader.app.core.dramaKey
 import com.downloader.app.ui.common.formatSize
-import com.downloader.app.ui.downloads.dramaKey
 import com.downloader.app.ui.downloads.extractEpisodeNumber
 
 /** Something finished that is kept on this phone. */

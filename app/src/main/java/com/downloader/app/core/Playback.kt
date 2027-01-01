@@ -5,12 +5,34 @@ import kotlinx.coroutines.flow.Flow
 /** How far a video was watched that is not finished yet. */
 data class WatchProgress(val positionMs: Long, val durationMs: Long) {
     val fraction: Float get() = (positionMs.toFloat() / durationMs).coerceIn(0f, 1f)
+
+    /** Far enough to count as watched. Nobody has to sit through the last seconds before the next episode. */
+    val isNearEnd: Boolean get() = fraction >= 0.9f
+}
+
+/** Two platforms may have a drama with the same title. */
+fun dramaKey(platform: Platform, folder: String): String = "${platform.name}:$folder"
+
+/** What the user saw of one drama, by episode number. */
+data class DramaWatch(
+    /** The episode it was left at. That one may not be on the phone yet. */
+    val last: Int? = null,
+    val watched: Set<Int> = emptySet(),
+)
+
+data class WatchHistory(
+    /** By [dramaKey]. */
+    private val dramas: Map<String, DramaWatch> = emptyMap(),
+    /** By title only, from before every episode was remembered. Used until the drama is opened again. */
+    private val older: Map<String, DramaWatch> = emptyMap(),
+) {
+    fun of(platform: Platform, folder: String): DramaWatch =
+        dramas[dramaKey(platform, folder)] ?: older[folder] ?: DramaWatch()
 }
 
 /** Remembers how far the user watched. */
 interface PlaybackStore {
-    /** Drama folder to the episode number it was left at. That episode may not be on the phone yet. */
-    val lastEpisodes: Flow<Map<String, Int>>
+    val history: Flow<WatchHistory>
 
     /** By download id. Left out are videos that are not started, finished, or last watched before durations were kept. */
     val progress: Flow<Map<Long, WatchProgress>>
@@ -21,7 +43,8 @@ interface PlaybackStore {
     /** Where to continue the download [id], or 0. */
     suspend fun position(id: Long): Long
     suspend fun setPosition(id: Long, positionMs: Long, durationMs: Long)
-    suspend fun setLastEpisode(folder: String, number: Int)
+    suspend fun setLastEpisode(platform: Platform, folder: String, number: Int)
+    suspend fun addWatched(platform: Platform, folder: String, number: Int)
     suspend fun setSubtitlesOn(on: Boolean)
 
     /** Forgets the positions of every download that is not in [ids]. */

@@ -9,9 +9,14 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.downloader.app.core.DramaWatch
+import com.downloader.app.core.Platform
 import com.downloader.app.core.PlaybackStore
+import com.downloader.app.core.WatchHistory
 import com.downloader.app.core.WatchProgress
+import com.downloader.app.core.dramaKey
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -30,10 +35,21 @@ class DataStorePlaybackStore internal constructor(private val dataStore: DataSto
 
     private val saved = dataStore.data.catch { if (it is IOException) emit(emptyPreferences()) else throw it }
 
-    override val lastEpisodes: Flow<Map<String, Int>> = saved.map { preferences ->
-        preferences.asMap().entries
-            .filter { it.key.name.startsWith(EPISODE) }
-            .associate { it.key.name.removePrefix(EPISODE) to it.value as Int }
+    override val history: Flow<WatchHistory> = saved.map { preferences ->
+        val keys = preferences.asMap().keys.map { it.name }
+        fun namesAfter(prefix: String) = keys.filter { it.startsWith(prefix) }.map { it.removePrefix(prefix) }
+        WatchHistory(
+            dramas = (namesAfter(LAST) + namesAfter(WATCHED)).distinct().associateWith { drama ->
+                DramaWatch(
+                    preferences[lastKey(drama)],
+                    preferences[watchedKey(drama)].orEmpty().mapNotNullTo(mutableSetOf()) { it.toIntOrNull() },
+                )
+            },
+            older = namesAfter(OLD_LAST).associateWith { folder ->
+                val last = preferences[oldLastKey(folder)]
+                DramaWatch(last, olderWatched(last))
+            },
+        )
     }.distinctUntilChanged()
 
     override val progress: Flow<Map<Long, WatchProgress>> = saved.map { preferences ->
@@ -58,9 +74,28 @@ class DataStorePlaybackStore internal constructor(private val dataStore: DataSto
         }
     }
 
-    override suspend fun setLastEpisode(folder: String, number: Int) = write {
-        it[intPreferencesKey(EPISODE + folder)] = number
+    override suspend fun setLastEpisode(platform: Platform, folder: String, number: Int) = write {
+        it.takeOverOlder(platform, folder)
+        it[lastKey(dramaKey(platform, folder))] = number
     }
+
+    override suspend fun addWatched(platform: Platform, folder: String, number: Int) = write {
+        it.takeOverOlder(platform, folder)
+        val key = watchedKey(dramaKey(platform, folder))
+        it[key] = it[key].orEmpty() + number.toString()
+    }
+
+    /** The old entry stays, because a drama with the same title on another platform may still need it. */
+    private fun MutablePreferences.takeOverOlder(platform: Platform, folder: String) {
+        val drama = dramaKey(platform, folder)
+        if (lastKey(drama) in this || watchedKey(drama) in this) return
+        val last = this[oldLastKey(folder)] ?: return
+        this[lastKey(drama)] = last
+        this[watchedKey(drama)] = olderWatched(last).mapTo(mutableSetOf()) { it.toString() }
+    }
+
+    /** Every episode before the last one used to count as watched. */
+    private fun olderWatched(last: Int?): Set<Int> = if (last == null) emptySet() else (1 until last).toSet()
 
     override suspend fun setSubtitlesOn(on: Boolean) = write { it[SUBTITLES_ON] = on }
 
@@ -83,10 +118,18 @@ class DataStorePlaybackStore internal constructor(private val dataStore: DataSto
 
     private fun durationKey(id: Long) = longPreferencesKey("$DURATION$id")
 
+    private fun lastKey(drama: String) = intPreferencesKey("$LAST$drama")
+
+    private fun watchedKey(drama: String) = stringSetPreferencesKey("$WATCHED$drama")
+
+    private fun oldLastKey(folder: String) = intPreferencesKey("$OLD_LAST$folder")
+
     private companion object {
         const val POSITION = "position:"
         const val DURATION = "duration:"
-        const val EPISODE = "episode:"
+        const val LAST = "last:"
+        const val WATCHED = "watched:"
+        const val OLD_LAST = "episode:"
         val SUBTITLES_ON = booleanPreferencesKey("subtitles_on")
     }
 }

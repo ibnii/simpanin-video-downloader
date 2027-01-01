@@ -49,6 +49,7 @@ import com.downloader.app.core.MediaKind
 import com.downloader.app.core.MediaMeta
 import com.downloader.app.core.Platform
 import com.downloader.app.core.StoredMedia
+import com.downloader.app.core.WatchHistory
 import com.downloader.app.ui.common.EmptyState
 import com.downloader.app.ui.common.LocalBottomBarSpace
 import com.downloader.app.ui.common.ScreenTitle
@@ -65,6 +66,7 @@ fun rememberDownloadsViewModel(container: AppContainer, showMessage: (String) ->
                 DownloadsViewModel(
                     repository = container.downloads,
                     present = container.library.records,
+                    history = container.library.history,
                     storage = container.storage,
                     appScope = container.scope,
                     onCancel = container.manager::cancel,
@@ -103,6 +105,7 @@ fun DownloadsScreen(
 ) {
     val viewModel = rememberDownloadsViewModel(container, showMessage)
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val history by container.playback.history.collectAsStateWithLifecycle(WatchHistory())
     BackHandler(enabled = state.query != null) { viewModel.search(null) }
 
     DownloadsContent(
@@ -124,6 +127,7 @@ fun DownloadsScreen(
         onConfirmDelete = viewModel::confirmDelete,
         onDismissDelete = viewModel::dismissDeleteDialog,
         modifier = modifier,
+        history = history,
     )
 }
 
@@ -147,6 +151,7 @@ internal fun DownloadsContent(
     onConfirmDelete: () -> Unit,
     onDismissDelete: () -> Unit,
     modifier: Modifier = Modifier,
+    history: WatchHistory = WatchHistory(),
 ) {
     var openEpisodeId by rememberSaveable { mutableStateOf<Long?>(null) }
 
@@ -221,6 +226,7 @@ internal fun DownloadsContent(
                     is DownloadListItem.Group -> {
                         DownloadGroupRow(
                             group = item,
+                            watch = history.of(item.platform, item.title),
                             onToggleExpand = { onToggleGroup(item.groupKey) },
                             onOpenEpisode = { openEpisodeId = it },
                             onCancelAll = { onCancel(item.activeIds) },
@@ -264,14 +270,14 @@ internal fun DownloadsContent(
         }
     }
 
-    val openEpisode = openEpisodeId?.let { id ->
-        state.feed.items.firstNotNullOfOrNull { item ->
-            (item as? DownloadListItem.Group)?.episodes?.firstOrNull { it.id == id }
-        }
+    val openGroup = state.feed.items.firstNotNullOfOrNull { item ->
+        (item as? DownloadListItem.Group)?.takeIf { group -> group.episodes.any { it.id == openEpisodeId } }
     }
-    if (openEpisode != null) {
+    val openEpisode = openGroup?.episodes?.firstOrNull { it.id == openEpisodeId }
+    if (openGroup != null && openEpisode != null) {
         EpisodeSheet(
             record = openEpisode,
+            watch = history.of(openGroup.platform, openGroup.title),
             isMoving = openEpisode.id in state.movingIds,
             onDismiss = { openEpisodeId = null },
             onOpen = onOpen,

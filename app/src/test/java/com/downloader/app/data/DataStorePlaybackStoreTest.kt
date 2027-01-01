@@ -1,6 +1,10 @@
 package com.downloader.app.data
 
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import com.downloader.app.core.DramaWatch
+import com.downloader.app.core.Platform
 import com.downloader.app.core.WatchProgress
 import java.io.File
 import kotlinx.coroutines.flow.first
@@ -23,14 +27,41 @@ class DataStorePlaybackStoreTest {
         store.setPosition(2, 7_000, 60_000)
         store.setPosition(3, 9_000, 60_000)
         store.setPosition(3, 0, 60_000)
-        store.setLastEpisode("Cinta: Bagian 2", 4)
+        store.setLastEpisode(Platform.PINEDRAMA, "Cinta: Bagian 2", 4)
         store.keepOnly(setOf(2, 3))
 
         assertEquals(0, store.position(1))
         assertEquals(7_000, store.position(2))
         assertEquals(0, store.position(3))
-        assertEquals(mapOf("Cinta: Bagian 2" to 4), store.lastEpisodes.first())
+        assertEquals(DramaWatch(last = 4), store.history.first().of(Platform.PINEDRAMA, "Cinta: Bagian 2"))
         assertEquals(mapOf(2L to WatchProgress(7_000, 60_000)), store.progress.first())
+    }
+
+    @Test
+    fun `watched episodes stay when an earlier one is opened, and belong to one platform`() = runTest {
+        val store = DataStorePlaybackStore(
+            PreferenceDataStoreFactory.create(scope = backgroundScope) { File(folder.root, "test.preferences_pb") },
+        )
+        store.setLastEpisode(Platform.PINEDRAMA, "Cinta", 20)
+        store.addWatched(Platform.PINEDRAMA, "Cinta", 20)
+        store.setLastEpisode(Platform.PINEDRAMA, "Cinta", 1)
+        store.keepOnly(emptySet())
+
+        assertEquals(DramaWatch(last = 1, watched = setOf(20)), store.history.first().of(Platform.PINEDRAMA, "Cinta"))
+        assertEquals(DramaWatch(), store.history.first().of(Platform.FREEREELS, "Cinta"))
+    }
+
+    @Test
+    fun `marks from older versions are kept once the drama is opened again`() = runTest {
+        val preferences = PreferenceDataStoreFactory.create(scope = backgroundScope) { File(folder.root, "test.preferences_pb") }
+        preferences.edit { it[intPreferencesKey("episode:Cinta")] = 4 }
+        val store = DataStorePlaybackStore(preferences)
+        assertEquals(DramaWatch(last = 4, watched = setOf(1, 2, 3)), store.history.first().of(Platform.PINEDRAMA, "Cinta"))
+
+        store.setLastEpisode(Platform.PINEDRAMA, "Cinta", 9)
+        store.addWatched(Platform.PINEDRAMA, "Cinta", 9)
+        assertEquals(DramaWatch(last = 9, watched = setOf(1, 2, 3, 9)), store.history.first().of(Platform.PINEDRAMA, "Cinta"))
+        assertEquals(DramaWatch(last = 4, watched = setOf(1, 2, 3)), store.history.first().of(Platform.FREEREELS, "Cinta"))
     }
 
     @Test

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.PlayArrow
@@ -41,21 +42,34 @@ import androidx.compose.ui.unit.dp
 import com.downloader.app.R
 import com.downloader.app.core.DownloadRecord
 import com.downloader.app.core.DownloadStatus
+import com.downloader.app.core.DramaWatch
 import com.downloader.app.core.StoredMedia
 import com.downloader.app.ui.common.TitledSheet
 
 private val TILE_WIDTH = 48.dp
 private val TILE_GAP = 8.dp
 
-/** One numbered tile per episode, colored by how its download went. */
+/** What the user saw of a finished episode. */
+internal enum class EpisodeMark(val label: String) { WATCHED("Ditonton"), CURRENT("Terakhir dibuka") }
+
+internal fun episodeMarks(record: DownloadRecord, watch: DramaWatch): Set<EpisodeMark> {
+    val number = extractEpisodeNumber(record.spec)
+    if (number == null || record.status != DownloadStatus.DONE) return emptySet()
+    return buildSet {
+        if (number in watch.watched) add(EpisodeMark.WATCHED)
+        if (number == watch.last) add(EpisodeMark.CURRENT)
+    }
+}
+
+/** One numbered tile per episode, colored by how its download went. Watched ones have a check mark. */
 @Composable
-internal fun EpisodeGrid(episodes: List<DownloadRecord>, onOpen: (Long) -> Unit, modifier: Modifier = Modifier) {
+internal fun EpisodeGrid(episodes: List<DownloadRecord>, watch: DramaWatch, onOpen: (Long) -> Unit, modifier: Modifier = Modifier) {
     BoxWithConstraints(modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp)) {
         val columns = ((maxWidth + TILE_GAP) / (TILE_WIDTH + TILE_GAP)).toInt().coerceAtLeast(1)
         Column(verticalArrangement = Arrangement.spacedBy(TILE_GAP)) {
             episodes.chunked(columns).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(TILE_GAP)) {
-                    row.forEach { EpisodeTile(it, { onOpen(it.id) }, Modifier.weight(1f)) }
+                    row.forEach { EpisodeTile(it, episodeMarks(it, watch), { onOpen(it.id) }, Modifier.weight(1f)) }
                     repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
@@ -64,11 +78,16 @@ internal fun EpisodeGrid(episodes: List<DownloadRecord>, onOpen: (Long) -> Unit,
 }
 
 @Composable
-private fun EpisodeTile(record: DownloadRecord, onClick: () -> Unit, modifier: Modifier) {
+private fun EpisodeTile(record: DownloadRecord, marks: Set<EpisodeMark>, onClick: () -> Unit, modifier: Modifier) {
     val scheme = MaterialTheme.colorScheme
     val shape = MaterialTheme.shapes.small
     val (background, content) = when (record.status) {
-        DownloadStatus.DONE -> scheme.primaryContainer to scheme.onPrimaryContainer
+        // The same color as in the episode list of the player.
+        DownloadStatus.DONE -> when {
+            record.isFileGone -> Color.Transparent to scheme.onSurfaceVariant
+            EpisodeMark.CURRENT in marks -> scheme.primary to scheme.onPrimary
+            else -> scheme.primaryContainer to scheme.onPrimaryContainer
+        }
         DownloadStatus.FAILED -> scheme.errorContainer to scheme.onErrorContainer
         DownloadStatus.RUNNING -> scheme.surfaceVariant to scheme.onSurface
         DownloadStatus.QUEUED -> scheme.surfaceVariant to scheme.onSurfaceVariant
@@ -77,10 +96,11 @@ private fun EpisodeTile(record: DownloadRecord, onClick: () -> Unit, modifier: M
     val border = when (record.status) {
         DownloadStatus.RUNNING -> Modifier.border(2.dp, scheme.primary, shape)
         DownloadStatus.CANCELED -> Modifier.border(1.dp, scheme.outline, shape)
+        DownloadStatus.DONE -> if (record.isFileGone) Modifier.border(1.dp, scheme.outline, shape) else Modifier
         else -> Modifier
     }
     val number = extractEpisodeNumber(record.spec)
-    val label = "${episodeLabel(record.spec)}, ${recordDetail(record, isMoving = false)}"
+    val label = (listOf(episodeLabel(record.spec)) + marks.map { it.label } + recordDetail(record, isMoving = false)).joinToString()
     Box(
         modifier
             .heightIn(min = 48.dp)
@@ -102,6 +122,9 @@ private fun EpisodeTile(record: DownloadRecord, onClick: () -> Unit, modifier: M
             style = MaterialTheme.typography.labelLarge,
             textDecoration = if (record.status == DownloadStatus.CANCELED) TextDecoration.LineThrough else null,
         )
+        if (EpisodeMark.WATCHED in marks) {
+            Icon(Icons.Default.Check, contentDescription = null, Modifier.align(Alignment.TopEnd).padding(3.dp).size(12.dp), tint = content)
+        }
         val progress = record.progress
         if (record.status == DownloadStatus.RUNNING && progress != null) {
             Box(
@@ -119,6 +142,7 @@ private fun EpisodeTile(record: DownloadRecord, onClick: () -> Unit, modifier: M
 @Composable
 internal fun EpisodeSheet(
     record: DownloadRecord,
+    watch: DramaWatch,
     isMoving: Boolean,
     onDismiss: () -> Unit,
     onOpen: (StoredMedia) -> Unit,
@@ -131,7 +155,7 @@ internal fun EpisodeSheet(
 ) {
     TitledSheet(episodeLabel(record.spec), onDismiss) { close ->
         Text(
-            listOfNotNull(record.spec.folder, recordDetail(record, isMoving)).joinToString(" · "),
+            (listOfNotNull(record.spec.folder) + episodeMarks(record, watch).map { it.label } + recordDetail(record, isMoving)).joinToString(" · "),
             Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -148,8 +172,10 @@ internal fun EpisodeSheet(
                         if (media.inGallery) "Keluarkan dari galeri" else "Pindah ke galeri",
                         painterResource(if (media.inGallery) R.drawable.ic_folder_private else R.drawable.ic_photo),
                     ) { onMove(!media.inGallery); close() }
+                    SheetAction("Hapus", rememberVectorPainter(Icons.Default.Delete)) { onRequestDelete(); close() }
+                } else {
+                    SheetAction("Hapus dari riwayat", rememberVectorPainter(Icons.Default.Delete)) { onDeleteFromHistory(); close() }
                 }
-                SheetAction("Hapus", rememberVectorPainter(Icons.Default.Delete)) { onRequestDelete(); close() }
             }
             DownloadStatus.FAILED, DownloadStatus.CANCELED -> {
                 if (record.canRetry()) {

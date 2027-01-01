@@ -66,6 +66,7 @@ import com.downloader.app.core.DownloadRecord
 import com.downloader.app.core.MediaKind
 import com.downloader.app.core.Platform
 import com.downloader.app.core.StoredMedia
+import com.downloader.app.core.WatchHistory
 import com.downloader.app.ui.common.BackTitle
 import com.downloader.app.ui.common.ChoiceChip
 import com.downloader.app.ui.common.EmptyState
@@ -97,7 +98,7 @@ fun CollectionScreen(
     val viewModel = rememberDownloadsViewModel(container, showMessage)
     val loaded by viewModel.collection.collectAsStateWithLifecycle()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val lastEpisodes by container.playback.lastEpisodes.collectAsStateWithLifecycle(emptyMap())
+    val history by container.playback.history.collectAsStateWithLifecycle(WatchHistory())
     val progress by container.playback.progress.collectAsStateWithLifecycle(emptyMap())
     CollectionContent(
         collections = loaded ?: return,
@@ -107,7 +108,7 @@ fun CollectionScreen(
         onPlatformChange = onPlatformChange,
         onOpenHome = onOpenHome,
         modifier = modifier,
-        watch = WatchState(lastEpisodes, progress),
+        watch = WatchState(history, progress),
     )
     state.confirmDelete?.let {
         DeleteConfirmDialog(it, onConfirm = viewModel::confirmDelete, onDismiss = viewModel::dismissDeleteDialog)

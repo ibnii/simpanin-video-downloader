@@ -46,6 +46,7 @@ class MoveAllTest {
     private fun TestScope.viewModel(onDelete: suspend (Long) -> Unit = {}, onMove: suspend (Long, Boolean) -> Unit) = DownloadsViewModel(
         repository = stub<DownloadRepository> { if (it == "observeAll") flowOf(emptyList<DownloadRecord>()) else error(it) },
         present = flowOf(emptyList()),
+        history = flowOf(emptyList()),
         storage = stub<MediaStorage> { error(it) },
         appScope = backgroundScope,
         onCancel = {}, onRetry = {}, onDelete = onDelete, onMove = onMove, onFileMissing = {},

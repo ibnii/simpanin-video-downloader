@@ -30,8 +30,15 @@ class Library(
      * stay in the repository, because the file comes back when the user takes it out of the trash.
      */
     val records: Flow<List<DownloadRecord>> = combine(repository.observeAll(), gone) { all, gone ->
-        if (gone.isEmpty()) all else all.filterNot { it.media != null && gone[it.id] == it.media.uri }
+        if (gone.isEmpty()) all else all.filterNot { it.isIn(gone) }
     }
+
+    /** Newest first, with every download. Finished ones whose file is gone have no media. */
+    val history: Flow<List<DownloadRecord>> = combine(repository.observeAll(), gone) { all, gone ->
+        if (gone.isEmpty()) all else all.map { if (it.isIn(gone)) it.copy(media = null) else it }
+    }
+
+    private fun DownloadRecord.isIn(gone: Map<Long, String>) = media != null && gone[id] == media.uri
 
     /** Looking for a file and noting the answer happen as one step, so an older answer never replaces a newer one. */
     private val looking = ConcurrentHashMap<Long, Mutex>()

@@ -68,6 +68,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.downloader.app.R
 import com.downloader.app.core.DownloadRecord
+import com.downloader.app.core.WatchHistory
 import com.downloader.app.core.WatchProgress
 import com.downloader.app.ui.common.ActionButton
 import com.downloader.app.ui.common.BackTitle
@@ -82,8 +83,7 @@ import com.downloader.app.ui.player.episodeToContinue
 
 /** How far the user watched, from the player. */
 internal data class WatchState(
-    /** Drama title to the episode it was left at. */
-    val lastEpisodes: Map<String, Int> = emptyMap(),
+    val history: WatchHistory = WatchHistory(),
     /** By download id. */
     val progress: Map<Long, WatchProgress> = emptyMap(),
 )
@@ -98,8 +98,9 @@ internal fun DramaContent(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val last = watch.lastEpisodes[drama.folder]
-    val items = remember(drama, last) { dramaItems(drama.episodes, last) }
+    val seen = watch.history.of(drama.platform, drama.folder)
+    val last = seen.last
+    val items = remember(drama, seen) { dramaItems(drama.episodes, seen) }
     val list = rememberLazyListState()
     val hasPoster = fitsPoster()
     // The poster takes the way back along as soon as it scrolls, so the bar must not wait for the title.
@@ -185,7 +186,9 @@ internal fun DramaContent(
                     when (item) {
                         is DramaItem.Episode -> EpisodeRow(
                             item = item,
-                            progress = watch.progress[item.record.id].takeIf { _ -> item.isCurrent },
+                            // What is left of a watched episode is only its ending, unless it is being watched again.
+                            progress = watch.progress[item.record.id]
+                                ?.takeIf { item.isCurrent && !(item.isWatched && it.isNearEnd) },
                             showPlace = drama.isMixed,
                             isMoving = item.record.id in movingIds,
                             isSelected = (item.record.id in selectedIds).takeIf { isSelecting },

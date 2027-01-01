@@ -48,11 +48,13 @@ class LibraryTest {
         library.check()
         advanceUntilIdle()
         assertEquals(emptyList<Long>(), library.ids())
+        assertEquals(listOf<String?>(null), library.history.first().map { it.media?.uri })
 
         files.gone -= "a"
         library.check()
         advanceUntilIdle()
         assertEquals(listOf(1L), library.ids())
+        assertEquals(listOf<String?>("a"), library.history.first().map { it.media?.uri })
     }
 
     @Test

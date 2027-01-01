@@ -45,6 +45,7 @@ class MissingFilesTest {
         return DownloadsViewModel(
             repository = downloads,
             present = downloads.observeAll().map { all -> all.filter { it.media?.uri == "here" } },
+            history = downloads.observeAll().map { all -> all.map { if (it.media?.uri == "here") it else it.copy(media = null) } },
             storage = storage,
             appScope = backgroundScope,
             onCancel = {}, onRetry = {}, onDelete = {}, onMove = { _, _ -> }, onFileMissing = { checks++ },
@@ -52,13 +53,14 @@ class MissingFilesTest {
     }
 
     @Test
-    fun `Koleksi leaves out missing files and Riwayat keeps them`() = runTest {
+    fun `Koleksi leaves out missing files and Riwayat keeps them without a file`() = runTest {
         downloads.addDone(1, "here")
         downloads.addDone(2, "gone")
         val viewModel = viewModel()
 
         assertEquals(1, viewModel.collection.filterNotNull().first().single().entries.size)
-        assertEquals(2, viewModel.uiState.first { !it.isLoading }.feed.items.count { it is DownloadListItem.Record })
+        val listed = viewModel.uiState.first { !it.isLoading }.feed.items.filterIsInstance<DownloadListItem.Record>().map { it.record }
+        assertEquals(mapOf(1L to false, 2L to true), listed.associate { it.id to it.isFileGone })
     }
 
     @Test

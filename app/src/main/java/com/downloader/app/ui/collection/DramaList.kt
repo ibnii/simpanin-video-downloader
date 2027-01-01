@@ -1,6 +1,7 @@
 package com.downloader.app.ui.collection
 
 import com.downloader.app.core.DownloadRecord
+import com.downloader.app.core.DramaWatch
 import com.downloader.app.core.WatchProgress
 import com.downloader.app.ui.downloads.extractEpisodeNumber
 
@@ -8,7 +9,6 @@ import com.downloader.app.ui.downloads.extractEpisodeNumber
 sealed interface DramaItem {
     data class Episode(
         val record: DownloadRecord,
-        /** Before the episode the user is at. */
         val isWatched: Boolean,
         /** The episode the user is at. */
         val isCurrent: Boolean,
@@ -18,8 +18,8 @@ sealed interface DramaItem {
     data class Missing(val first: Int, val last: Int) : DramaItem
 }
 
-/** [episodes] in episode order with the missing ones between them. [last] is the episode the user was at. */
-fun dramaItems(episodes: List<DownloadRecord>, last: Int?): List<DramaItem> = buildList {
+/** [episodes] in episode order with the missing ones between them. */
+fun dramaItems(episodes: List<DownloadRecord>, watch: DramaWatch): List<DramaItem> = buildList {
     var next = 1
     for (record in episodes) {
         val number = extractEpisodeNumber(record.spec)
@@ -30,8 +30,8 @@ fun dramaItems(episodes: List<DownloadRecord>, last: Int?): List<DramaItem> = bu
         add(
             DramaItem.Episode(
                 record,
-                isWatched = number != null && last != null && number < last,
-                isCurrent = number != null && number == last,
+                isWatched = number in watch.watched,
+                isCurrent = number != null && number == watch.last,
             ),
         )
     }

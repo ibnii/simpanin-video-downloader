@@ -8,6 +8,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.media3.common.C
 import androidx.media3.common.PlaybackException
 import androidx.work.testing.WorkManagerTestInitHelper
+import com.downloader.app.core.DramaWatch
 import com.downloader.app.forgetFileRoots
 import com.downloader.app.AppContainer
 import com.downloader.app.core.DownloadRecord
@@ -134,7 +135,9 @@ class PlayerViewModelTest {
     private val PlayerViewModel.drama get() = screen.value as PlayerScreen.Drama
     private val PlayerViewModel.pageKeys get() = drama.pages.map { it.key }
 
-    private fun lastEpisode() = runBlocking { container.playback.lastEpisodes.first()[DRAMA] }
+    private fun seen() = runBlocking { container.playback.history.first().of(Platform.PINEDRAMA, DRAMA) }
+
+    private fun lastEpisode() = seen().last
 
     @Test
     fun `a video of the user opens and is loaded`() {
@@ -280,6 +283,25 @@ class PlayerViewModelTest {
     }
 
     /** Stops [viewModel] at 20 seconds, as when the user leaves the app. */
+    @Test
+    fun `an episode counts as watched near its end, not when it is skipped`() {
+        val first = downloadEpisode(1)
+        val second = downloadEpisode(2)
+        val viewModel = open(first)
+        viewModel.show(first.watchKey)
+        waitUntil("the first duration is known", stepMs = 10) { viewModel.player.duration != C.TIME_UNSET }
+        viewModel.seekTo(30_000)
+        viewModel.show(second.watchKey)
+        waitUntil("the second duration is known", stepMs = 10) {
+            viewModel.loadedUri == second.uri && viewModel.player.duration != C.TIME_UNSET
+        }
+        viewModel.seekTo(56_000)
+        viewModel.show(first.watchKey)
+        finishSaving()
+
+        assertEquals(DramaWatch(last = 1, watched = setOf(2)), seen())
+    }
+
     private fun leaveAt20Seconds(viewModel: PlayerViewModel) {
         waitUntil("the duration is known", stepMs = 10) { viewModel.player.duration != C.TIME_UNSET }
         viewModel.seekTo(20_000)

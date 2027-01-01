@@ -6,6 +6,7 @@ import com.downloader.app.core.DownloadSpec
 import com.downloader.app.core.DownloadStatus
 import com.downloader.app.core.MediaKind
 import com.downloader.app.core.Platform
+import com.downloader.app.core.dramaKey
 import com.downloader.app.ui.common.canRetry
 import java.time.Instant
 import java.time.LocalDate
@@ -44,7 +45,9 @@ sealed interface DownloadListItem {
         val thumbnailModel: Any?,
         val thumbnailKind: MediaKind,
         val totalCount: Int,
+        /** Only those whose file is still there. */
         val doneCount: Int,
+        val goneCount: Int,
         val activeCount: Int,
         val failedCount: Int,
         /** 0f..1f when determinate, or null when [isIndeterminate] is true. */
@@ -83,6 +86,9 @@ data class DownloadsFeed(
 )
 
 fun DownloadStatus.isActive(): Boolean = this == DownloadStatus.RUNNING || this == DownloadStatus.QUEUED
+
+/** Downloaded, but the file was deleted outside the app. It may still come back from the trash. */
+val DownloadRecord.isFileGone: Boolean get() = status == DownloadStatus.DONE && media == null
 
 /** False for finished ones, and for failures that would only repeat themselves. */
 fun DownloadRecord.canRetry(): Boolean = when (status) {
@@ -150,9 +156,6 @@ fun computeGroupProgress(records: List<DownloadRecord>): Pair<Float?, Boolean> {
     }
     return (completedUnits / total).coerceIn(0f, 1f) to false
 }
-
-/** Two platforms may have a drama with the same title. */
-fun dramaKey(platform: Platform, folder: String): String = "${platform.name}:$folder"
 
 private sealed class Entry {
     abstract val all: List<DownloadRecord>
@@ -304,7 +307,8 @@ private fun toGroupItem(entry: Entry.Folder, expanded: Boolean): DownloadListIte
     val (progress, isIndeterminate) = computeGroupProgress(sortedEpisodes)
     val activeIds = sortedEpisodes.filter { it.status.isActive() }.map { it.id }
     val failed = sortedEpisodes.filter { it.status == DownloadStatus.FAILED }
-    val doneCount = sortedEpisodes.count { it.status == DownloadStatus.DONE }
+    val goneCount = sortedEpisodes.count { it.isFileGone }
+    val doneCount = sortedEpisodes.count { it.status == DownloadStatus.DONE } - goneCount
 
     return DownloadListItem.Group(
         groupKey = entry.key,
@@ -314,6 +318,7 @@ private fun toGroupItem(entry: Entry.Folder, expanded: Boolean): DownloadListIte
         thumbnailKind = doneWithMedia?.spec?.kind ?: first.spec.kind,
         totalCount = sortedEpisodes.size,
         doneCount = doneCount,
+        goneCount = goneCount,
         activeCount = activeIds.size,
         failedCount = failed.size,
         progress = progress,

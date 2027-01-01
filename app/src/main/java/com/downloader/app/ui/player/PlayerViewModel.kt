@@ -26,6 +26,7 @@ import com.downloader.app.core.ParsedLink
 import com.downloader.app.core.Platform
 import com.downloader.app.core.ResolvedMedia
 import com.downloader.app.core.SubtitleStyle
+import com.downloader.app.core.WatchProgress
 import com.downloader.app.core.hasEpisodes
 import com.downloader.app.ui.common.message
 import com.downloader.app.ui.downloads.canRetry
@@ -111,7 +112,9 @@ data class SeriesInfo(
 )
 
 /** What the player has loaded. */
-data class Clip(val id: Long, val uri: String, val mimeType: String)
+data class Clip(val id: Long, val uri: String, val mimeType: String, val episode: DramaEpisode? = null)
+
+data class DramaEpisode(val platform: Platform, val folder: String, val number: Int)
 
 /** Room never hands out a negative id. */
 const val OUTSIDE_ID = -1L
@@ -159,6 +162,7 @@ class PlayerViewModel(context: Context, private val container: AppContainer, sou
 
     // Saving takes a moment, so a video that is opened again right away reads its position from here.
     private val positions = mutableMapOf<Long, Long>()
+    private val watched = mutableSetOf<DramaEpisode>()
 
     /** Decibels per download, so a video that is opened again needs no measuring. */
     private val boosts = mutableMapOf<Long, Float>()
@@ -253,7 +257,7 @@ class PlayerViewModel(context: Context, private val container: AppContainer, sou
         when (val page = drama.pages.firstOrNull { it.key == key }) {
             is DramaPage.Watch -> {
                 page.number?.let {
-                    rememberEpisode(drama.title, it)
+                    rememberEpisode(drama, it)
                     settling = viewModelScope.launch {
                         // An episode opened by accident or swiped past should not download anything.
                         delay(AHEAD_DELAY_MS)
@@ -264,7 +268,7 @@ class PlayerViewModel(context: Context, private val container: AppContainer, sou
                 if (page.record.id != current?.id) play(page.record)
             }
             is DramaPage.Gap -> {
-                rememberEpisode(drama.title, page.first)
+                rememberEpisode(drama, page.first)
                 unload()
                 if (page.last == null) checkEnd(drama)
             }
@@ -274,7 +278,10 @@ class PlayerViewModel(context: Context, private val container: AppContainer, sou
 
     private fun play(record: DownloadRecord) {
         val media = record.media ?: return
-        play(Clip(record.id, media.uri, media.mimeType))
+        val folder = record.spec.folder?.trim()?.takeIf { it.isNotEmpty() }
+        val number = extractEpisodeNumber(record.spec)
+        val episode = if (folder != null && number != null) DramaEpisode(record.spec.platform, folder, number) else null
+        play(Clip(record.id, media.uri, media.mimeType, episode))
     }
 
     private fun play(clip: Clip) {
@@ -310,20 +317,29 @@ class PlayerViewModel(context: Context, private val container: AppContainer, sou
         current = null
     }
 
-    private fun rememberEpisode(folder: String, number: Int) {
-        container.scope.launch { container.playback.setLastEpisode(folder, number) }
+    private fun rememberEpisode(drama: PlayerScreen.Drama, number: Int) {
+        container.scope.launch { container.playback.setLastEpisode(drama.platform, drama.title, number) }
     }
 
     private fun savePosition() {
-        val id = current?.id ?: return
+        val clip = current ?: return
+        val id = clip.id
         // Positions are kept per download.
         if (id == OUTSIDE_ID) return
         val duration = player.duration
         // Not loaded yet, so the player does not know where it is.
         if (duration == C.TIME_UNSET || _playback.value.recordId != id || player.currentMediaItem == null) return
+        // A swipe may only look at the ending.
+        if (_playback.value.slide == null && WatchProgress(player.currentPosition, duration).isNearEnd) rememberWatched(clip)
         val position = if (player.playbackState == Player.STATE_ENDED) 0 else positionToKeep(player.currentPosition, duration)
         if (positions.put(id, position) == position) return
         container.scope.launch { container.playback.setPosition(id, position, duration) }
+    }
+
+    private fun rememberWatched(clip: Clip) {
+        val episode = clip.episode ?: return
+        if (!watched.add(episode)) return
+        container.scope.launch { container.playback.addWatched(episode.platform, episode.folder, episode.number) }
     }
 
     private suspend fun followPosition() {
@@ -587,7 +603,7 @@ class PlayerViewModel(context: Context, private val container: AppContainer, sou
             if (current !== clip) return@launch
             when {
                 // Moved to another folder while it was open.
-                !isGone && media != null && media.uri != clip.uri -> play(Clip(clip.id, media.uri, media.mimeType))
+                !isGone && media != null && media.uri != clip.uri -> play(clip.copy(uri = media.uri, mimeType = media.mimeType))
                 !isGone -> _playback.update { it.copy(failed = true) }
                 _screen.value is PlayerScreen.Video -> showMissing()
                 else -> Unit // The page of a drama now offers the download again.

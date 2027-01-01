@@ -9,6 +9,7 @@ import com.downloader.app.core.DownloadRepository
 import com.downloader.app.core.MediaStorage
 import com.downloader.app.core.Platform
 import com.downloader.app.core.StoredMedia
+import com.downloader.app.core.dramaKey
 import com.downloader.app.ui.collection.PlatformCollection
 import com.downloader.app.ui.collection.buildCollection
 import com.downloader.app.ui.common.deleteFailedMessage
@@ -68,6 +69,8 @@ class DownloadsViewModel(
     repository: DownloadRepository,
     /** Like the repository, but without the downloads whose file is gone. */
     present: Flow<List<DownloadRecord>>,
+    /** Like the repository, but finished downloads whose file is gone have no media. */
+    history: Flow<List<DownloadRecord>>,
     private val storage: MediaStorage,
     private val appScope: CoroutineScope,
     private val onCancel: suspend (List<Long>) -> Unit,
@@ -88,7 +91,7 @@ class DownloadsViewModel(
     val events: Flow<DownloadsEvent> = _events.receiveAsFlow()
 
     val uiState: StateFlow<DownloadsUiState> = combine(
-        repository.observeAll(),
+        history,
         filter,
         expandedGroups,
         movingIds,
