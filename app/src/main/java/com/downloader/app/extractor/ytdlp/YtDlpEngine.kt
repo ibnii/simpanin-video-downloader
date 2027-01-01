@@ -6,7 +6,6 @@ import android.os.Process
 import android.util.Log
 import androidx.core.content.edit
 import com.downloader.app.core.DownloadException
-import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.R as LibraryR
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLException
@@ -20,6 +19,11 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -63,6 +67,11 @@ class YtDlpEngine(
 
     /** Checked, and waiting until no download uses the current program. */
     private var downloaded: Downloaded? = null
+
+    private val installs = MutableStateFlow(0)
+
+    /** The installed version, again after every update. */
+    val versions: Flow<String?> = installs.map { installedVersion() }.flowOn(Dispatchers.IO)
 
     fun installedVersion(): String? = YoutubeDL.getInstance().versionName(context)
 
@@ -144,6 +153,7 @@ class YtDlpEngine(
             putString(KEY_VERSION_NAME, new.release.name)
         }
         preferences.edit { putLong(KEY_CHECKED_AT, System.currentTimeMillis()) }
+        installs.update { it + 1 }
     }
 
     /** Interrupted halfway, this leaves no program, which [forgetLostUpdate] notices at the next start. */
@@ -178,7 +188,13 @@ class YtDlpEngine(
         onLine: ((progress: Float, line: String) -> Unit)? = null,
         options: YoutubeDLRequest.() -> Unit,
     ): String {
-        prepareToRun()
+        try {
+            prepareToRun()
+        } catch (e: YoutubeDLException) {
+            // Only its cause says that there is no room to unpack.
+            val reasons = generateSequence<Throwable>(e) { it.cause }.mapNotNull { it.message }.joinToString("\n")
+            throw DownloadException(classifyYtDlpError(reasons), reasons, e)
+        }
         lock.withLock {
             warmUp?.cancel()
             installIfIdle()
@@ -268,7 +284,8 @@ class YtDlpEngine(
         YoutubeDL.getInstance().init(context)
         // Installed by an older version of this app. The bundled program is about to be replaced anyway.
         if (program.isFile && hasUpdated()) replaceProgram(program)
-        FFmpeg.getInstance().init(context)
+        // Unpacked by older versions of this app. FFmpeg now runs from where Android installs it.
+        File(context.noBackupFilesDir, "youtubedl-android/packages/ffmpeg").deleteRecursively()
         plugins.deleteRecursively()
         copyAssets("ytdlp-plugins", plugins)
         initialized = true

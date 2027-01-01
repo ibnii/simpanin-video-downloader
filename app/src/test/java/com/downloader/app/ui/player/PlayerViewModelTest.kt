@@ -853,4 +853,22 @@ class PlayerViewModelTest {
     private companion object {
         const val DRAMA = "Cinta"
     }
+
+    @Test
+    fun `an episode that was paused when the app was left does not pause the next one`() {
+        val (first, second) = (1..2).map(::downloadEpisode)
+        val viewModel = open(first)
+        viewModel.onStart()
+        viewModel.show(first.watchKey)
+        waitUntil("the first episode is loaded") { viewModel.loadedUri == first.uri }
+        viewModel.player.pause()
+        viewModel.onStop()
+        viewModel.onStart()
+
+        viewModel.show(second.watchKey)
+        waitUntil("the second episode is loaded") { viewModel.loadedUri == second.uri }
+
+        assertTrue(viewModel.player.playWhenReady)
+        assertTrue(viewModel.playback.value.wantsToPlay)
+    }
 }

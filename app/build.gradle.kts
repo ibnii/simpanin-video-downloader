@@ -20,6 +20,8 @@ val freeReelsSignKey: String = Properties().apply {
     if (file.exists()) file.inputStream().use(::load)
 }.getProperty("freereels.signKey").orEmpty()
 
+val packagedAbis = listOf("arm64-v8a", "armeabi-v7a")
+
 android {
     namespace = "com.downloader.app"
     compileSdk { version = release(37) { minorApiLevel = 2 } }
@@ -63,7 +65,7 @@ android {
         abi {
             isEnable = true
             reset()
-            include("arm64-v8a", "armeabi-v7a")
+            include(*packagedAbis.toTypedArray())
             isUniversalApk = false
         }
     }
@@ -75,7 +77,13 @@ android {
 
     // yt-dlp, Python and FFmpeg are executed from nativeLibraryDir, so they must be extracted on install.
     packaging {
-        jniLibs { useLegacyPackaging = true }
+        jniLibs {
+            useLegacyPackaging = true
+            // The one from trimPython comes before the one in youtubedl-android.
+            pickFirsts += "lib/*/libpython.zip.so"
+        }
+        // Halves the code in the download. Android unpacks it once, while installing.
+        dex { useLegacyPackaging = true }
         // Tables for matching names by sound, and a debugging aid. Nothing here uses them.
         resources.excludes += listOf("org/apache/commons/codec/language/**", "DebugProbesKt.bin")
     }
@@ -89,6 +97,23 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+}
+
+val pythonLibrary = configurations.create("pythonLibrary") { isTransitive = false }
+
+val trimPython = tasks.register<TrimPython>("trimPython") {
+    library.from(pythonLibrary)
+    abis = packagedAbis
+}
+
+androidComponents {
+    onVariants { it.sources.jniLibs?.addGeneratedSourceDirectory(trimPython, TrimPython::output) }
+}
+
+tasks.withType<Test>().configureEach {
+    val python = trimPython.flatMap { it.output }
+    inputs.dir(python).withPathSensitivity(PathSensitivity.RELATIVE)
+    jvmArgumentProviders += CommandLineArgumentProvider { listOf("-DtrimmedPython=${python.get().asFile}") }
 }
 
 ksp {
@@ -106,12 +131,15 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.coroutines.android)
     implementation(libs.youtubedl.library)
-    implementation(libs.youtubedl.ffmpeg)
+    // Unpacks the Python from trimPython.
+    implementation(libs.xz)
+    pythonLibrary(variantOf(libs.youtubedl.library) { artifactType("aar") })
     implementation(libs.room.runtime)
     implementation(libs.room.ktx)
     ksp(libs.room.compiler)
     implementation(libs.datastore.preferences)
     implementation(libs.work.runtime)
+    implementation(libs.lifecycle.process)
     implementation(libs.lifecycle.runtime.compose)
     implementation(libs.lifecycle.viewmodel.compose)
     implementation(libs.coil.compose)
@@ -131,6 +159,7 @@ dependencies {
     }
 
     testImplementation(libs.junit)
+    testImplementation(libs.commons.compress)
     testImplementation(libs.coroutines.test)
     testImplementation(libs.robolectric)
     testImplementation(libs.work.testing)

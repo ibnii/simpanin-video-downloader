@@ -43,6 +43,7 @@ class AudioViewModelTest {
     private val store = ViewModelStore()
     private val unplayable = MutableStateFlow<Set<String>>(emptySet())
     private val told = mutableListOf<String>()
+    private var tracks = emptyMap<String, AudioTrack>()
     private lateinit var container: AppContainer
     private lateinit var player: ExoPlayer
 
@@ -55,7 +56,7 @@ class AudioViewModelTest {
         container = AppContainer(app)
         runBlocking { container.scope.coroutineContext.job.children.toList().joinAll() }
         player = ExoPlayer.Builder(app).build()
-        player.addListener(AudioSkipper(player, unplayable, told::add))
+        player.addListener(AudioSkipper(player, unplayable, { it.movedTo(tracks) }, told::add))
     }
 
     @After
@@ -195,5 +196,60 @@ class AudioViewModelTest {
         waitUntil("the player gives up") { !player.playWhenReady }
         assertEquals(setOf(first.id.toString(), second.id.toString()), unplayable.value)
         assertEquals(2, told.size)
+    }
+
+    /** As moving to another folder does: a new file, and the old one is gone. */
+    private fun move(record: DownloadRecord) {
+        val old = record.media!!
+        val name = "moved-${record.id}.mp3"
+        val file = File(app.filesDir, name).apply { writeBytes(silence()) }
+        runBlocking { container.storage.delete(old) }
+        tracks = tracks + (record.id.toString() to audioQueue(listOf(record)).single().copy(uri = file.toURI().toString()))
+    }
+
+    @Test
+    fun `audio that was moved while it waited plays from its new place`() {
+        val moved = download("Pindah")
+        val open = download("Terbuka")
+        create(open.uri)
+        waitUntil("the open audio is loaded") { player.duration > 0 }
+
+        move(moved)
+        player.followMoves(tracks)
+        player.seekToNextMediaItem()
+
+        waitUntil("the moved audio is loaded") { player.currentMediaItem?.mediaMetadata?.title == "Pindah" && player.duration > 0 }
+        assertEquals(emptyList<String>(), told)
+    }
+
+    @Test
+    fun `the open audio is found again after it was moved`() {
+        val record = download("Satu")
+        move(record)
+        val old = audioQueue(listOf(record)).single().toMediaItem()
+
+        player.setMediaItem(old, 20_000)
+        player.prepare()
+
+        waitUntil("the moved audio is loaded") { player.duration > 0 }
+        assertEquals(20_000, player.currentPosition)
+        assertEquals(emptyList<String>(), told)
+    }
+
+    @Test
+    fun `opening audio again after it was moved goes on where it was`() {
+        val record = download("Satu")
+        val viewModel = create(record.uri)
+        waitUntil("the audio is loaded") { player.duration > 0 }
+        viewModel.seekTo(20_000)
+
+        runBlocking { container.manager.move(record.id, toGallery = true) }
+        val moved = runBlocking { container.downloads.get(record.id)!!.media!!.uri }
+        assertTrue(moved != record.uri)
+        assertEquals(moved, runBlocking { viewModel.trackToShare()?.uri })
+
+        viewModel.open(moved)
+        waitUntil("the player has the new address") { player.currentMediaItem?.toTrack()?.uri == moved }
+        assertTrue(player.currentPosition >= 20_000)
     }
 }

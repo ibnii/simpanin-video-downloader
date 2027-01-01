@@ -66,8 +66,6 @@ import com.downloader.app.ui.folder.rememberFolderInfo
 import com.downloader.app.ui.update.UpdateScreen
 import com.downloader.app.ui.update.UpdateStatus
 import com.downloader.app.ui.update.rememberUpdateViewModel
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 /** Screens opened from Pengaturan that take its place. */
 enum class SettingsPage { FREEREELS, SUBTITLES, STORAGE, PLATFORMS, UPDATE }
@@ -86,7 +84,7 @@ fun SettingsScreen(
                 SettingsViewModel(
                     settingsRepository = container.settings,
                     applyNetworkSetting = { container.manager.applyNetworkSetting() },
-                    readEngineVersion = { withContext(Dispatchers.IO) { container.engine.installedVersion() } },
+                    engineVersions = container.engine.versions,
                     updateEngine = { container.engine.update() },
                 )
             }

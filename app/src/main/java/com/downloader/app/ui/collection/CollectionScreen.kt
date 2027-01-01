@@ -42,6 +42,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -143,6 +144,15 @@ private fun DownloadsViewModel.collectionActions(onOpenLink: (String) -> Unit) =
     openLink = onOpenLink,
 )
 
+@Composable
+private fun ForgetWhenGone(isOpen: Boolean, forget: () -> Unit) {
+    var wasOpen by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(isOpen) {
+        if (wasOpen && !isOpen) forget()
+        wasOpen = isOpen
+    }
+}
+
 /** Reaches up behind the status bar, where the poster of a drama is drawn. */
 @Composable
 internal fun CollectionContent(
@@ -166,6 +176,9 @@ internal fun CollectionContent(
     val drama = collections.firstNotNullOfOrNull { collection ->
         collection.entries.firstOrNull { it is CollectionEntry.Drama && it.key == dramaKey } as? CollectionEntry.Drama
     }
+    // Otherwise the page would open by itself once something new is downloaded for it.
+    ForgetWhenGone(drama != null) { dramaKey = null }
+    ForgetWhenGone(open != null) { onPlatformChange(null) }
     val openEntry: (CollectionEntry) -> Unit = { entry ->
         when (entry) {
             is CollectionEntry.Drama -> dramaKey = entry.key

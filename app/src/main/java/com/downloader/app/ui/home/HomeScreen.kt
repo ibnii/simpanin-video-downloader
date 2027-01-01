@@ -216,7 +216,7 @@ fun HomeScreen(
         val current = media?.options?.firstOrNull { selector != null && it.isIn(selector) }
         if (media != null && current != null) {
             QualitySheet(media, current, freeBytes(container), { viewModel.changeQuality(downloadId, it) }, viewModel::closeQuality)
-        } else {
+        } else if (overview != null) {
             // Finished or canceled while the sheet was open.
             LaunchedEffect(downloadId) { viewModel.closeQuality() }
         }

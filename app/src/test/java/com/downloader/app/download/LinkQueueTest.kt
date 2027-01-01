@@ -233,4 +233,26 @@ class LinkQueueTest {
         advanceUntilIdle()
         assertEquals("ERROR: private", (queue.pending.value.single().state as LinkState.Failed).detail)
     }
+
+    @Test
+    fun aQualityThatCouldNotBeChangedKeepsTheSubtitleForTheNextAttempt() = runTest {
+        settings.setAskQuality(true)
+        var fails = true
+        val queue = LinkQueue(
+            scope = this,
+            settings = settings,
+            resolve = ::sampleVideo,
+            enqueue = { specs -> specs.map { enqueued += it; enqueued.size.toLong() } },
+            replace = { _, spec -> if (fails) throw IllegalStateException("disk full") else { enqueued += spec; enqueued.size.toLong() } },
+        )
+        queue.add(youtube)
+        advanceUntilIdle()
+        val options = sampleVideo(youtube).options.filter { it.kind == MediaKind.VIDEO }
+        queue.choose(queue.pending.value.single().id, options.first(), SubtitleOption("sub:id", "Indonesia", isAutomatic = false))
+
+        assertTrue(runCatching { queue.changeQuality(1, options.last()) }.isFailure)
+        fails = false
+        queue.changeQuality(1, options.last())
+        assertEquals(options.last().selector + ":sub:id", enqueued.last().selector)
+    }
 }

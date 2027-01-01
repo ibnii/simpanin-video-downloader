@@ -34,6 +34,7 @@ import com.downloader.app.core.SubtitleStyle
 import com.downloader.app.core.WatchProgress
 import com.downloader.app.core.hasEpisodes
 import com.downloader.app.ui.common.message
+import com.downloader.app.ui.common.SPEEDS
 import com.downloader.app.ui.downloads.canRetry
 import com.downloader.app.ui.downloads.extractEpisodeNumber
 import com.downloader.app.ui.episodes.wantsSubtitles
@@ -99,7 +100,7 @@ data class Playback(
     /** Width over height. */
     val aspect: Float? = null,
     val speed: Float = 1f,
-    /** While the screen is held down. */
+    /** While a finger holds the picture. It then plays at [fastSpeed]. */
     val isFast: Boolean = false,
     /** While a finger slides through the video. */
     val isSliding: Boolean = false,
@@ -112,6 +113,9 @@ data class Playback(
     val subtitlesOn: Boolean = true,
 ) {
     val failed: Boolean get() = failure != null
+
+    /** More than the speed that was chosen, unless that is the highest already. */
+    val fastSpeed: Float get() = if (speed < 2f) 2f else SPEEDS.last()
 
     /** The state for another video, or for a page without one. What the user chose for all videos stays. */
     fun forNext(recordId: Long? = null) =
@@ -352,7 +356,8 @@ class PlayerViewModel(
         return Clip(record.id, media.uri, media.mimeType, episode)
     }
 
-    private fun play(clip: Clip) {
+    /** Only the first video can still be paused from before Android stopped the app. */
+    private fun play(clip: Clip, plays: Boolean = saved.remove<Boolean>(SAVED_PAUSED) != true) {
         leave()
         current = clip
         // Otherwise the previous video would report its own position for this one.
@@ -360,8 +365,6 @@ class PlayerViewModel(
         player.clearMediaItems()
         // First, so the new video is never shown at the time of the previous one.
         _playTime.value = PlayTime()
-        // Only the first video can still be paused from before Android stopped the app.
-        val plays = saved.remove<Boolean>(SAVED_PAUSED) != true
         _playback.update { it.forNext(clip.id).copy(wantsToPlay = plays) }
         // Already before loading, so that a pause in the meantime counts. Audio focus is only requested by prepare().
         if (isStarted) player.playWhenReady = plays else resumeOnStart = plays
@@ -521,7 +524,7 @@ class PlayerViewModel(
 
     fun setFast(fast: Boolean) {
         if (fast && !player.isPlaying) return
-        player.setPlaybackSpeed(if (fast) FAST_SPEED else _playback.value.speed)
+        player.setPlaybackSpeed(_playback.value.run { if (fast) fastSpeed else speed })
         _playback.update { it.copy(isFast = fast) }
     }
 
@@ -539,6 +542,8 @@ class PlayerViewModel(
 
     fun onStart() {
         isStarted = true
+        // The open video is still here, so the note for a restart of the app would pause the next one instead.
+        if (current != null) saved.remove<Boolean>(SAVED_PAUSED)
         // Two players can be open at once, and two sessions of one app may not share an id.
         session = MediaSession.Builder(appContext, remote).setId(UUID.randomUUID().toString()).build()
         // Without the headset that was there before, the sound would suddenly come from the speaker.
@@ -760,7 +765,7 @@ class PlayerViewModel(
             if (current !== clip) return@launch
             when {
                 // Moved to another folder while it was open.
-                !isGone && media != null && media.uri != clip.uri -> play(clip.copy(uri = media.uri, mimeType = media.mimeType))
+                !isGone && media != null && media.uri != clip.uri -> play(clip.copy(uri = media.uri, mimeType = media.mimeType), _playback.value.wantsToPlay)
                 !isGone -> _playback.update { it.copy(failure = playFailure(error.errorCode)) }
                 _screen.value is PlayerScreen.Video -> showMissing()
                 else -> Unit // The page of a drama now offers the download again.
@@ -777,7 +782,6 @@ class PlayerViewModel(
     private companion object {
         const val TICK_MS = 200L
         const val SAVE_EVERY_TICKS = 25
-        const val FAST_SPEED = 2f
         const val MEASURE_WAIT_MS = 1_500L
         const val DOWNLOAD_SHOWN_WAIT_MS = 2_000L
         const val AHEAD_DELAY_MS = 10_000L

@@ -112,4 +112,20 @@ class MoveAllTest {
         assertEquals(null, viewModel.deleteConfirmation.value)
         assertEquals(emptySet<Long>(), viewModel.movingIds.first { it.isEmpty() })
     }
+
+    @Test
+    fun `a file that is moved back stays marked when the others are done`() = runTest {
+        val second = CompletableDeferred<Unit>()
+        val back = CompletableDeferred<Unit>()
+        val viewModel = viewModel { id, toGallery -> if (!toGallery) back.await() else if (id == 2L) second.await() }
+        viewModel.moveAll(listOf(1, 2), toGallery = true)
+        viewModel.movingIds.first { it == setOf(2L) }
+        viewModel.move(1, toGallery = false)
+        second.complete(Unit)
+
+        assertEquals(setOf(1L), viewModel.movingIds.first { 2L !in it })
+        testScheduler.runCurrent()
+        assertEquals(setOf(1L), viewModel.movingIds.value)
+        back.complete(Unit)
+    }
 }

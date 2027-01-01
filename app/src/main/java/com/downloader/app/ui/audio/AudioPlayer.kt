@@ -31,8 +31,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
@@ -82,6 +80,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
 import coil3.compose.AsyncImage
 import com.downloader.app.R
+import com.downloader.app.ui.common.SpeedMenu
+import com.downloader.app.ui.common.speedLabel
 import com.downloader.app.ui.common.formatDuration
 import kotlinx.coroutines.flow.StateFlow
 
@@ -223,7 +223,11 @@ private fun Actions(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (onOpenQueue != null) Pill("Antrean", painterResource(R.drawable.ic_audio_queue), onClick = onOpenQueue)
-        SpeedMenu(speed, onSpeed)
+        var isChoosingSpeed by remember { mutableStateOf(false) }
+        Box {
+            Pill("Kecepatan ${speedLabel(speed)}") { isChoosingSpeed = true }
+            SpeedMenu(isChoosingSpeed, speed, onSpeed, onDismiss = { isChoosingSpeed = false })
+        }
         Pill("Bagikan", rememberVectorPainter(Icons.Default.Share), onClick = onShare)
         Pill("Buka di aplikasi lain", onClick = onOpenInOtherApp)
     }
@@ -356,34 +360,6 @@ internal fun PlayIcon(isPlaying: Boolean, modifier: Modifier = Modifier) {
         Icon(Icons.Default.PlayArrow, contentDescription = "Putar", modifier)
     }
 }
-
-@Composable
-private fun SpeedMenu(speed: Float, onSelect: (Float) -> Unit) {
-    var isOpen by remember { mutableStateOf(false) }
-    Box {
-        Pill("Kecepatan ${speedLabel(speed)}") { isOpen = true }
-        DropdownMenu(isOpen, onDismissRequest = { isOpen = false }) {
-            SPEEDS.forEach { option ->
-                DropdownMenuItem(
-                    text = {
-                        Text(
-                            if (option == 1f) "Normal" else speedLabel(option),
-                            color = if (option == speed) MaterialTheme.colorScheme.primary else Color.Unspecified,
-                        )
-                    },
-                    onClick = {
-                        isOpen = false
-                        onSelect(option)
-                    },
-                )
-            }
-        }
-    }
-}
-
-private fun speedLabel(speed: Float) = "${speed.toString().removeSuffix(".0").replace('.', ',')}x"
-
-private val SPEEDS = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
 
 @Composable
 private fun UpNext(state: AudioScreen.Ready, onClick: () -> Unit) {

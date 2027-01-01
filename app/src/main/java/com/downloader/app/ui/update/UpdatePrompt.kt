@@ -11,6 +11,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.compose.LifecycleStartEffect
 import com.downloader.app.ui.common.formatSize
 import com.downloader.app.update.AppRelease
@@ -21,9 +22,10 @@ import com.downloader.app.update.AppRelease
  */
 @Composable
 fun UpdatePrompt(updates: UpdateViewModel, state: UpdateUiState, canShow: Boolean, onAccept: () -> Unit) {
-    LifecycleStartEffect(updates) {
+    // Of the whole app, because watching a video in its own screen is not leaving.
+    LifecycleStartEffect(updates, lifecycleOwner = ProcessLifecycleOwner.get()) {
         updates.checkOnEntry()
-        onStopOrDispose {}
+        onStopOrDispose { updates.onLeave() }
     }
     val release = state.release
     if (state.isOffered && canShow && release != null) {

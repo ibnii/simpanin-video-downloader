@@ -115,8 +115,11 @@ class AudioViewModel(
         if (record == null || index < 0 || container.library.isGone(record)) return close("File sudah tidak ada di HP ini")
         val items = tracks.map(AudioTrack::toMediaItem)
         val current = player.currentMediaItem?.toTrack()
-        if (current?.id != tracks[index].id || current?.uri != uri) {
+        if (current?.id != tracks[index].id) {
             player.setMediaItems(items, index, 0)
+        } else if (current.uri != uri) {
+            // Moved to another folder while it was open.
+            player.setMediaItems(items, index, player.currentPosition)
         } else if (player.tracks() != tracks) {
             // Only what is around the current item, which would start over otherwise.
             val at = player.currentMediaItemIndex
@@ -215,10 +218,16 @@ class AudioViewModel(
 
     fun setSpeed(speed: Float) = steer { setPlaybackSpeed(speed) }
 
+    /** The open track where its file is now. The player goes on with the old address after the file was moved. */
+    suspend fun trackToShare(): AudioTrack? {
+        val track = (_screen.value as? AudioScreen.Ready)?.track ?: return null
+        return audioQueue(container.library.current()).firstOrNull { it.id == track.id } ?: track
+    }
+
     /** Pauses here, because the other app plays the same file. */
-    fun trackForOtherApp(): AudioTrack? {
+    suspend fun trackForOtherApp(): AudioTrack? {
         player?.pause()
-        return (_screen.value as? AudioScreen.Ready)?.track
+        return trackToShare()
     }
 
     override fun onCleared() {

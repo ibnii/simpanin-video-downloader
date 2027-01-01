@@ -235,4 +235,15 @@ class ExtractorParsingTest {
         const val SIGN_IN_WARNING = "WARNING: [youtube] yZIXLfi8CZQ: One or more player clients are being asked to sign in; " +
             "some (or all) formats may be missing without authentication. Use --cookies-from-browser or --cookies"
     }
+
+    @Test
+    fun subtitlesDoNotCountAsAStream() {
+        val reported = mutableListOf<Int?>()
+        val progress = StreamProgress(reported::add)
+        progress.onLine(0f, "[download] Destination: /work/133+140/media.id.srt")
+        progress.onLine(100f, "[download] 100% of    1.37KiB")
+        progress.onLine(100f, "[download] Destination: /work/133+140/media.f133.mp4")
+        progress.onLine(50f, "[download] 50%")
+        assertEquals(listOf<Int?>(45), reported)
+    }
 }

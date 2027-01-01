@@ -59,6 +59,8 @@ data class DownloadsUiState(
     /** Null while the search field is closed. */
     val query: String? = null,
     val showAllFinished: Boolean = false,
+    /** More finished entries are listed than without [showAllFinished]. */
+    val canShowFewer: Boolean = false,
     val movingIds: Set<Long> = emptySet(),
     val confirmDelete: DeleteConfirmation? = null,
 )
@@ -110,17 +112,19 @@ class DownloadsViewModel(
         _movingIds,
         _deleteConfirmation,
     ) { records, filter, expanded, moving, confirm ->
+        val feed = buildDownloadsFeed(
+            records = records,
+            selectedPlatform = filter.platform,
+            expandedGroups = expanded,
+            query = filter.query.orEmpty(),
+            finishedLimit = if (filter.showAllFinished || !filter.query.isNullOrBlank()) Int.MAX_VALUE else FINISHED_LIMIT,
+        )
         DownloadsUiState(
             isLoading = false,
-            feed = buildDownloadsFeed(
-                records = records,
-                selectedPlatform = filter.platform,
-                expandedGroups = expanded,
-                query = filter.query.orEmpty(),
-                finishedLimit = if (filter.showAllFinished || !filter.query.isNullOrBlank()) Int.MAX_VALUE else FINISHED_LIMIT,
-            ),
+            feed = feed,
             query = filter.query,
             showAllFinished = filter.showAllFinished,
+            canShowFewer = filter.showAllFinished && filter.query.isNullOrBlank() && feed.finished > FINISHED_LIMIT,
             movingIds = moving,
             confirmDelete = confirm,
         )
@@ -268,6 +272,7 @@ class DownloadsViewModel(
     /** One at a time, because each move copies a whole file. */
     fun moveAll(ids: List<Long>, toGallery: Boolean) {
         val own = ids.filter(::tryStartMoving)
+        val waiting = own.toMutableSet()
         appScope.launch {
             val errors = mutableListOf<DownloadError>()
             try {
@@ -281,10 +286,12 @@ class DownloadsViewModel(
                     } catch (_: Exception) {
                         errors += DownloadError.UNKNOWN
                     }
+                    waiting -= id
                     _movingIds.update { it - id }
                 }
             } finally {
-                _movingIds.update { it - own.toSet() }
+                // The others may be moving again by now, because the user changed their mind.
+                _movingIds.update { it - waiting }
             }
             if (errors.isNotEmpty()) {
                 _events.trySend(DownloadsEvent.Message("${errors.size} file gagal dipindahkan. ${errors.first().message()}"))

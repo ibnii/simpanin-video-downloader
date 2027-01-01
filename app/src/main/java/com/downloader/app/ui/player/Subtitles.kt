@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.common.C
 import androidx.media3.common.Format
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
 import com.downloader.app.core.SubtitleStyle
@@ -29,11 +30,16 @@ internal const val SUBTITLE_LANGUAGE = "id"
 
 /**
  * Whether the player would show this track: one in the user's language, or the one the file marks as its default. With
- * [isChosen] every track counts, because the user picked the subtitles when downloading the video.
+ * [isChosen] every track counts, because the user picked the subtitles when downloading the video. Subtitles that are
+ * pictures never count, because the player only draws text.
  */
 @OptIn(UnstableApi::class)
 internal fun isOfferedSubtitle(format: Format, isChosen: Boolean = false): Boolean =
-    isChosen || format.selectionFlags and C.SELECTION_FLAG_DEFAULT != 0 || format.language == Util.normalizeLanguageCode(SUBTITLE_LANGUAGE)
+    setOf(format.codecs, format.sampleMimeType).none { it in PICTURE_SUBTITLES } &&
+        (isChosen || format.selectionFlags and C.SELECTION_FLAG_DEFAULT != 0 || format.language == Util.normalizeLanguageCode(SUBTITLE_LANGUAGE))
+
+/** Media3 turns subtitles into a format of its own while reading, and then keeps the original one in the codecs. */
+private val PICTURE_SUBTITLES = setOf(MimeTypes.APPLICATION_PGS, MimeTypes.APPLICATION_VOBSUB, MimeTypes.APPLICATION_DVBSUBS)
 
 /** Everything spoken at this moment, or null for silence. */
 internal fun subtitleText(cues: List<CharSequence?>): String? =

@@ -5,6 +5,7 @@ import androidx.core.net.toUri
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
 import com.downloader.app.core.DownloadRecord
 import com.downloader.app.core.DownloadStatus
 import com.downloader.app.core.MediaKind
@@ -71,6 +72,23 @@ internal fun AudioTrack.toMediaItem(): MediaItem = MediaItem.Builder()
             .build(),
     )
     .build()
+
+/**
+ * This item with the address its file has in [tracks], or null if it did not move. Moving a download to another folder
+ * deletes the file at the old address.
+ */
+internal fun MediaItem.movedTo(tracks: Map<String, AudioTrack>): MediaItem? {
+    val track = tracks[mediaId] ?: return null
+    val old = toTrack()
+    return if (old.uri == track.uri) null else old.copy(uri = track.uri, mimeType = track.mimeType).toMediaItem()
+}
+
+/** The open item stays as it is, because changing it would interrupt the sound. [AudioSkipper] follows it if needed. */
+internal fun Player.followMoves(tracks: Map<String, AudioTrack>) {
+    for (index in 0 until mediaItemCount) {
+        if (index != currentMediaItemIndex) getMediaItemAt(index).movedTo(tracks)?.let { replaceMediaItem(index, it) }
+    }
+}
 
 internal fun MediaItem.toTrack() = AudioTrack(
     id = mediaId,

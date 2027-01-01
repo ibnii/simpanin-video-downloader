@@ -174,13 +174,16 @@ class UpdateViewModelTest {
         assertTrue(viewModel.state.value.isOffered)
 
         viewModel.dismissOffer()
-        time = 60_000
+        time = 2 * 60 * 60_000
+        viewModel.onLeave()
+        time += 60_000
         viewModel.checkOnEntry()
         advanceUntilIdle()
         assertFalse("a look at another app is no new visit", viewModel.state.value.isOffered)
         assertEquals(1, checks)
 
-        time = 2 * 60 * 60_000
+        viewModel.onLeave()
+        time += 2 * 60 * 60_000
         viewModel.checkOnEntry()
         advanceUntilIdle()
         assertTrue(viewModel.state.value.isOffered)
@@ -189,7 +192,7 @@ class UpdateViewModelTest {
     @Test
     fun nothingIsOfferedWithoutANewerVersionOrWithoutAFileForThisPhone() = runTest(dispatcher) {
         for (found in listOf(release("1.1.0"), release("1.2.0").copy(apk = null))) {
-            val viewModel = UpdateViewModel("1.1.0", { found }, { _, _ -> error("unused") })
+            val viewModel = UpdateViewModel("1.1.0", { found }, { _, _ -> error("unused") }, elapsedMs = { 0 })
             viewModel.checkOnEntry()
             advanceUntilIdle()
             assertFalse(viewModel.state.value.isOffered)
@@ -198,5 +201,23 @@ class UpdateViewModelTest {
         viewModel.check()
         advanceUntilIdle()
         assertFalse("the page shows it itself", viewModel.state.value.isOffered)
+    }
+
+    @Test
+    fun theReasonForNotDownloadingSurvivesTheCheckOfThePage() = runTest(dispatcher) {
+        var hasWifi = false
+        val viewModel = UpdateViewModel("1.1.0", { release("1.2.0") }, { _, _ -> error("unused") }, mayDownload = { hasWifi }, elapsedMs = { 0 })
+        viewModel.checkOnEntry()
+        advanceUntilIdle()
+        viewModel.download()
+        advanceUntilIdle()
+        viewModel.check()
+        advanceUntilIdle()
+        assertTrue(viewModel.state.value.error.orEmpty().contains("Wi-Fi"))
+
+        hasWifi = true
+        viewModel.check()
+        advanceUntilIdle()
+        assertEquals(null, viewModel.state.value.error)
     }
 }

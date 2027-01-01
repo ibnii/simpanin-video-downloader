@@ -76,6 +76,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.Player
 import coil3.compose.AsyncImage
 import com.downloader.app.R
+import com.downloader.app.ui.common.SpeedMenu
+import com.downloader.app.ui.common.speedLabel
 import com.downloader.app.ui.common.formatDuration
 import kotlin.math.abs
 import kotlinx.coroutines.delay
@@ -157,7 +159,7 @@ private sealed interface Press {
 }
 
 /**
- * Taps, sideways swipes, and holding down for double speed. Swipes up and down are left to whatever is around it.
+ * Taps, sideways swipes, and holding down for more speed. Swipes up and down are left to whatever is around it.
  * Sideways swipes from the edges are left to the back gesture.
  * [onSlide] gets the part of the width that was swiped so far.
  */
@@ -288,6 +290,18 @@ internal fun VideoMenu(
     }
 }
 
+@Composable
+internal fun SpeedButton(speed: Float, onOpenChange: (Boolean) -> Unit, onSelect: (Float) -> Unit) {
+    var isOpen by remember { mutableStateOf(false) }
+    ReportOpen(isOpen, onOpenChange)
+    Box {
+        TextButton({ isOpen = true }, Modifier.semantics { contentDescription = "Kecepatan ${speedLabel(speed)}" }) {
+            Text(speedLabel(speed), color = Color.White)
+        }
+        SpeedMenu(isOpen, speed, onSelect, onDismiss = { isOpen = false })
+    }
+}
+
 /** Also reports a menu as closed when it goes away together with the controls around it. */
 @Composable
 internal fun ReportOpen(isOpen: Boolean, onOpenChange: (Boolean) -> Unit) {
@@ -371,8 +385,8 @@ internal fun TimeLine(playTime: State<PlayTime>, onDrag: (Long) -> Unit, onDragE
 internal fun time(ms: Long) = formatDuration((ms / 1_000).toInt())
 
 @Composable
-internal fun FastBadge(modifier: Modifier = Modifier) = Text(
-    "Kecepatan 2x",
+internal fun FastBadge(speed: Float, modifier: Modifier = Modifier) = Text(
+    "Kecepatan ${speedLabel(speed)}",
     modifier.background(Color.Black.copy(alpha = 0.6f), CircleShape).padding(horizontal = 14.dp, vertical = 6.dp),
     color = Color.White,
     style = MaterialTheme.typography.labelLarge,

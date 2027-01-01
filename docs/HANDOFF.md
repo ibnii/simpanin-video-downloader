@@ -1,6 +1,6 @@
 # Catatan serah terima
 
-Terakhir diperbarui: 2 Januari 2027, setelah versi 1.7.0.
+Terakhir diperbarui: 2 Januari 2027, setelah versi 1.8.0.
 
 Versi 1.1.0 hanya mengganti nama aplikasi dari Downloader menjadi **Simpanin**. ID paket, kode, dan kunci rilis tetap sama, jadi bisa dipasang sebagai pembaruan. Folder galeri baru adalah `Movies/Simpanin`, `Pictures/Simpanin`, dan `Music/Simpanin`; file lama tetap di folder `Downloader` dan masih terbaca di Riwayat.
 
@@ -51,13 +51,15 @@ Waktu start aplikasi tidak berubah berarti. Belum ada yang diukur di HP.
 
 Versi 1.7.0: semua temuan audit pemutar video diperbaiki, popup versi baru saat aplikasi dibuka, peringatan ruang kosong sebelum mengunduh, "Salin laporan" untuk unduhan dan link yang gagal, playlist YouTube, pemutar audio dengan pemutar mini, subtitle YouTube, dan halaman Penyimpanan di Pengaturan. Semuanya dicoba di emulator Android 16, belum di HP; lihat "Belum diuji".
 
+Versi 1.8.0: APK turun dari 60,8 MB ke 17,0 MB, kecepatan putar sampai 3x di video, drama, dan audio, serta perbaikan bug hasil pembacaan ulang seluruh kode. Dicoba di emulator Android 16, belum di HP; lihat "Belum diuji".
+
 **Pekerjaan berikutnya:** mencoba daftar "Belum diuji" di HP (tanya pemilik dulu), merilis versi berikutnya, dan memastikan pemilik punya cadangan `downloader-release.keystore` dan `keystore.properties` di luar mesinnya.
 
 ## Keadaan sekarang
 
 Semua fase di `PLAN.md` selesai. APK rilis dibuat di `dist/` (tidak masuk git). HP uji pemilik adalah Xiaomi 23049PCD8G dengan Android 15; versi rilis dengan R8 (dari sebelum 1.3.0, masih bernomor 1.2.0) terpasang di sana sejak 27 Desember 2026.
 
-Lolos: 567 tes unit dan lint tanpa error. 32 tes instrumentasi (Room, DataStore, penyimpanan, folder pilihan, `SubtitleTrackTest`) dan `EndToEndTest` dengan semua link lolos di emulator Android 16. Sebagian tes unit memakai Robolectric (`src/test/resources/robolectric.properties`), jadi bisa diulang di Mac dan CI. Di HP, tes itu lolos sebelum layar dibuat dan belum diulang sejak paket debug menjadi `com.downloader.app.debug`.
+Lolos: 581 tes unit dan lint tanpa error. 32 tes instrumentasi (Room, DataStore, penyimpanan, folder pilihan, `SubtitleTrackTest`) dan `EndToEndTest` dengan semua link lolos di emulator Android 16. Sebagian tes unit memakai Robolectric (`src/test/resources/robolectric.properties`), jadi bisa diulang di Mac dan CI. Di HP, tes itu lolos sebelum layar dibuat dan belum diulang sejak paket debug menjadi `com.downloader.app.debug`.
 
 ### Terbukti di HP
 
@@ -77,6 +79,7 @@ Warna gelap baru (latar GitHub, satu aksen biru `#79B8FF`, kolom dan chip berupa
 
 ### Belum diuji
 
+- APK yang dikecilkan, kecepatan sampai 3x, dan perbaikan bug di 1.8.0. Dicoba di emulator Android 16: pembaruan dari 1.6.9 dan pemasangan baru versi rilis, TikTok, Instagram, PineDrama, FreeReels dengan subtitle, MP3, M4A, serta panel kecepatan di ketiga pemutar. YouTube lolos untuk MP3 dan video 480p yang gambar dan suaranya digabung; 1080p belum bisa diuji karena IP penguji sering ditolak. Yang perlu dicoba di HP: video YouTube 1080p, kelancaran gambar di 3x, lama pembukaan pertama setelah pembaruan, dan APK 32-bit (FFmpeg dan Python-nya belum pernah dijalankan).
 - Fitur baru di 1.7.0. Yang perlu dicoba di HP: audio dengan layar mati lama (MIUI suka mematikan aplikasi), telepon masuk dan earphone saat audio diputar, playlist panjang yang diunduh sampai selesai, popup pembaruan pada rilis berikutnya, dan TalkBack. Di emulator, subtitle YouTube dan peringatan ruang diuji dengan hasil baca link yang disuntikkan, karena YouTube sedang menolak IP penguji. Subtitle otomatis baru diambil di Mac, belum lewat aplikasi.
 - Perbaikan audit di 1.6.7, yang semuanya baru dicoba di emulator Android 16. Yang perlu dicoba di HP: menghapus episode lewat Galeri Xiaomi lalu melihat Koleksi, pemilih, dan pemutar; menyimpan status WhatsApp dari folder asli beserta tandanya; dan pembaruan mesin unduh. Yang belum pernah dicoba di mana pun: Android 10 (letak lama folder status, dan file yang dihapus file manager), serta pindah HP dengan alat pemindah data.
 - Tahan lalu geser di pemilih episode (`ui/episodes/EpisodePicker.kt`, gesturnya di `ui/common/DragToSelect.kt`, dipakai juga oleh halaman drama di Koleksi), di 1.6.6. Lolos tes unit dan dicoba di emulator Android 16 dengan drama FreeReels asli: geser maju dan balik, gulir otomatis ke bawah, tekan lama tanpa geser, serta usapan biasa. Yang perlu dicoba di HP: rasa getarannya, gulir otomatis ke atas, layar mendatar, dan TalkBack.
@@ -165,7 +168,11 @@ Semua kode agy sudah dibaca, dan yang perlu sudah diperbaiki. Tugas aslinya ada 
 - Layar Pembaruan membaca `releases/latest` dan memilih APK dari akhiran nama `<abi>.apk`. Pertahankan tag `v<versionName>` dan nama APK itu. Jika GitHub memberi SHA-256, file yang tidak cocok dibuang.
 - Cek ulang yang gagal tidak membuang pembaruan yang sudah ditemukan: statusnya tetap `AVAILABLE` dan pesannya tampil di panel.
 - Isi "Yang baru" diambil dari daftar berpoin pertama di catatan rilis.
-- R8 dan pemangkas resource menyala untuk rilis: APK arm64 turun dari 88,7 MB ke 58,1 MB, arm32 dari 82,0 MB ke 51,4 MB. Nama kelas tidak diacak (`-dontobfuscate`). Aturan di `app/proguard-rules.pro` menjaga `youtubedl-android` dan pembuka zip yang memakai refleksi. Sisanya hampir semua FFmpeg (35 MB) dan Python (14 MB); hanya bisa turun lagi dengan FFmpeg buatan sendiri.
+- R8 dan pemangkas resource menyala untuk rilis: APK arm64 turun dari 88,7 MB ke 58,1 MB, arm32 dari 82,0 MB ke 51,4 MB. Nama kelas tidak diacak (`-dontobfuscate`). Aturan di `app/proguard-rules.pro` menjaga `youtubedl-android` dan pembuka zip yang memakai refleksi. Setelah 1.7.0 turun lagi dari 60,8 MB ke 17,0 MB (arm32: 54,1 MB ke 16,1 MB) lewat tiga hal di bawah.
+- FFmpeg dibuat sendiri dengan `scripts/build-ffmpeg.sh` (setelah 1.7.0) dan hasilnya disimpan di `app/src/main/jniLibs`, 2,5 MB dibanding 35 MB. Isinya hanya format yang bisa ditemui aplikasi, dan tanpa jaringan, karena yt-dlp yang mengunduh. Menambah platform atau format berarti mengecek daftar di skrip itu. Dekoder video harus tetap ada walaupun tidak ada yang dikonversi: tanpa itu FFmpeg menulis MP4 VP9 yang rusak tanpa error, dan HLS gagal digabung.
+- Python dari `youtubedl-android` dipangkas saat build oleh task `trimPython` (`buildSrc/src/main/kotlin/TrimPython.kt`), dari 14 MB ke 7,5 MB: bagian yang tidak dipakai yt-dlp dibuang dan sisanya dikompresi dengan XZ. Pustaka membongkarnya lagi setelah pembaruan karena ukuran arsipnya berubah.
+- DEX dikompresi di dalam APK. Unduhannya lebih kecil, tetapi setelah dipasang Android menyimpan salinan yang sudah dibuka.
+- yt-dlp bawaan (3 MB) sengaja dipertahankan, karena itu satu-satunya cadangan jika pembaruan mesin yang pertama gagal.
 - Navbar melayang di atas isi layar. Layar tab baru harus menambahkan `LocalBottomBarSpace` ke jarak bawahnya supaya item terakhir tidak tertutup; `BottomActions` dan `EmptyState` sudah melakukannya sendiri.
 - Bentuk file di Koleksi tidak disimpan. Lebarnya dibaca dari gambar yang sudah dimuat (`onAspectRatio` di `MediaThumbnail`), dan sebelum itu memakai tebakan per platform.
 - Tahan lalu geser di pemilih episode memilih dari episode yang ditahan sampai yang disentuh, menurut urutan nomor, dan pilihan sebelumnya tetap. Ditahan tanpa digeser berarti memilih semua sejak episode yang terakhir ditekan; itu baru berlaku saat jari diangkat.
@@ -189,7 +196,8 @@ Semua kode agy sudah dibaca, dan yang perlu sudah diperbaiki. Tugas aslinya ada 
 - Halaman drama berpindah setelah digeser 20% layar. Bawaan Compose 50% jika kecepatan jari tidak terbaca, sehingga geseran pelan mental balik.
 - Pemutar drama memakai satu ExoPlayer yang berganti file saat halaman berhenti bergeser. Sebelum gambar pertama siap, yang terlihat adalah sampul videonya.
 - Ketukan di kedua pemutar mengikuti TikTok (setelah 1.6.8, permintaan pemilik, diamati langsung di HP pemilik pada 1 Januari 2027). **Tegak:** ketuk sekali di mana saja menjeda atau memutar. **Mendatar:** ketuk sekali hanya menampilkan atau menyembunyikan kontrol, dan yang menjeda hanya tombol di tengah; kontrolnya hilang sendiri setelah 3 detik walaupun video dijeda, kecuali di akhir video. Ketuk dua kali melompat 5 detik di kedua arah (di TikTok itu memberi suka). Karena menunggu ketukan kedua, ketuk sekali baru berlaku setelah 0,3 detik, kecuali di layar tegak dalam lingkaran 48 dp di tengah (`PLAY_BUTTON_REACH`).
-- Tampilan layar mendatar (`LandscapeControls.kt`) dipakai kedua pemutar, dan ukurannya disalin dari tangkapan layar TikTok. Yang sengaja tidak ikut: jam dan baterai, suka, komentar, serta tombol CC (subtitle ada di menu). Keluar lewat tombol Kembali. Kecepatan hanya ada di video biasa, karena drama tidak punya tempat untuk mengembalikannya saat tegak.
+- Tampilan layar mendatar (`LandscapeControls.kt`) dipakai kedua pemutar, dan ukurannya disalin dari tangkapan layar TikTok. Yang sengaja tidak ikut: jam dan baterai, suka, komentar, serta tombol CC (subtitle ada di menu). Keluar lewat tombol Kembali.
+- Kecepatan (`ui/common/SpeedMenu.kt`, setelah 1.7.0) memakai satu panel untuk video, drama, dan audio: 1x sampai 3x, tiap 0,1 sampai 2x dan tiap 0,2 sesudahnya, ditambah 0,5x dan 0,75x sebagai pilihan cepat. Di drama tegak tombolnya ada di kiri tombol mata, dan kecepatannya terbawa ke episode berikutnya. Menahan gambar memutar 2x, atau 3x jika kecepatan yang dipilih sudah 2x ke atas.
 - Di drama tegak, mode fokus diatur lewat tombol mata di kanan atas; tombol itu tetap terlihat redup karena satu-satunya jalan keluar, dan mode fokus terbawa ke episode berikutnya. Halaman tanpa gambar selalu menampilkan kontrolnya.
 - Geser mendatar memajukan atau memundurkan video di kedua pemutar, juga saat mode fokus (`Slide.kt`, `playerGestures`). Selebar layar = 90 detik, atau seluruh durasi untuk video yang lebih pendek. Gambar ikut bergerak lewat mode scrubbing ExoPlayer, yang menahan video tanpa menjedanya. Geseran berhenti 0,5 detik sebelum akhir, supaya episode berikutnya tidak terbuka selama jari masih menempel. Jika sistem mengambil alih geseran (misalnya gestur Kembali), video balik ke posisi semula.
 - 40 dp dari tepi kiri dan kanan pemutar dikosongkan untuk gestur Kembali (sejak 1.6.8, permintaan pemilik): geser mendatar dari sana tidak memajukan video, tetapi ketuk, tahan, dan geser atas-bawah tetap jalan. Bilah sistem memakai `BEHAVIOR_DEFAULT`, karena dengan bilah sementara usapan tepi yang pertama hanya memunculkan bilah. Bilah yang dimunculkan disembunyikan lagi setelah 3 detik (`PlayerActivity`).
@@ -243,10 +251,11 @@ Semua kode agy sudah dibaca, dan yang perlu sudah diperbaiki. Tugas aslinya ada 
 **yt-dlp di Android**
 - `youtubedl-android` 0.18.1 membawa Python 3.12, QuickJS, dan yt-dlp 2025.11.12 yang terlalu tua. `YtDlpEngine` memperbaruinya saat aplikasi dibuka, lalu mengecek tiap 2 hari lewat `YtDlpUpdater`. Jangan kembali ke `updateYoutubeDL` milik pustaka: tanpa batas waktu dan tanpa checksum. Versi terpasang dicatat di preferensi `youtubedl-android` (`dlpVersion`), yang juga dibaca pustaka.
 - Versi mesin ada di `shared_prefs`, programnya di `no_backup`. Jika programnya hilang, pustaka memasang lagi yang bawaan tanpa mengubah nomor versinya. `forgetLostUpdate` menghapus nomor itu jika programnya tidak ada atau seukuran bawaannya.
-- Versi Jackson, commons-compress, dan commons-io dinaikkan lewat `constraints` di `app/build.gradle.kts`. Setelah mengubahnya, uji pemasangan baru dengan versi rilis, karena Python dan FFmpeg dibongkar dengan commons-compress.
+- Versi Jackson, commons-compress, dan commons-io dinaikkan lewat `constraints` di `app/build.gradle.kts`. Setelah mengubahnya, uji pemasangan baru dengan versi rilis, karena Python dibongkar dengan commons-compress dan `xz`.
 - yt-dlp memberi judul `youtube video #<id>` tanpa format untuk video YouTube yang privat.
 - `curl_cffi` tidak ada di Android. Uji link di Mac harus tanpa pustaka itu supaya mewakili HP.
-- Bug FFmpeg `libc++_shared.so` (issue 369) tidak muncul jika FFmpeg dijalankan lewat yt-dlp, karena file itu ada di paket Python.
+- FFmpeg bawaan `youtubedl-android` butuh `libc++_shared.so` dari paket Python (issue 369), dan `trimPython` membuang file itu. Jadi jika FFmpeg bawaan dipakai lagi, hapus polanya dari `TrimPython.kt`.
+- Jangan memasang `$ORIGIN` pada pustaka FFmpeg, hanya pada programnya. Aturan build pustakanya mengekspansi tanda dolar dua kali, lalu linker Android mencetak peringatan di setiap proses.
 - Membaca link YouTube butuh sekitar 30 detik di HP karena QuickJS. `ytplayercache.py` menyalakan cache bawaan yt-dlp yang nonaktif, hasilnya sekitar 11 detik. Plugin ini hanya dimuat untuk YouTube.
 - Unduhan memakai ulang data pratinjau lewat `--load-info-json`, supaya link tidak dibaca dua kali. Untuk YouTube data itu dipakai sampai 5 jam (alamatnya berlaku 6 jam). yt-dlp **tidak** membaca ulang link sendiri jika alamatnya ditolak saat mengunduh, jadi percobaan kedua di `fetch` berjalan tanpa data lama.
 - `--concurrent-fragments` tidak berpengaruh pada format `https` YouTube, karena formatnya tidak punya potongan. `youtube:formats=dashy` memecahnya per 10 MB. Opsi ini harus bersama `proto:http_dash_segments` di `-S`; tanpa itu yt-dlp memilih HLS, dan di atas 1080p kodeknya ikut berubah.

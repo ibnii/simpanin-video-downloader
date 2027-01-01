@@ -12,12 +12,16 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import com.downloader.app.DownloaderApp
 import com.downloader.app.R
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 
 /** What the tabs show of the open audio. */
 internal data class NowPlaying(val title: String, val platform: String, val artworkUrl: String?, val isPlaying: Boolean)
@@ -30,6 +34,10 @@ internal data class NowPlaying(val title: String, val platform: String, val artw
 class AudioService : MediaSessionService() {
     private var session: MediaSession? = null
     private var toast: Toast? = null
+    private val scope = MainScope()
+
+    /** Every audio download by id, to find a file again after it was moved. */
+    private var tracks = emptyMap<String, AudioTrack>()
 
     private val publisher = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
@@ -54,8 +62,14 @@ class AudioService : MediaSessionService() {
             // By default a phone call of ten minutes ends in an error instead of going on afterwards.
             .setStuckSuppressedDetectionTimeoutMs(Int.MAX_VALUE)
             .build()
-        player.addListener(AudioSkipper(player, _unplayable, ::tell))
+        player.addListener(AudioSkipper(player, _unplayable, { it.movedTo(tracks) }, ::tell))
         player.addListener(publisher)
+        scope.launch {
+            (application as DownloaderApp).container.library.records.collect { records ->
+                tracks = audioQueue(records).associateBy { it.id }
+                player.followMoves(tracks)
+            }
+        }
         current = this
         session = MediaSession.Builder(this, player)
             // The video player has a session in this process too, and two with the same id crash.
@@ -68,6 +82,7 @@ class AudioService : MediaSessionService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
 
     override fun onDestroy() {
+        scope.cancel()
         current = null
         _nowPlaying.value = null
         session?.run {

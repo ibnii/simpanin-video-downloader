@@ -12,6 +12,7 @@ import com.downloader.app.extractor.ytdlp.YtDlpEngine
 import com.downloader.app.ui.common.SAVE_FAILED
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -30,7 +31,7 @@ data class SettingsUiState(
 class SettingsViewModel(
     private val settingsRepository: SettingsRepository,
     private val applyNetworkSetting: suspend () -> Unit,
-    private val readEngineVersion: suspend () -> String?,
+    private val engineVersions: Flow<String?>,
     private val updateEngine: suspend () -> YtDlpEngine.UpdateResult,
 ) : ViewModel() {
     private val _state = MutableStateFlow(SettingsUiState())
@@ -43,8 +44,8 @@ class SettingsViewModel(
             }
         }
         viewModelScope.launch {
-            val version = loadVersion() ?: BUNDLED_VERSION
-            _state.update { it.copy(engineVersion = version) }
+            // The engine also updates itself.
+            engineVersions.collect { version -> _state.update { it.copy(engineVersion = version ?: BUNDLED_VERSION) } }
         }
     }
 
@@ -93,18 +94,7 @@ class SettingsViewModel(
             } catch (_: Exception) {
                 YtDlpEngine.UpdateResult.FAILED
             }
-            val version = if (result == YtDlpEngine.UpdateResult.UPDATED || result == YtDlpEngine.UpdateResult.ALREADY_LATEST) {
-                loadVersion() ?: _state.value.engineVersion
-            } else {
-                _state.value.engineVersion
-            }
-            _state.update {
-                it.copy(
-                    engineVersion = version,
-                    isUpdatingEngine = false,
-                    pendingMessage = result.message(),
-                )
-            }
+            _state.update { it.copy(isUpdatingEngine = false, pendingMessage = result.message()) }
         }
     }
 
@@ -114,14 +104,6 @@ class SettingsViewModel(
 
     private companion object {
         const val BUNDLED_VERSION = "bawaan aplikasi"
-    }
-
-    private suspend fun loadVersion(): String? = try {
-        readEngineVersion()
-    } catch (e: CancellationException) {
-        throw e
-    } catch (_: Exception) {
-        null
     }
 
     private fun YtDlpEngine.UpdateResult.message(): String = when (this) {

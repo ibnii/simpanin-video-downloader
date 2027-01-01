@@ -86,6 +86,7 @@ internal class DramaActions(
     val drag: (Long) -> Unit,
     val endDrag: () -> Unit,
     val skip: (Int) -> Unit,
+    val setSpeed: (Float) -> Unit,
     val hold: (Boolean) -> Unit,
     val slide: (Float) -> Unit,
     val endSlide: (isCancelled: Boolean) -> Unit,
@@ -117,6 +118,7 @@ internal fun DramaPlayer(
             drag = viewModel::drag,
             endDrag = viewModel::endDrag,
             skip = viewModel::skip,
+            setSpeed = viewModel::setSpeed,
             hold = viewModel::setFast,
             slide = viewModel::slide,
             endSlide = viewModel::endSlide,
@@ -188,6 +190,8 @@ internal fun DramaContent(
         }
     }
     BackHandler(landscape) { wantsLandscape = false }
+    // An upright episode ends it for good, also for the wide one after it.
+    LaunchedEffect(playback.aspect) { if (playback.aspect?.let(::isWide) == false) wantsLandscape = false }
     LaunchedEffect(pager) {
         // Asks the layout for the key: a download that finishes moves the pages, and the index alone may lag behind.
         snapshotFlow {
@@ -263,7 +267,10 @@ internal fun DramaContent(
                         Icon(painterResource(R.drawable.ic_rotate), contentDescription = "Putar layar", tint = Color.White)
                     }
                 }
-                if (hasPicture) Spacer(Modifier.size(FOCUS_BUTTON))
+                if (hasPicture) {
+                    SpeedButton(playback.speed, onOpenChange = {}, actions.setSpeed)
+                    Spacer(Modifier.size(FOCUS_BUTTON))
+                }
                 if (pages.getOrNull(pager.currentPage) is DramaPage.Watch) {
                     VideoMenu(playback, actions.openInOtherApp, actions.setSubtitlesOn)
                 } else {
@@ -295,8 +302,9 @@ internal fun DramaContent(
             menu = { VideoMenu(playback, actions.openInOtherApp, actions.setSubtitlesOn, onOpenChange = { menuOpen = it }) },
             episode = page?.label,
             onOpenEpisodes = { listOpen = true },
+            speed = { SpeedButton(playback.speed, onOpenChange = { menuOpen = it }, actions.setSpeed) },
         )
-        if (playback.isFast) FastBadge(Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 12.dp))
+        if (playback.isFast) FastBadge(playback.fastSpeed, Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 12.dp))
     }
 
     if (listOpen) {

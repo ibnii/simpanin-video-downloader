@@ -1,5 +1,6 @@
 package com.downloader.app.ui.update
 
+import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.downloader.app.core.DownloadError
@@ -43,20 +44,24 @@ class UpdateViewModel(
     private val download: suspend (AppRelease, (Int?) -> Unit) -> File,
     private val mayDownload: suspend () -> Boolean = { true },
     private val now: () -> LocalTime = LocalTime::now,
-    private val elapsedMs: () -> Long = { System.nanoTime() / 1_000_000 },
+    private val elapsedMs: () -> Long = SystemClock::elapsedRealtime,
 ) : ViewModel() {
     private val _state = MutableStateFlow(UpdateUiState(installedVersion))
     val state: StateFlow<UpdateUiState> = _state.asStateFlow()
 
     private var downloadJob: Job? = null
-    private var enteredAt: Long? = null
+    private var hasEntered = false
+    private var leftAt: Long? = null
 
     /** Like [check], and offers what it finds. Coming back from another app after a moment does not count as entering. */
     fun checkOnEntry() {
-        val time = elapsedMs()
-        if (enteredAt?.let { time - it < ENTRY_MS } == true) return
-        enteredAt = time
-        check(isEntry = true)
+        val isBack = hasEntered && leftAt?.let { elapsedMs() - it < ENTRY_MS } != false
+        hasEntered = true
+        if (!isBack) check(isEntry = true)
+    }
+
+    fun onLeave() {
+        leftAt = elapsedMs()
     }
 
     fun dismissOffer() = _state.update { it.copy(isOffered = false) }
@@ -69,18 +74,22 @@ class UpdateViewModel(
             it.copy(
                 status = if (it.status == UpdateStatus.AVAILABLE) it.status else UpdateStatus.CHECKING,
                 isChecking = true,
-                error = null,
+                // The page checks by itself when it opens, right after a download from the popup was refused.
+                error = it.error.takeIf { error -> error == WIFI_ONLY },
             )
         }
         viewModelScope.launch {
             try {
                 val release = latest()
+                // The user may have connected to Wi-Fi or changed the setting since.
+                val isRefused = _state.value.error == WIFI_ONLY && !mayDownload()
                 _state.update { current ->
                     val available = isNewer(release.version, current.installedVersion)
                     current.copy(
                         status = if (available) UpdateStatus.AVAILABLE else UpdateStatus.UP_TO_DATE,
                         release = release,
                         checkedAt = now(),
+                        error = if (isRefused) WIFI_ONLY else null,
                         downloaded = current.downloaded.takeIf { release == current.release },
                         // Without a file for this phone there is nothing to accept.
                         isOffered = available && release.apk != null && (isEntry || current.isOffered),

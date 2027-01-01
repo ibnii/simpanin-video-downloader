@@ -1,5 +1,6 @@
 package com.downloader.app.ui.audio
 
+import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -13,11 +14,20 @@ internal class AudioSkipper(
     private val player: Player,
     /** Ids of the items that failed and did not play since. */
     private val unplayable: MutableStateFlow<Set<String>>,
+    /** The item with the address its file has now, or null if that did not change. */
+    private val moved: (MediaItem) -> MediaItem? = { null },
     private val tell: (String) -> Unit,
 ) : Player.Listener {
     override fun onPlayerError(error: PlaybackException) {
         val item = player.currentMediaItem ?: return
         val index = player.currentMediaItemIndex
+        moved(item)?.let {
+            val position = player.currentPosition
+            player.replaceMediaItem(index, it)
+            player.seekTo(index, position)
+            player.prepare()
+            return
+        }
         val isItsOwn = following(index) < 0 || !isFromNextItem(player.currentPosition, player.duration)
         if (isItsOwn) unplayable.update { it + item.mediaId }
 

@@ -17,6 +17,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.lifecycle.lifecycleScope
 import com.downloader.app.DownloaderApp
 import com.downloader.app.MainActivity
 import com.downloader.app.core.StoredMedia
@@ -24,6 +25,7 @@ import com.downloader.app.core.ThemeMode
 import com.downloader.app.ui.common.DownloaderTheme
 import com.downloader.app.ui.downloads.openInOtherApp
 import com.downloader.app.ui.downloads.shareMediaIntent
+import kotlinx.coroutines.launch
 
 /** Shows what [AudioService] plays. Leaving it does not stop the music. */
 class AudioActivity : ComponentActivity() {
@@ -67,13 +69,12 @@ class AudioActivity : ComponentActivity() {
         container.library.check()
     }
 
-    private fun share() {
-        val track = (viewModel.screen.value as? AudioScreen.Ready)?.track ?: return
-        shareMediaIntent(this, track.uri, track.mimeType, track.title, ::showMessage)
+    private fun share() = lifecycleScope.launch {
+        viewModel.trackToShare()?.let { shareMediaIntent(this@AudioActivity, it.uri, it.mimeType, it.title, ::showMessage) }
     }
 
-    private fun openInOther() {
-        viewModel.trackForOtherApp()?.let { openInOtherApp(this, it.uri, it.mimeType, ::showMessage) }
+    private fun openInOther() = lifecycleScope.launch {
+        viewModel.trackForOtherApp()?.let { openInOtherApp(this@AudioActivity, it.uri, it.mimeType, ::showMessage) }
     }
 
     private fun showMessage(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()

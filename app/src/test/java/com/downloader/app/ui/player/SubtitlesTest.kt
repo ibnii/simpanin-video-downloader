@@ -1,5 +1,8 @@
 package com.downloader.app.ui.player
 
+import androidx.media3.common.C
+import androidx.media3.common.Format
+import androidx.media3.common.MimeTypes
 import com.downloader.app.core.SubtitleColor
 import com.downloader.app.core.SubtitleStyle
 import org.junit.Assert.assertEquals
@@ -38,5 +41,14 @@ class SubtitlesTest {
         assertTrue(SubtitleStyle(background = null).needsShadow)
         assertTrue(SubtitleStyle(textColor = SubtitleColor.BLACK, background = SubtitleColor.BLACK).needsShadow)
         assertTrue(SubtitleStyle(textColor = SubtitleColor(0xFF101010)).needsShadow)
+    }
+
+    @Test
+    fun `subtitles that are pictures are not offered`() {
+        val pictures = Format.Builder().setSelectionFlags(C.SELECTION_FLAG_DEFAULT).setSampleMimeType(MimeTypes.APPLICATION_PGS).build()
+        assertFalse(isOfferedSubtitle(pictures, isChosen = true))
+        val whileReading = pictures.buildUpon().setSampleMimeType(MimeTypes.APPLICATION_MEDIA3_CUES).setCodecs(MimeTypes.APPLICATION_PGS).build()
+        assertFalse(isOfferedSubtitle(whileReading))
+        assertTrue(isOfferedSubtitle(pictures.buildUpon().setSampleMimeType(MimeTypes.APPLICATION_SUBRIP).build()))
     }
 }

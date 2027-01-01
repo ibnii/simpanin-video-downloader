@@ -14,13 +14,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -199,7 +196,7 @@ internal fun VideoContent(
             onBack = { landscape = false },
             onUse = { uses++ },
             menu = { VideoMenu(playback, actions.openInOtherApp, actions.setSubtitlesOn, onOpenChange = { menuOpen = it }) },
-            speed = { SpeedMenu(playback.speed, onOpenChange = { menuOpen = it }, actions.setSpeed) },
+            speed = { SpeedButton(playback.speed, onOpenChange = { menuOpen = it }, actions.setSpeed) },
         )
         AnimatedVisibility((controls || playback.failed) && !isFullScreen, Modifier.fillMaxSize(), enter = fadeIn(), exit = fadeOut()) {
             Controls(
@@ -217,7 +214,7 @@ internal fun VideoContent(
             )
         }
         if (isSliding) SlideLabel(playTime, Modifier.align(Alignment.Center))
-        if (playback.isFast) FastBadge(Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 12.dp))
+        if (playback.isFast) FastBadge(playback.fastSpeed, Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 12.dp))
     }
 }
 
@@ -260,7 +257,7 @@ private fun Controls(
         ) {
             Times(playTime)
             TimeLine(playTime, actions.drag, actions.endDrag, Modifier.weight(1f).padding(horizontal = 12.dp))
-            SpeedMenu(playback.speed, onMenuOpenChange, actions.setSpeed)
+            SpeedButton(playback.speed, onMenuOpenChange, actions.setSpeed)
             IconButton({ onTurn(); onUse() }) {
                 Icon(painterResource(R.drawable.ic_rotate), contentDescription = "Putar layar", tint = Color.White)
             }
@@ -276,38 +273,8 @@ private fun Times(playTime: State<PlayTime>) {
     Text(text, color = Color.White, style = MaterialTheme.typography.labelMedium)
 }
 
-@Composable
-private fun SpeedMenu(speed: Float, onOpenChange: (Boolean) -> Unit, onSelect: (Float) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    ReportOpen(open, onOpenChange)
-    Box {
-        TextButton({ open = true }, Modifier.semantics { contentDescription = "Kecepatan ${speedLabel(speed)}" }) {
-            Text(speedLabel(speed), color = Color.White)
-        }
-        DropdownMenu(open, onDismissRequest = { open = false }) {
-            SPEEDS.forEach { option ->
-                DropdownMenuItem(
-                    text = {
-                        Text(
-                            if (option == 1f) "Normal" else speedLabel(option),
-                            color = if (option == speed) MaterialTheme.colorScheme.primary else Color.Unspecified,
-                        )
-                    },
-                    onClick = {
-                        open = false
-                        onSelect(option)
-                    },
-                )
-            }
-        }
-    }
-}
-
 /** In landscape the controls leave a paused picture alone too. At the end they stay, to offer playing it again. */
 internal fun hidesControls(isPlaying: Boolean, playback: Playback, landscape: Boolean): Boolean =
     isPlaying || landscape && !playback.ended && !playback.failed
 
-private fun speedLabel(speed: Float) = "${speed.toString().removeSuffix(".0").replace('.', ',')}x"
-
-private val SPEEDS = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
 internal const val CONTROLS_MS = 3_000L

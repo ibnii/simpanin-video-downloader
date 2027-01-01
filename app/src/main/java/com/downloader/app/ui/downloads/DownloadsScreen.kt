@@ -273,7 +273,7 @@ internal fun DownloadsContent(
                     }
                 }
             }
-            if (state.feed.hiddenFinished > 0 || state.showAllFinished && state.query.isNullOrBlank()) {
+            if (state.feed.hiddenFinished > 0 || state.canShowFewer) {
                 item(key = "more", contentType = "more") {
                     TextButton(onToggleShowAll, Modifier.padding(start = 4.dp).heightIn(min = 48.dp).animateItem()) {
                         Text(

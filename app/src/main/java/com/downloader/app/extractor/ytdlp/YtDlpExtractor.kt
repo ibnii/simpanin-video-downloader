@@ -273,6 +273,8 @@ internal class StreamProgress(private val report: (Int?) -> Unit) {
     fun onLine(progress: Float, line: String) {
         // A stream that an earlier attempt completed is only mentioned.
         if (line.startsWith("[download] Destination:") || line.endsWith(" has already been downloaded")) {
+            // Subtitles come before the picture, and are too small to count.
+            if (line.removeSuffix(" has already been downloaded").substringAfterLast('.') in SUBTITLE_FILES) return
             // The value that comes with this line still belongs to the previous stream.
             stream++
             return
@@ -281,5 +283,9 @@ internal class StreamProgress(private val report: (Int?) -> Unit) {
         val percent = if (stream == 1) progress * 0.9f else 90 + progress * 0.1f
         last = maxOf(last, percent.toInt().coerceAtMost(99))
         report(last)
+    }
+
+    private companion object {
+        val SUBTITLE_FILES = setOf("srt", "vtt", "ttml", "ass", "json3", "srv1", "srv2", "srv3")
     }
 }

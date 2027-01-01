@@ -164,7 +164,7 @@ YouTube and FreeReels subtitles are a separate track in the video file, and some
 </details>
 
 <details>
-<summary><b>Why is the app about 60 MB?</b></summary>
+<summary><b>Why is the app about 17 MB?</b></summary>
 <br>
 
 It carries its own download tools (Python and FFmpeg), so it works without a server.
@@ -224,4 +224,4 @@ Want to help? See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
-Simpanin is free software under the [GNU General Public License v3.0](LICENSE). If you share a modified version, you must share its source code under the same license. It includes youtubedl-android, which is also GPL-3.0.
+Simpanin is free software under the [GNU General Public License v3.0](LICENSE). If you share a modified version, you must share its source code under the same license. It includes youtubedl-android, which is also GPL-3.0, and FFmpeg 7.1.2 with LAME 3.100, built from unmodified sources with [`scripts/build-ffmpeg.sh`](scripts/build-ffmpeg.sh).

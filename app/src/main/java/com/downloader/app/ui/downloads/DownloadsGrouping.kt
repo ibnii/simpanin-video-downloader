@@ -82,6 +82,7 @@ data class DownloadsFeed(
     val sections: Map<DownloadSection, SectionSummary> = emptyMap(),
     /** Finished entries left out of [items] because of the limit. */
     val hiddenFinished: Int = 0,
+    val finished: Int = 0,
     val isEmpty: Boolean = true,
 )
 
@@ -258,6 +259,7 @@ fun buildDownloadsFeed(
         items = items,
         sections = sections.mapValues { (section, found) -> summarize(section, found) },
         hiddenFinished = (sections[DownloadSection.FINISHED].orEmpty().size - finishedLimit).coerceAtLeast(0),
+        finished = sections[DownloadSection.FINISHED].orEmpty().size,
         isEmpty = false,
     )
 }

@@ -164,7 +164,7 @@ Subtitle YouTube dan FreeReels adalah trek terpisah di dalam file video, dan seb
 </details>
 
 <details>
-<summary><b>Kenapa ukurannya sekitar 60 MB?</b></summary>
+<summary><b>Kenapa ukurannya sekitar 17 MB?</b></summary>
 <br>
 
 Karena aplikasinya membawa alat unduh sendiri (Python dan FFmpeg), jadi tidak butuh server.
@@ -224,4 +224,4 @@ Mau ikut membantu? Baca [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Lisensi
 
-Simpanin adalah perangkat lunak bebas berlisensi [GNU General Public License v3.0](LICENSE). Jika Anda membagikan versi yang diubah, kode sumbernya harus ikut dibagikan dengan lisensi yang sama. Di dalamnya ada youtubedl-android yang juga berlisensi GPL-3.0.
+Simpanin adalah perangkat lunak bebas berlisensi [GNU General Public License v3.0](LICENSE). Jika Anda membagikan versi yang diubah, kode sumbernya harus ikut dibagikan dengan lisensi yang sama. Di dalamnya ada youtubedl-android yang juga berlisensi GPL-3.0, serta FFmpeg 7.1.2 dengan LAME 3.100 yang dibuat dari kode asli tanpa perubahan lewat [`scripts/build-ffmpeg.sh`](scripts/build-ffmpeg.sh).

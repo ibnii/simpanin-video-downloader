@@ -128,8 +128,10 @@ class LinkQueue(
         val media = _videos.value[id] ?: return
         // Stopping halfway would drop the old download without starting the new one.
         withContext(NonCancellable) {
-            val subtitle = subtitles.remove(id)
+            val subtitle = subtitles[id]
             remember(replace(id, spec(media, option, subtitle)), media, subtitle)
+            // Only now, because a failed attempt leaves the old download, whose quality can be changed again.
+            subtitles -= id
             _videos.update { it - id }
         }
     }
