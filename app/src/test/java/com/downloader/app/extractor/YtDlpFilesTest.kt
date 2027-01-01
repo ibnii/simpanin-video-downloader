@@ -124,7 +124,7 @@ class YtDlpFilesTest {
     /** Pieces of 10 bytes, described like YouTube's: the last one ends behind the file. */
     private fun describe(format: String, size: Int) = file(
         "info.json",
-        (0 until size step 10).joinToString(",", """{"formats":[{"format_id":"$format","fragments":[""", "]}]}") {
+        (0 until size step 10).joinToString(",", """{"formats":[{"format_id":"$format","filesize":$size,"fragments":[""", "]}]}") {
             """{"url":"https://x/y?a=1&range=$it-${minOf(it + 9, size)}"}"""
         },
     )
@@ -144,6 +144,30 @@ class YtDlpFilesTest {
     }
 
     @Test
+    fun `whole pieces that wait for a slower one are kept`() {
+        fun piece(name: String, length: Int) = file("$dash/media.f299.mp4.part-Frag$name", "a".repeat(length))
+        describe("299", size = 45)
+        val part = file("$dash/media.f299.mp4.part", "a".repeat(10))
+        note("$dash/media.f299.mp4.ytdl", 1)
+        val kept = listOf(piece("3", 10), piece("5", 5))
+        val dropped = listOf(piece("1", 10), piece("2.part", 10), piece("4", 9), piece("6", 10))
+        dropStaleResults(workDir)
+        assertEquals(10, part.length().toInt())
+        assertTrue(kept.all(File::exists))
+        assertEquals(emptyList<File>(), dropped.filter(File::exists))
+    }
+
+    @Test
+    fun `pieces are kept while the first one is missing`() {
+        describe("299", size = 45)
+        val part = file("$dash/media.f299.mp4.part", "")
+        note("$dash/media.f299.mp4.ytdl", 0)
+        val piece = file("$dash/media.f299.mp4.part-Frag2", "a".repeat(10))
+        dropStaleResults(workDir)
+        assertTrue(part.exists() && piece.exists())
+    }
+
+    @Test
     fun `sound alone continues too`() {
         describe("140", size = 45)
         val part = file("140.http_dash_segments/media.m4a.part", "a".repeat(30))
@@ -157,15 +181,15 @@ class YtDlpFilesTest {
         fun isKept(content: String, index: Int?): Boolean {
             val part = file("$dash/media.f299.mp4.part", content)
             val note = File(workDir, "$dash/media.f299.mp4.ytdl").apply { delete() }
+            val piece = file("$dash/media.f299.mp4.part-Frag5", "a".repeat(5))
             if (index != null) note("$dash/media.f299.mp4.ytdl", index)
             dropStaleResults(workDir)
-            assertEquals("both or none", part.exists(), note.exists())
+            assertEquals("all or none", setOf(part.exists()), setOf(note.exists(), piece.exists()))
             return part.exists()
         }
         assertFalse("no description", isKept("a".repeat(20), 2))
         describe("299", size = 45)
         assertTrue(isKept("a".repeat(20), 2))
-        assertFalse("no whole piece", isKept("half", 0))
         assertFalse("another stream", isKept("a".repeat(40), 1))
         assertFalse("yt-dlp would append everything again", isKept("a".repeat(40), null))
         describe("298", size = 45)

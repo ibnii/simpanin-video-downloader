@@ -10,6 +10,7 @@ import com.downloader.app.core.ResolvedMedia
 import com.downloader.app.extractor.array
 import com.downloader.app.extractor.downloadTo
 import com.downloader.app.extractor.int
+import com.downloader.app.extractor.long
 import com.downloader.app.extractor.obj
 import com.downloader.app.extractor.parseObject
 import com.downloader.app.extractor.retryDownloadWhenRefused
@@ -180,12 +181,13 @@ internal fun dropStaleResults(workDir: File, convertsTo: String? = null) {
             val stream = part.nameWithoutExtension
             val note = File(folder, "$stream.ytdl")
             if (!note.exists() && !isInPieces) return@forEach
-            files.filter { it.name.startsWith("$stream.part-Frag") }.forEach(File::delete)
             val format = formats[stream.removePrefix("media.f").takeIf { it != stream }?.substringBeforeLast('.') ?: folder.name.substringBeforeLast('.')]
-            if (!keepWholePieces(part, note, format)) {
+            val pieces = keepWholePieces(part, note, format)
+            if (pieces == null) {
                 part.delete()
                 note.delete()
             }
+            files.filter { it.name.startsWith("$stream.part-Frag") && it !in pieces.orEmpty() }.forEach(File::delete)
         }
         val complete = files.filter { it.nameWithoutExtension == "media" }
         if (complete.size > 1) complete.filter { it.extension == convertsTo }.forEach(File::delete)
@@ -195,24 +197,28 @@ internal fun dropStaleResults(workDir: File, convertsTo: String? = null) {
 private val RANGE = Regex("""[?&]range=(\d+)-(\d+)""")
 
 /**
- * Cuts [part] off after its last whole piece and corrects the [note] about it. False if [format] does not tell where its
- * pieces end, or if the two disagree by more than the one piece that was being saved.
+ * Cuts [part] off after its last whole piece and corrects the [note] about it. Returns the later pieces that are whole in
+ * their own files, where they wait for a slower one before them. Null if [format] does not tell where its pieces end, or
+ * if [part] and [note] disagree by more than the one piece that was being saved.
  */
-private fun keepWholePieces(part: File, note: File, format: JsonElement?): Boolean {
+private fun keepWholePieces(part: File, note: File, format: JsonElement?): Set<File>? {
     val noted = note.takeIf(File::exists)?.readText()?.let(::parseObject).obj("downloader").obj("current_fragment").int("index")
-    var end = 0L
-    var whole = 0
-    for (piece in format.array("fragments")) {
-        val (first, last) = RANGE.find(piece.string("url").orEmpty())?.destructured ?: return false
-        if (first.toLong() != end) return false
-        if (last.toLong() + 1 > part.length()) break
-        end = last.toLong() + 1
-        whole++
+        ?: return null
+    val pieces = format.array("fragments").map { piece ->
+        val (first, last) = RANGE.find(piece.string("url").orEmpty())?.destructured ?: return null
+        first.toLong()..last.toLong()
     }
-    if (noted == null || whole == 0 || whole - noted !in -1..1) return false
-    RandomAccessFile(part, "rw").use { it.setLength(end) }
-    note.writeText("""{"downloader": {"current_fragment": {"index": $whole}}}""")
-    return true
+    if (pieces.firstOrNull()?.first != 0L || pieces.zipWithNext().any { (one, next) -> next.first != one.last + 1 }) return null
+    val joined = pieces.takeWhile { it.last < part.length() }
+    if (joined.size - noted !in -1..1) return null
+    RandomAccessFile(part, "rw").use { it.setLength(joined.lastOrNull()?.let { piece -> piece.last + 1 } ?: 0) }
+    note.writeText("""{"downloader": {"current_fragment": {"index": ${joined.size}}}}""")
+    // The range of the last piece ends behind the file.
+    val size = format.long("filesize") ?: Long.MAX_VALUE
+    return pieces.withIndex().drop(joined.size)
+        .map { (index, piece) -> File("${part.path}-Frag${index + 1}") to minOf(piece.last + 1, size) - piece.first }
+        .filter { (file, length) -> file.length() == length }
+        .map { it.first }.toSet()
 }
 
 /** The file yt-dlp reported as finished. The folder may also hold parts and files of earlier attempts. */
