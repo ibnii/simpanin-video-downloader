@@ -110,13 +110,66 @@ class YtDlpFilesTest {
     @Test
     fun `a stream in pieces starts over but complete streams stay`() {
         val complete = file("500+301/media.f500.mp4")
-        val single = file("137+140/media.f137.mp4.part")
+        val single = file("137+140.https+https/media.f137.mp4.part")
         val pieces = listOf("media.f301.m4a.part", "media.f301.m4a.ytdl", "media.f301.m4a.part-Frag7", "media.f301.m4a.part-Frag8.part")
             .map { file("500+301/$it") }
         dropStaleResults(workDir)
         assertTrue(complete.exists())
         assertTrue(single.exists())
         assertEquals(emptyList<File>(), pieces.filter(File::exists))
+    }
+
+    private val dash = "299+140.http_dash_segments+http_dash_segments"
+
+    /** Pieces of 10 bytes, described like YouTube's: the last one ends behind the file. */
+    private fun describe(format: String, size: Int) = file(
+        "info.json",
+        (0 until size step 10).joinToString(",", """{"formats":[{"format_id":"$format","fragments":[""", "]}]}") {
+            """{"url":"https://x/y?a=1&range=$it-${minOf(it + 9, size)}"}"""
+        },
+    )
+
+    private fun note(path: String, index: Int) = file(path, """{"downloader": {"current_fragment": {"index": $index}}}""")
+
+    @Test
+    fun `a youtube stream continues after its last whole piece`() {
+        describe("299", size = 45)
+        val part = file("$dash/media.f299.mp4.part", "a".repeat(20) + "half")
+        val note = note("$dash/media.f299.mp4.ytdl", 3)
+        val piece = file("$dash/media.f299.mp4.part-Frag4.part")
+        dropStaleResults(workDir)
+        assertEquals("a".repeat(20), part.readText())
+        assertEquals("""{"downloader": {"current_fragment": {"index": 2}}}""", note.readText())
+        assertFalse(piece.exists())
+    }
+
+    @Test
+    fun `sound alone continues too`() {
+        describe("140", size = 45)
+        val part = file("140.http_dash_segments/media.m4a.part", "a".repeat(30))
+        note("140.http_dash_segments/media.m4a.ytdl", 3)
+        dropStaleResults(workDir, convertsTo = "mp3")
+        assertEquals(30, part.length().toInt())
+    }
+
+    @Test
+    fun `a youtube stream that cannot be trusted starts over`() {
+        fun isKept(content: String, index: Int?): Boolean {
+            val part = file("$dash/media.f299.mp4.part", content)
+            val note = File(workDir, "$dash/media.f299.mp4.ytdl").apply { delete() }
+            if (index != null) note("$dash/media.f299.mp4.ytdl", index)
+            dropStaleResults(workDir)
+            assertEquals("both or none", part.exists(), note.exists())
+            return part.exists()
+        }
+        assertFalse("no description", isKept("a".repeat(20), 2))
+        describe("299", size = 45)
+        assertTrue(isKept("a".repeat(20), 2))
+        assertFalse("no whole piece", isKept("half", 0))
+        assertFalse("another stream", isKept("a".repeat(40), 1))
+        assertFalse("yt-dlp would append everything again", isKept("a".repeat(40), null))
+        describe("298", size = 45)
+        assertFalse("another format", isKept("a".repeat(20), 2))
     }
 
     @Test

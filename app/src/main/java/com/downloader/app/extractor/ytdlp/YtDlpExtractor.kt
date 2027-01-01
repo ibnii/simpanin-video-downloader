@@ -7,14 +7,20 @@ import com.downloader.app.core.MediaExtractor
 import com.downloader.app.core.ParsedLink
 import com.downloader.app.core.Platform
 import com.downloader.app.core.ResolvedMedia
+import com.downloader.app.extractor.array
 import com.downloader.app.extractor.downloadTo
+import com.downloader.app.extractor.int
+import com.downloader.app.extractor.obj
 import com.downloader.app.extractor.parseObject
 import com.downloader.app.extractor.retryDownloadWhenRefused
 import com.downloader.app.extractor.retryWhenRefused
+import com.downloader.app.extractor.string
 import com.yausername.youtubedl_android.YoutubeDLRequest
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import okhttp3.OkHttpClient
 import java.io.File
+import java.io.RandomAccessFile
 
 /** [preferredHeight] applies to videos in a post, which offer no choice of their own. */
 class YtDlpExtractor(
@@ -42,13 +48,13 @@ class YtDlpExtractor(
             }
             is Selector.Video -> fetch(spec, workDir, onProgress) {
                 addOption("--no-playlist")
-                videoOptions(selector.height)
+                videoOptions(selector.height, isYouTube(spec.sourceUrl))
             }
             is Selector.EntryVideo -> {
                 val height = preferredHeight(spec.platform)
                 fetch(spec, workDir, onProgress) {
                     addOption("--playlist-items", selector.entry + 1)
-                    videoOptions(height)
+                    videoOptions(height, isYouTube = false)
                 }
             }
             is Selector.Audio -> fetch(spec, workDir, onProgress, convertsTo = selector.format) {
@@ -60,12 +66,19 @@ class YtDlpExtractor(
             }
         }
 
-    private fun YoutubeDLRequest.videoOptions(height: Int?) {
+    private fun YoutubeDLRequest.videoOptions(height: Int?, isYouTube: Boolean) {
         addOption("-f", "bv*+ba/b")
         val limit = height?.let { "res:$it," }.orEmpty()
         // H.264 plays everywhere but stops at 1080p; above that an MP4 stream is the most compatible choice.
-        val preference = if (height == null || height <= 1080) "vcodec:h264,acodec:aac" else "ext:mp4:m4a,proto:https"
-        addOption("-S", limit + preference)
+        val isCommon = height == null || height <= 1080
+        val preference = if (isCommon) "vcodec:h264,acodec:aac" else "ext:mp4:m4a"
+        val protocol = when {
+            // yt-dlp would rather take HLS than a file in pieces, and above 1080p that means another codec.
+            isYouTube -> ",proto:http_dash_segments"
+            isCommon -> ""
+            else -> ",proto:https"
+        }
+        addOption("-S", limit + preference + protocol)
         addOption("--merge-output-format", "mp4/mkv")
     }
 
@@ -75,12 +88,17 @@ class YtDlpExtractor(
         onProgress: (Int?) -> Unit,
         convertsTo: String? = null,
         options: YoutubeDLRequest.() -> Unit,
-    ): File = retryWhenRefused {
-        dropStaleResults(workDir, convertsTo)
+    ): File = retryDownloadWhenRefused(
+        prepare = { attempt ->
+            dropStaleResults(workDir, convertsTo)
+            // Reading a YouTube page takes many seconds on a phone, so reuse what the preview already read once. yt-dlp
+            // does not look up a refused address again by itself, so later attempts read the page.
+            val maxAge = if (isYouTube(spec.sourceUrl)) YOUTUBE_MAX_AGE else METADATA_MAX_AGE
+            val info = if (attempt == 0) cache.peek(spec.sourceUrl, maxAge) else null
+            info?.let { File(workDir, INFO_FILE).apply { writeText(it) } }
+        },
+    ) { infoFile ->
         val progress = StreamProgress(onProgress)
-        // Reading a YouTube page takes many seconds on a phone, so reuse what the preview already read once.
-        // yt-dlp reads the page again by itself when the saved addresses no longer work.
-        val infoFile = cache.peek(spec.sourceUrl, METADATA_MAX_AGE)?.let { File(workDir, "info.json").apply { writeText(it) } }
         engine.run(spec.sourceUrl, progress::onLine) {
             if (infoFile != null) addOption("--load-info-json", infoFile.absolutePath)
             continueIn(workDir)
@@ -110,6 +128,9 @@ class YtDlpExtractor(
     private companion object {
         const val METADATA_MAX_AGE = 10 * 60_000L
 
+        /** YouTube's addresses work for six hours. */
+        const val YOUTUBE_MAX_AGE = 5 * 60 * 60_000L
+
         fun imageExtension(contentType: String?) = when (contentType?.substringBefore(';')?.trim()) {
             "image/png" -> "png"
             "image/webp" -> "webp"
@@ -120,6 +141,7 @@ class YtDlpExtractor(
 }
 
 private const val RESULT_FILE = "result.txt"
+private const val INFO_FILE = "info.json"
 
 /** The only form a YouTube link has here. Elsewhere "youtube.com" can be part of a user name. */
 internal fun isYouTube(url: String) = url.startsWith("https://www.youtube.com/")
@@ -130,8 +152,9 @@ internal fun YoutubeDLRequest.continueIn(workDir: File) {
     // By default pieces that cannot be fetched are left out, and the next attempt takes the shorter stream for complete.
     addOption("--abort-on-unavailable-fragments")
     addOption("--no-mtime")
-    // yt-dlp continues any unfinished file with the right name, so another format must never find it.
-    addOption("-o", "${workDir.absolutePath}/%(format_id)s/media.%(ext)s")
+    // yt-dlp continues any unfinished file with the right name, so another format must never find it. Neither must the same
+    // format in pieces, which yt-dlp would append to what it already has.
+    addOption("-o", "${workDir.absolutePath}/%(format_id)s.%(protocol)s/media.%(ext)s")
     // Otherwise a stream that was complete before the interruption is never repaired.
     addOption("--fixup", "force")
     addCommands(listOf("--print-to-file", "after_move:filepath", File(workDir, RESULT_FILE).absolutePath))
@@ -143,16 +166,53 @@ internal fun YoutubeDLRequest.continueIn(workDir: File) {
  */
 internal fun dropStaleResults(workDir: File, convertsTo: String? = null) {
     File(workDir, RESULT_FILE).delete()
+    val formats by lazy {
+        val info = File(workDir, INFO_FILE).takeIf(File::exists)?.readText()?.let(::parseObject)
+        info.array("formats").associateBy { it.string("format_id") }
+    }
     workDir.listFiles().orEmpty().forEach { folder ->
         val files = folder.listFiles().orEmpty()
         files.filter { it.nameWithoutExtension == "media.temp" }.forEach(File::delete)
-        // yt-dlp may note a piece as saved before it is. After it was killed, only a new start is certain to have them all.
-        files.filter { it.extension == "ytdl" }.forEach { note ->
-            files.filter { it == note || it.name.startsWith("${note.nameWithoutExtension}.part") }.forEach(File::delete)
+        // yt-dlp may note a piece as saved before it is. After it was killed, only a new start is certain to have them all,
+        // unless the pieces have a known size.
+        val isInPieces = folder.name.substringAfterLast('.', "https").split('+').none { it == "https" || it == "http" }
+        files.filter { it.extension == "part" && "-Frag" !in it.name }.forEach { part ->
+            val stream = part.nameWithoutExtension
+            val note = File(folder, "$stream.ytdl")
+            if (!note.exists() && !isInPieces) return@forEach
+            files.filter { it.name.startsWith("$stream.part-Frag") }.forEach(File::delete)
+            val format = formats[stream.removePrefix("media.f").takeIf { it != stream }?.substringBeforeLast('.') ?: folder.name.substringBeforeLast('.')]
+            if (!keepWholePieces(part, note, format)) {
+                part.delete()
+                note.delete()
+            }
         }
         val complete = files.filter { it.nameWithoutExtension == "media" }
         if (complete.size > 1) complete.filter { it.extension == convertsTo }.forEach(File::delete)
     }
+}
+
+private val RANGE = Regex("""[?&]range=(\d+)-(\d+)""")
+
+/**
+ * Cuts [part] off after its last whole piece and corrects the [note] about it. False if [format] does not tell where its
+ * pieces end, or if the two disagree by more than the one piece that was being saved.
+ */
+private fun keepWholePieces(part: File, note: File, format: JsonElement?): Boolean {
+    val noted = note.takeIf(File::exists)?.readText()?.let(::parseObject).obj("downloader").obj("current_fragment").int("index")
+    var end = 0L
+    var whole = 0
+    for (piece in format.array("fragments")) {
+        val (first, last) = RANGE.find(piece.string("url").orEmpty())?.destructured ?: return false
+        if (first.toLong() != end) return false
+        if (last.toLong() + 1 > part.length()) break
+        end = last.toLong() + 1
+        whole++
+    }
+    if (noted == null || whole == 0 || whole - noted !in -1..1) return false
+    RandomAccessFile(part, "rw").use { it.setLength(end) }
+    note.writeText("""{"downloader": {"current_fragment": {"index": $whole}}}""")
+    return true
 }
 
 /** The file yt-dlp reported as finished. The folder may also hold parts and files of earlier attempts. */

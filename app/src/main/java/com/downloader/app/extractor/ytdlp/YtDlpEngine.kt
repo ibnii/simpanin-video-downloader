@@ -26,6 +26,7 @@ import okhttp3.OkHttpClient
 import java.io.File
 import java.io.IOException
 import java.util.UUID
+import java.util.zip.ZipInputStream
 
 /**
  * Owns the bundled Python, FFmpeg and yt-dlp, and keeps yt-dlp recent. [mayUpdateByItself] is false while the user wants
@@ -108,17 +109,31 @@ class YtDlpEngine(
     private suspend fun installDownloaded() = withContext(Dispatchers.IO) {
         val new = downloaded ?: return@withContext
         if (running > 0) return@withContext
-        // Both are in the same storage, so this replaces the program in one step.
-        if (!new.file.renameTo(program)) {
-            downloaded = null
-            throw IOException("Cannot replace $program")
-        }
         downloaded = null
+        replaceProgram(new.file)
         libraryPreferences.edit {
             putString(KEY_VERSION, new.release.version)
             putString(KEY_VERSION_NAME, new.release.name)
         }
         preferences.edit { putLong(KEY_CHECKED_AT, System.currentTimeMillis()) }
+    }
+
+    /** Interrupted halfway, this leaves no program, which [forgetLostUpdate] notices at the next start. */
+    private fun replaceProgram(zip: File) {
+        val unpacked = File(zip.parentFile, "unpacked")
+        val source = try {
+            unpackProgram(zip, unpacked)
+            unpacked
+        } catch (e: IOException) {
+            // It also runs as it is, only slower.
+            Log.w("YtDlpEngine", "yt-dlp was not unpacked", e)
+            unpacked.deleteRecursively()
+            zip
+        }
+        // All of them are in the same storage, so renaming is enough.
+        if (source != program) program.deleteRecursively()
+        if (source != program && !source.renameTo(program)) throw IOException("Cannot replace $program")
+        if (source == unpacked && zip != program) zip.delete()
     }
 
     private suspend fun installIfIdle() {
@@ -144,6 +159,12 @@ class YtDlpEngine(
             val request = YoutubeDLRequest(url).apply {
                 // The YouTube plugin loads a lot of code, so other sites do not pay for it.
                 addOption("--plugin-dirs", File(plugins, if (isYouTube(url)) "youtube" else "other").absolutePath)
+                if (isYouTube(url)) {
+                    // YouTube slows down every single connection. Offered in pieces, a file can use several at once.
+                    addOption("--extractor-args", "youtube:formats=dashy")
+                    // A refused address stays refused, and every piece would try it ten times.
+                    addOption("--fragment-retries", 3)
+                }
                 // Keeps the prepared YouTube player, which takes a phone over ten seconds to work out.
                 addOption("--cache-dir", File(context.cacheDir, "ytdlp").absolutePath)
                 addOption("--socket-timeout", 20)
@@ -214,6 +235,8 @@ class YtDlpEngine(
         val bundledSize = context.resources.openRawResource(LibraryR.raw.ytdlp).use { it.available() }
         forgetLostUpdate(program, bundledSize.toLong(), libraryPreferences, preferences)
         YoutubeDL.getInstance().init(context)
+        // Installed by an older version of this app. The bundled program is about to be replaced anyway.
+        if (program.isFile && hasUpdated()) replaceProgram(program)
         FFmpeg.getInstance().init(context)
         plugins.deleteRecursively()
         copyAssets("ytdlp-plugins", plugins)
@@ -238,6 +261,28 @@ class YtDlpEngine(
 private const val KEY_VERSION = "dlpVersion"
 private const val KEY_VERSION_NAME = "dlpVersionName"
 private const val KEY_CHECKED_AT = "checked_at"
+private const val MAIN_FILE = "__main__.py"
+
+/**
+ * Python runs a folder like the zip file it came from. But it compiles a zip file again for every run, and keeps what it
+ * compiled from a folder.
+ */
+internal fun unpackProgram(zip: File, target: File) {
+    target.deleteRecursively()
+    zip.inputStream().buffered().use { input ->
+        // Android's ZipFile refuses the line for the shell that comes before the archive.
+        input.mark(2)
+        if (input.read() == '#'.code && input.read() == '!'.code) while (input.read() !in setOf(-1, '\n'.code)) Unit else input.reset()
+        val archive = ZipInputStream(input)
+        generateSequence { archive.nextEntry }.filterNot { it.isDirectory }.forEach { entry ->
+            val file = File(target, entry.name)
+            if (!file.canonicalPath.startsWith(target.canonicalPath + File.separator)) throw IOException("Bad path ${entry.name}")
+            file.parentFile?.mkdirs()
+            file.outputStream().use(archive::copyTo)
+        }
+    }
+    if (!File(target, MAIN_FILE).exists()) throw IOException("$zip has no $MAIN_FILE")
+}
 
 /**
  * A phone move can keep the noted version but lose [program]. youtubedl-android then unpacks its old bundled one and goes
@@ -246,6 +291,11 @@ private const val KEY_CHECKED_AT = "checked_at"
  */
 internal fun forgetLostUpdate(program: File, bundledSize: Long, versions: SharedPreferences, checks: SharedPreferences) {
     if (!versions.contains(KEY_VERSION)) return
+    if (program.isDirectory) {
+        if (File(program, MAIN_FILE).exists()) return
+        // youtubedl-android would take the folder for a working program.
+        program.deleteRecursively()
+    }
     val size = program.length()
     if (size != 0L && size != bundledSize) return
     // The version goes last: as long as it is there, an interrupted attempt is repeated at the next start.
