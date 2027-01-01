@@ -44,7 +44,10 @@ class DownloadWorkerTest {
     }
 
     @After
-    fun tearDown() = runBlocking { container.scope.coroutineContext.job.cancelAndJoin() }
+    fun tearDown() = runBlocking {
+        container.scope.coroutineContext.job.cancelAndJoin()
+        container.watchers.coroutineContext.job.cancelAndJoin()
+    }
 
     /** Queues a WhatsApp status whose file is opened by [open]. */
     private fun queueStatus(name: String, open: () -> InputStream): Long {

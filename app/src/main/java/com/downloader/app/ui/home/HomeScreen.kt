@@ -36,6 +36,7 @@ import com.downloader.app.ui.episodes.episodeProgress
 import com.downloader.app.ui.folder.privateFilesHint
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -64,7 +65,7 @@ fun HomeScreen(
     val videos by container.links.videos.collectAsStateWithLifecycle()
     val settings by container.settings.settings.collectAsStateWithLifecycle(AppSettings())
     val overview by remember {
-        container.library.records.map(::homeOverview).distinctUntilChanged().flowOn(Dispatchers.Default)
+        container.library.records.conflate().map(::homeOverview).distinctUntilChanged().flowOn(Dispatchers.Default)
     }.collectAsStateWithLifecycle(null)
     val context = LocalContext.current
 
@@ -97,6 +98,7 @@ fun HomeScreen(
         is ResolvedMedia.Series -> {
             val progress by remember(media.platform, media.collectionId) {
                 container.library.records
+                    .conflate()
                     .map { episodeProgress(it, media.platform, media.collectionId) }
                     .distinctUntilChanged()
                     .flowOn(Dispatchers.Default)
@@ -127,17 +129,13 @@ fun HomeScreen(
             modifier = modifier.statusBarsPadding(),
         )
         is ResolvedMedia.Single, null -> {
-            val launch = { block: suspend () -> Unit -> container.scope.launch { block() }; Unit }
-            HomeContent(
-                state = state,
-                pending = pending,
-                overview = overview,
-                videos = videos,
-                actions = HomeActions(
+            val actions = remember(viewModel, container, context, onOpenDownloads, onOpenCollection, showMessage) {
+                val launch = { block: suspend () -> Unit -> container.scope.launch { block() }; Unit }
+                HomeActions(
                     onPaste = { viewModel.paste(readClipboardText(context)) },
                     onToggleTyping = viewModel::toggleTyping,
                     onLinkInputChange = viewModel::onLinkInputChange,
-                    onSubmit = { viewModel.submit(state.linkInput) },
+                    onSubmit = { viewModel.submit(viewModel.state.value.linkInput) },
                     onChoose = viewModel::openChoice,
                     onRetryLink = container.links::retry,
                     onRemoveLink = container.links::remove,
@@ -157,7 +155,14 @@ fun HomeScreen(
                     },
                     onOpenDownloads = onOpenDownloads,
                     onOpenCollection = onOpenCollection,
-                ),
+                )
+            }
+            HomeContent(
+                state = state,
+                pending = pending,
+                overview = overview,
+                videos = videos,
+                actions = actions,
                 modifier = modifier,
             )
         }

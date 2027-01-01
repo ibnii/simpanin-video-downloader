@@ -1,6 +1,7 @@
 package com.downloader.app.ui.player
 
 import android.os.Looper
+import androidx.core.net.toUri
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
@@ -25,6 +26,7 @@ import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.time.Duration
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
@@ -63,7 +65,10 @@ class PlayerViewModelTest {
     @After
     fun tearDown() {
         store.clear()
-        runBlocking { container.scope.coroutineContext.job.cancelAndJoin() }
+        runBlocking {
+            container.scope.coroutineContext.job.cancelAndJoin()
+            container.watchers.coroutineContext.job.cancelAndJoin()
+        }
         WorkManagerTestInitHelper.closeWorkDatabase()
     }
 
@@ -122,8 +127,8 @@ class PlayerViewModelTest {
     /** The record stays, as after deleting the file in a gallery. */
     private fun deleteOutside(record: DownloadRecord) = runBlocking { container.storage.delete(record.media!!) }
 
-    private fun open(source: VideoSource): PlayerViewModel {
-        val factory = viewModelFactory { initializer { PlayerViewModel(app, container, source) } }
+    private fun open(source: VideoSource, measure: suspend (String) -> Float? = { readLoudness(app, it.toUri()) }): PlayerViewModel {
+        val factory = viewModelFactory { initializer { PlayerViewModel(app, container, source, measure) } }
         val viewModel = ViewModelProvider(store, factory)[PlayerViewModel::class.java]
         waitUntil("the screen opens") { viewModel.screen.value != PlayerScreen.Loading }
         return viewModel
@@ -345,7 +350,7 @@ class PlayerViewModelTest {
         }
     }
 
-    private fun queuedEpisodes() = runBlocking { container.downloads.observeAll().first() }
+    private fun queuedEpisodes() = runBlocking { container.downloads.getAll() }
         .filter { it.status == DownloadStatus.QUEUED }.mapNotNull { extractEpisodeNumber(it.spec) }.sorted()
 
     @Test
@@ -397,6 +402,106 @@ class PlayerViewModelTest {
 
         waitUntil("episodes are queued") { queuedEpisodes().isNotEmpty() }
         assertEquals(listOf(4, 5), queuedEpisodes())
+    }
+
+    /** How many times as loud the sound is played. */
+    private val PlayerViewModel.gain: Float
+        get() {
+            val volume = PlayerViewModel::class.java.getDeclaredField("volume").apply { isAccessible = true }.get(this)
+            return BoostProcessor::class.java.getDeclaredField("target").apply { isAccessible = true }.getFloat(volume)
+        }
+
+    private fun savedLoudness(record: DownloadRecord) = runBlocking { container.playback.loudness(record.id) }
+
+    @Test
+    fun `the neighbours are measured after the first picture and leave the volume alone`() {
+        val (first, second, third) = (1..3).map(::downloadEpisode)
+        val measured = mutableListOf<String>()
+        val viewModel = open(VideoSource.Download(second.uri)) { uri ->
+            measured += uri
+            if (uri == second.uri) -20f else if (uri == third.uri) -30f else null
+        }
+        viewModel.onStart()
+        viewModel.show(second.watchKey)
+        waitUntil("the second episode is loaded") { viewModel.loadedUri == second.uri }
+        assertEquals(listOf(second.uri), measured)
+
+        viewModel.onRenderedFirstFrame()
+        waitUntil("the neighbours are measured") { measured.size == 3 }
+        finishSaving()
+
+        assertEquals(listOf(second.uri, third.uri, first.uri), measured)
+        assertEquals("6 dB louder", 1.995f, viewModel.gain, 0.001f)
+        assertEquals(listOf(null, -20f, -30f), listOf(first, second, third).map(::savedLoudness))
+
+        viewModel.show(third.watchKey)
+        waitUntil("the third episode is loaded") { viewModel.loadedUri == third.uri }
+        assertEquals("16 dB louder", 6.31f, viewModel.gain, 0.01f)
+        assertEquals("nothing is measured twice", 3, measured.size)
+    }
+
+    @Test
+    fun `a measurement that ends after its video was left does not change the volume`() {
+        val (first, second) = (1..2).map(::downloadEpisode)
+        val loudness = CompletableDeferred<Float?>()
+        runBlocking { container.playback.setLoudness(second.id, -14f) }
+        val measured = mutableListOf<String>()
+        val viewModel = open(VideoSource.Download(first.uri)) { uri ->
+            measured += uri
+            loudness.await()
+        }
+        viewModel.show(first.watchKey)
+        waitUntil("the first episode is being measured") { measured.isNotEmpty() }
+
+        viewModel.show(second.watchKey)
+        waitUntil("the second episode is loaded") { viewModel.loadedUri == second.uri }
+        loudness.complete(-30f)
+        waitUntil("the first episode is measured after all") { savedLoudness(first) == -30f }
+
+        assertEquals(1f, viewModel.gain, 0f)
+        assertEquals(listOf(first.uri), measured)
+    }
+
+    @Test
+    fun `leaving the app ends the measuring of a neighbour`() {
+        val (first, second) = (1..2).map(::downloadEpisode)
+        var isMeasuring = false
+        var isCancelled = false
+        val viewModel = open(VideoSource.Download(first.uri)) { uri ->
+            if (uri == first.uri) return@open -20f
+            isMeasuring = true
+            try {
+                CompletableDeferred<Float?>().await()
+            } finally {
+                isCancelled = true
+            }
+        }
+        viewModel.onStart()
+        viewModel.show(first.watchKey)
+        waitUntil("the first episode is loaded") { viewModel.loadedUri == first.uri }
+        viewModel.onRenderedFirstFrame()
+        waitUntil("the second episode is being measured") { isMeasuring }
+
+        viewModel.onStop()
+        waitUntil("the measuring ends") { isCancelled }
+        finishSaving()
+        assertNull(savedLoudness(second))
+    }
+
+    @Test
+    fun `the next video starts without the time of the previous one`() {
+        val (first, second) = (1..2).map(::downloadEpisode)
+        val viewModel = open(first)
+        viewModel.show(first.watchKey)
+        waitUntil("the duration is known", stepMs = 10) { viewModel.player.duration != C.TIME_UNSET }
+        viewModel.slide(0.5f)
+        assertEquals(PlayTime(30_000, 60_000, Slide(0, 30_000)), viewModel.playTime.value)
+        assertTrue(viewModel.playback.value.isSliding)
+
+        viewModel.show(second.watchKey)
+
+        assertEquals(PlayTime(), viewModel.playTime.value)
+        assertFalse(viewModel.playback.value.isSliding)
     }
 
     private companion object {

@@ -32,6 +32,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,7 +67,9 @@ import com.downloader.app.core.SubtitleStyle
 import com.downloader.app.ui.common.TitledSheet
 import com.downloader.app.ui.common.message
 import com.downloader.app.ui.downloads.canRetry
+import kotlin.math.abs
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
@@ -95,6 +99,8 @@ internal fun DramaPlayer(
     onTurn: (landscape: Boolean) -> Unit,
 ) {
     val playback by viewModel.playback.collectAsStateWithLifecycle()
+    // Passed on unread, so only what shows the time follows it.
+    val playTime = viewModel.playTime.collectAsStateWithLifecycle()
     val series by viewModel.series.collectAsStateWithLifecycle()
     val actions = remember(viewModel) {
         DramaActions(
@@ -114,7 +120,7 @@ internal fun DramaPlayer(
         )
     }
     val subtitleStyle by viewModel.subtitleStyle.collectAsStateWithLifecycle()
-    DramaContent(drama, playback, subtitleStyle, series, viewModel.player, actions)
+    DramaContent(drama, playback, playTime, subtitleStyle, series, viewModel.player, actions)
 }
 
 /** One episode per screen. Swiping up or down changes the episode, and so does reaching the end. */
@@ -122,6 +128,7 @@ internal fun DramaPlayer(
 internal fun DramaContent(
     drama: PlayerScreen.Drama,
     playback: Playback,
+    playTime: State<PlayTime>,
     subtitleStyle: SubtitleStyle?,
     series: SeriesInfo,
     player: Player,
@@ -151,15 +158,17 @@ internal fun DramaContent(
     var controls by remember { mutableStateOf(true) }
     var uses by remember { mutableStateOf(0) }
     val isPlaying = playback.wantsToPlay && !playback.ended && !playback.failed
-    val isSliding = playback.slide != null
+    val isSliding = playback.isSliding
     val accessibility = LocalAccessibilityManager.current
     LaunchedEffect(landscape) {
         actions.turn(landscape)
         controls = true
     }
     LaunchedEffect(playback.ended) { if (playback.ended) controls = true }
-    LaunchedEffect(landscape, controls, isPlaying, isSliding, uses, listOpen) {
-        if (landscape && controls && !isSliding && !listOpen && hidesControls(isPlaying, playback, landscape = true)) {
+    val hides = landscape && controls && !isSliding && !listOpen && hidesControls(isPlaying, playback, landscape = true)
+    LaunchedEffect(hides, isPlaying) {
+        // Not a key of the effect: dragging the time line counts many uses, and each would compose the whole player again.
+        if (hides) snapshotFlow { uses }.collectLatest {
             delay(accessibility?.calculateRecommendedTimeoutMillis(CONTROLS_MS, containsControls = true) ?: CONTROLS_MS)
             controls = false
         }
@@ -185,19 +194,29 @@ internal fun DramaContent(
         VerticalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, key = { pages[it].key }) { index ->
             when (val page = pages[index]) {
                 is DramaPage.Watch -> WatchPage(
-                    drama.title, page, playback.takeIf { it.recordId == page.record.id }, subtitleStyle, player, actions, taps,
+                    drama.title, page,
+                    playback.takeIf { it.recordId == page.record.id },
+                    if (playback.recordId == page.record.id) playTime else NOT_PLAYING,
+                    subtitleStyle, player, actions, taps,
                     isFocused = isFocused,
                     landscape = landscape,
                     onToggleFocus = { if (landscape) controls = !controls else isFocused = !isFocused },
                     onOpenList = { listOpen = true },
                     onFullScreen = { wantsLandscape = true }.takeIf { !landscape },
                 )
-                is DramaPage.Gap -> GapPage(
-                    page, series, actions,
-                    poster = poster,
-                    frame = frame,
-                    previous = (pages.getOrNull(index - 1) as? DramaPage.Watch)?.number,
-                )
+                is DramaPage.Gap -> {
+                    // The neighbours of the open page are kept ready outside the screen.
+                    val isVisible by remember(pager, index) {
+                        derivedStateOf { abs(index - pager.currentPage - pager.currentPageOffsetFraction) < 1f }
+                    }
+                    GapPage(
+                        page, series, actions,
+                        poster = poster,
+                        frame = frame,
+                        previous = (pages.getOrNull(index - 1) as? DramaPage.Watch)?.number,
+                        isVisible = isVisible,
+                    )
+                }
             }
         }
         // Pages without a picture have nothing to focus on, so the controls stay.
@@ -233,6 +252,7 @@ internal fun DramaContent(
             visible = controls && isFullScreen,
             title = drama.title,
             playback = playback,
+            playTime = playTime,
             isPlaying = isPlaying,
             showPlay = !taps.isShown && !isSliding,
             onTogglePlay = actions.togglePlay,
@@ -255,6 +275,9 @@ internal fun DramaContent(
 
 private val FOCUS_BUTTON = 48.dp
 
+/** For the pages beside the one that plays. */
+private val NOT_PLAYING: State<PlayTime> = mutableStateOf(PlayTime())
+
 @Composable
 private fun FocusButton(isFocused: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     IconButton(onClick, modifier.size(FOCUS_BUTTON)) {
@@ -274,6 +297,7 @@ private fun WatchPage(
     title: String,
     page: DramaPage.Watch,
     playback: Playback?,
+    playTime: State<PlayTime>,
     subtitleStyle: SubtitleStyle?,
     player: Player,
     actions: DramaActions,
@@ -286,7 +310,7 @@ private fun WatchPage(
 ) {
     val label = page.label
     val isPaused = playback != null && !playback.wantsToPlay
-    var draggedTo by remember { mutableStateOf<Long?>(null) }
+    val draggedTo = remember { mutableStateOf<Long?>(null) }
     val buttonReach = with(LocalDensity.current) { PLAY_BUTTON_REACH.toPx() }
     Box(Modifier.fillMaxSize()) {
         Box(
@@ -321,11 +345,11 @@ private fun WatchPage(
         }
         if (playback?.failed == true) {
             CannotPlay(actions.openInOtherApp, Modifier.align(Alignment.Center))
-        } else if (playback?.slide != null) {
-            SlideLabel(playback.slide, playback.durationMs, Modifier.align(Alignment.Center))
+        } else if (playback?.isSliding == true) {
+            SlideLabel(playTime, Modifier.align(Alignment.Center))
         }
         AnimatedVisibility(
-            isPaused && !landscape && !playback.failed && playback.slide == null && !taps.isShown,
+            isPaused && !landscape && !playback.failed && !playback.isSliding && !taps.isShown,
             Modifier.align(Alignment.Center),
             enter = fadeIn(),
             exit = fadeOut(),
@@ -361,16 +385,9 @@ private fun WatchPage(
                 ) {
                     Text(label, color = Color.White, style = MaterialTheme.typography.bodyLarge)
                     Icon(Icons.Default.KeyboardArrowDown, contentDescription = null, tint = Color.White)
-                    draggedTo?.let {
-                        Text(
-                            "${time(it)} / ${time(playback?.durationMs ?: 0)}",
-                            Modifier.padding(start = 12.dp),
-                            color = Color.White,
-                            style = MaterialTheme.typography.titleMedium,
-                        )
-                    }
+                    DragLabel(playTime, draggedTo)
                 }
-                TimeLine(playback ?: Playback(), actions.seek, Modifier.padding(horizontal = 16.dp), onDrag = { draggedTo = it })
+                TimeLine(playTime, actions.seek, Modifier.padding(horizontal = 16.dp), onDrag = { draggedTo.value = it })
             }
         }
         if (playback != null) SkipOverlay(taps)
@@ -378,18 +395,39 @@ private fun WatchPage(
     }
 }
 
+@Composable
+private fun DragLabel(playTime: State<PlayTime>, draggedTo: State<Long?>) {
+    val text by remember(playTime, draggedTo) {
+        derivedStateOf { draggedTo.value?.let { "${time(it)} / ${time(playTime.value.durationMs)}" } }
+    }
+    Text(
+        text ?: return,
+        Modifier.padding(start = 12.dp),
+        color = Color.White,
+        style = MaterialTheme.typography.titleMedium,
+    )
+}
+
 /** Unknown while the next episode loads, so the screen does not turn back and forth between two wide episodes. */
 internal fun staysLandscape(wanted: Boolean, aspect: Float?): Boolean = wanted && (aspect == null || isWide(aspect))
 
 @Composable
-private fun GapPage(gap: DramaPage.Gap, series: SeriesInfo, actions: DramaActions, poster: Any?, frame: Any?, previous: Int?) {
+private fun GapPage(
+    gap: DramaPage.Gap,
+    series: SeriesInfo,
+    actions: DramaActions,
+    poster: Any?,
+    frame: Any?,
+    previous: Int?,
+    isVisible: Boolean,
+) {
     val record = gap.record
     val lastEpisode = series.lastEpisode
     val stage = waitStage(record, isRequested = series.requested == gap.first)
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         when {
             stage != null -> DownloadWait(
-                gap.first, stage, record?.progress ?: 0, poster, frame, previous,
+                gap.first, stage, record?.progress ?: 0, poster, frame, previous, isVisible,
                 onCancel = record?.takeIf { stage != WaitStage.PREPARING || it.status == DownloadStatus.RUNNING }
                     ?.let { { actions.cancelDownload(it.id) } },
             )

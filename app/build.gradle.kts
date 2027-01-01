@@ -74,7 +74,14 @@ android {
     }
 
     // yt-dlp, Python and FFmpeg are executed from nativeLibraryDir, so they must be extracted on install.
-    packaging { jniLibs { useLegacyPackaging = true } }
+    packaging {
+        jniLibs { useLegacyPackaging = true }
+        // Tables for matching names by sound, and a debugging aid. Nothing here uses them.
+        resources.excludes += listOf("org/apache/commons/codec/language/**", "DebugProbesKt.bin")
+    }
+
+    // The app speaks Indonesian only. English stays as the fallback of the libraries.
+    androidResources { localeFilters += listOf("en", "in") }
 
     testOptions { unitTests { isIncludeAndroidResources = true } }
 

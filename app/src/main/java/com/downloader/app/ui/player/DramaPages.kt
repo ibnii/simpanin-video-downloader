@@ -71,6 +71,15 @@ fun indexInstead(pages: List<DramaPage>, left: DramaPage): Int? {
     return pages.indexOfFirst { it.holds(episode) }.takeIf { it >= 0 }
 }
 
+/** The episodes a swipe may open from the download [id], most likely first: the next one on the phone, then the previous. */
+fun neighbours(pages: List<DramaPage>, id: Long): List<DownloadRecord> {
+    val index = pages.indexOfFirst { it is DramaPage.Watch && it.record.id == id }
+    if (index < 0) return emptyList()
+    val next = pages.drop(index + 1).firstNotNullOfOrNull { it as? DramaPage.Watch }
+    val previous = pages.take(index).asReversed().firstNotNullOfOrNull { it as? DramaPage.Watch }
+    return listOfNotNull(next?.record, previous?.record)
+}
+
 private val DownloadRecord.isWatchable get() = status == DownloadStatus.DONE && media != null
 
 /**

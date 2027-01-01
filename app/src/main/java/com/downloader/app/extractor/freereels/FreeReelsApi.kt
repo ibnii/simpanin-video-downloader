@@ -28,6 +28,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 
 /** [playlistUrl] and [subtitleUrl] are null when the drama does not offer them. */
 internal data class FreeReelsEpisode(
@@ -91,10 +92,14 @@ internal class FreeReelsApi(
     }
 
     suspend fun hasIndonesianDub(playlistUrl: String): Boolean = retryWhenRefused {
-        val playlist = text(Request.Builder().url(playlistUrl).build())
+        val playlist = playlist(playlistUrl).text
         if ("#EXTM3U" !in playlist) throw DownloadException(DownloadError.RATE_LIMITED, "Not a playlist")
         namesIndonesianDub(playlist)
     }
+
+    /** Asks only once, and returns whatever the answer is. */
+    suspend fun playlist(url: String): FetchedPlaylist =
+        fetch(Request.Builder().url(url).build()) { FetchedPlaylist(it.text(), it.request.url) }
 
     private fun requireKey() {
         if (signKey.isEmpty()) throw DownloadException(DownloadError.UNSUPPORTED_LINK, "Built without a FreeReels key")
@@ -137,10 +142,12 @@ internal class FreeReelsApi(
         return parseObject(text(request.build())) ?: throw DownloadException(DownloadError.RATE_LIMITED, "Answer is not JSON")
     }
 
-    private suspend fun text(request: Request): String = withContext(Dispatchers.IO) {
+    private suspend fun text(request: Request): String = fetch(request) { it.text() }
+
+    private suspend fun <T> fetch(request: Request, read: suspend (Response) -> T): T = withContext(Dispatchers.IO) {
         http.newCall(request).await().use { response ->
             if (!response.isSuccessful) throw DownloadException(errorForStatus(response.code), "HTTP ${response.code}")
-            response.text()
+            read(response)
         }
     }
 

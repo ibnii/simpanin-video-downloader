@@ -85,13 +85,11 @@ data class Playback(
     val failed: Boolean = false,
     /** Width over height. */
     val aspect: Float? = null,
-    val positionMs: Long = 0,
-    val durationMs: Long = 0,
     val speed: Float = 1f,
     /** While the screen is held down. */
     val isFast: Boolean = false,
     /** While a finger slides through the video. */
-    val slide: Slide? = null,
+    val isSliding: Boolean = false,
     /** What is being said right now. */
     val subtitle: String? = null,
     /** Whether this video has subtitles that can be shown. */
@@ -101,6 +99,16 @@ data class Playback(
     /** The state for another video, or for a page without one. What the user chose for all videos stays. */
     fun forNext(recordId: Long? = null) =
         Playback(recordId, wantsToPlay = recordId != null, speed = speed, subtitlesOn = subtitlesOn)
+}
+
+/** Where the loaded video is. Apart from [Playback], because it changes several times a second. */
+data class PlayTime(
+    val positionMs: Long = 0,
+    val durationMs: Long = 0,
+    /** Only while [Playback.isSliding]. */
+    val slide: Slide? = null,
+) {
+    val fraction: Float get() = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
 }
 
 /** What is known about the missing episodes of the open drama. */
@@ -120,7 +128,12 @@ data class DramaEpisode(val platform: Platform, val folder: String, val number: 
 const val OUTSIDE_ID = -1L
 
 @OptIn(UnstableApi::class)
-class PlayerViewModel(context: Context, private val container: AppContainer, source: VideoSource) : ViewModel(), Player.Listener {
+class PlayerViewModel(
+    context: Context,
+    private val container: AppContainer,
+    source: VideoSource,
+    measure: suspend (uri: String) -> Float? = { readLoudness(context.applicationContext, it.toUri()) },
+) : ViewModel(), Player.Listener {
     private val appContext = context.applicationContext
     private val volume = BoostProcessor()
 
@@ -137,6 +150,9 @@ class PlayerViewModel(context: Context, private val container: AppContainer, sou
 
     private val _playback = MutableStateFlow(Playback())
     val playback: StateFlow<Playback> = _playback.asStateFlow()
+
+    private val _playTime = MutableStateFlow(PlayTime())
+    val playTime: StateFlow<PlayTime> = _playTime.asStateFlow()
 
     private val _series = MutableStateFlow(SeriesInfo())
     val series: StateFlow<SeriesInfo> = _series.asStateFlow()
@@ -164,8 +180,12 @@ class PlayerViewModel(context: Context, private val container: AppContainer, sou
     private val positions = mutableMapOf<Long, Long>()
     private val watched = mutableSetOf<DramaEpisode>()
 
-    /** Decibels per download, so a video that is opened again needs no measuring. */
-    private val boosts = mutableMapOf<Long, Float>()
+    private val loudness = LoudnessKeeper(
+        viewModelScope,
+        measure,
+        load = container.playback::loudness,
+        save = { id, lufs -> container.scope.launch { container.playback.setLoudness(id, lufs) } },
+    )
 
     init {
         player.addListener(this)
@@ -199,42 +219,37 @@ class PlayerViewModel(context: Context, private val container: AppContainer, sou
 
     private suspend fun open(uri: String) {
         // Also those without a file: it may come back from the trash, and then continues where it was.
-        val records = container.downloads.observeAll().first()
+        val records = container.downloads.getAll()
         container.scope.launch { container.playback.keepOnly(records.mapTo(mutableSetOf()) { it.id }) }
         val record = records.firstOrNull { it.media?.uri == uri } ?: return showMissing()
         val folder = record.spec.folder?.trim()?.takeIf { it.isNotEmpty() && record.spec.platform.hasEpisodes }
-        if (folder != null) {
-            // The place the player returns to after Android stopped the app counts only the pages of files that exist.
-            records.filter { it.spec.platform == record.spec.platform && it.spec.folder?.trim() == folder }
-                .forEach { container.library.isGone(it) }
+        if (folder == null) {
+            if (container.library.isGone(record)) return showMissing()
+            _screen.value = PlayerScreen.Video(record.spec.title, uri)
+            play(record)
+            return
         }
-        val isGone = container.library.isGone(record)
-        when {
-            folder == null && isGone -> showMissing()
-            folder == null -> {
-                _screen.value = PlayerScreen.Video(record.spec.title, uri)
-                play(record)
+        // The place the player returns to after Android stopped the app counts only the pages of files that exist.
+        container.library.check(records.filter { it.spec.platform == record.spec.platform && it.spec.folder?.trim() == folder })
+        // The opened file may be an older copy of an episode that was downloaded twice.
+        val number = extractEpisodeNumber(record.spec)
+        var startKey: String? = null
+        container.library.records
+            .map { buildDramaPages(it, record.spec.platform, folder) }
+            .distinctUntilChanged()
+            .flowOn(Dispatchers.Default)
+            .collect { pages ->
+                // Only the first pages decide where to start. An open drama keeps its own place.
+                val key = startKey ?: pageToOpen(pages, record.id, number)?.key
+                startKey = key
+                if (pages.isEmpty() || key == null) {
+                    showMissing()
+                } else {
+                    _screen.value = PlayerScreen.Drama(record.spec.platform, folder, pages, key)
+                    // The next episode may just have been downloaded.
+                    measureNeighbours()
+                }
             }
-            else -> {
-                // The opened file may be an older copy of an episode that was downloaded twice.
-                val number = extractEpisodeNumber(record.spec)
-                var startKey: String? = null
-                container.library.records
-                    .map { buildDramaPages(it, record.spec.platform, folder) }
-                    .distinctUntilChanged()
-                    .flowOn(Dispatchers.Default)
-                    .collect { pages ->
-                        // Only the first pages decide where to start. An open drama keeps its own place.
-                        val key = startKey ?: pageToOpen(pages, record.id, number)?.key
-                        startKey = key
-                        if (pages.isEmpty() || key == null) {
-                            showMissing()
-                        } else {
-                            _screen.value = PlayerScreen.Drama(record.spec.platform, folder, pages, key)
-                        }
-                    }
-            }
-        }
     }
 
     private fun showMissing() {
@@ -247,6 +262,7 @@ class PlayerViewModel(context: Context, private val container: AppContainer, sou
         leave()
         player.stop()
         player.clearMediaItems()
+        _playTime.value = PlayTime()
         _playback.update { it.forNext() }
     }
 
@@ -277,11 +293,15 @@ class PlayerViewModel(context: Context, private val container: AppContainer, sou
     }
 
     private fun play(record: DownloadRecord) {
-        val media = record.media ?: return
+        clipOf(record)?.let(::play)
+    }
+
+    private fun clipOf(record: DownloadRecord): Clip? {
+        val media = record.media ?: return null
         val folder = record.spec.folder?.trim()?.takeIf { it.isNotEmpty() }
         val number = extractEpisodeNumber(record.spec)
         val episode = if (folder != null && number != null) DramaEpisode(record.spec.platform, folder, number) else null
-        play(Clip(record.id, media.uri, media.mimeType, episode))
+        return Clip(record.id, media.uri, media.mimeType, episode)
     }
 
     private fun play(clip: Clip) {
@@ -290,13 +310,16 @@ class PlayerViewModel(context: Context, private val container: AppContainer, sou
         // Otherwise the previous video would report its own position for this one.
         player.stop()
         player.clearMediaItems()
+        // First, so the new video is never shown at the time of the previous one.
+        _playTime.value = PlayTime()
         _playback.update { it.forNext(clip.id) }
         loading = viewModelScope.launch {
-            volume.setBoost(boosts[clip.id] ?: 0f)
-            val measuring = if (clip.id in boosts) null else launch { measureVolume(clip) }
+            volume.setBoost(0f)
+            // Ends with this job when the video is left, so only the open video ever sets the volume.
+            val boosting = launch { volume.setBoost(boostDb(loudness.of(clip))) }
             // Before loading, because the player prepares the first second of sound right away.
             // Rather a short wait than sound that swells at the start, but never a long one.
-            withTimeoutOrNull(MEASURE_WAIT_MS) { measuring?.join() }
+            withTimeoutOrNull(MEASURE_WAIT_MS) { boosting.join() }
             val start = if (clip.id == OUTSIDE_ID) 0 else positions[clip.id] ?: container.playback.position(clip.id)
             player.setMediaItem(MediaItem.fromUri(clip.uri), start)
             player.prepare()
@@ -304,10 +327,13 @@ class PlayerViewModel(context: Context, private val container: AppContainer, sou
         }
     }
 
-    private suspend fun measureVolume(clip: Clip) {
-        val boost = boostDb(readLoudness(appContext, clip.uri.toUri()))
-        boosts[clip.id] = boost
-        volume.setBoost(boost)
+    /** Ahead of a swipe, which then does not have to wait for it. */
+    private fun measureNeighbours() {
+        val drama = _screen.value as? PlayerScreen.Drama ?: return
+        val clip = current ?: return
+        // Until its first picture, the open video needs the phone for itself.
+        if (!isStarted || !_playback.value.hasPicture) return
+        loudness.measureAhead(neighbours(drama.pages, clip.id).mapNotNull(::clipOf))
     }
 
     private fun leave() {
@@ -330,7 +356,7 @@ class PlayerViewModel(context: Context, private val container: AppContainer, sou
         // Not loaded yet, so the player does not know where it is.
         if (duration == C.TIME_UNSET || _playback.value.recordId != id || player.currentMediaItem == null) return
         // A swipe may only look at the ending.
-        if (_playback.value.slide == null && WatchProgress(player.currentPosition, duration).isNearEnd) rememberWatched(clip)
+        if (!_playback.value.isSliding && WatchProgress(player.currentPosition, duration).isNearEnd) rememberWatched(clip)
         val position = if (player.playbackState == Player.STATE_ENDED) 0 else positionToKeep(player.currentPosition, duration)
         if (positions.put(id, position) == position) return
         container.scope.launch { container.playback.setPosition(id, position, duration) }
@@ -353,7 +379,7 @@ class PlayerViewModel(context: Context, private val container: AppContainer, sou
         }
     }
 
-    private fun updatePosition() = _playback.update {
+    private fun updatePosition() = _playTime.update {
         it.copy(positionMs = player.currentPosition, durationMs = player.duration.coerceAtLeast(0))
     }
 
@@ -381,20 +407,22 @@ class PlayerViewModel(context: Context, private val container: AppContainer, sou
     fun slide(fraction: Float) {
         val duration = player.duration
         if (duration == C.TIME_UNSET || _playback.value.failed) return
-        val from = _playback.value.slide?.fromMs ?: player.currentPosition
+        val from = _playTime.value.slide?.fromMs ?: player.currentPosition
         val target = slideTarget(from, fraction, duration)
         // Holds the video without pausing it, so it goes on by itself afterwards if it was playing.
         player.isScrubbingModeEnabled = true
-        _playback.update { it.copy(slide = Slide(from, target)) }
+        _playTime.update { it.copy(slide = Slide(from, target)) }
+        _playback.update { it.copy(isSliding = true) }
         seekTo(target)
     }
 
     /** A swipe that the system took over, such as the back gesture, leaves the video where it was. */
     fun endSlide(isCancelled: Boolean) {
-        val slide = _playback.value.slide ?: return
+        val slide = _playTime.value.slide ?: return
         if (isCancelled) seekTo(slide.fromMs)
         player.isScrubbingModeEnabled = false
-        _playback.update { it.copy(slide = null) }
+        _playback.update { it.copy(isSliding = false) }
+        _playTime.update { it.copy(slide = null) }
     }
 
     fun setSpeed(speed: Float) {
@@ -424,10 +452,12 @@ class PlayerViewModel(context: Context, private val container: AppContainer, sou
         isStarted = true
         if (resumeOnStart) player.play()
         resumeOnStart = false
+        measureNeighbours()
     }
 
     fun onStop() {
         isStarted = false
+        loudness.stopAhead(current)
         resumeOnStart = player.playWhenReady && player.playbackState != Player.STATE_ENDED
         player.pause()
         savePosition()
@@ -485,7 +515,7 @@ class PlayerViewModel(context: Context, private val container: AppContainer, sou
     }
 
     private suspend fun downloadsOf(drama: PlayerScreen.Drama): Map<Int, DownloadRecord> {
-        val records = container.library.records.first()
+        val records = container.library.current()
         return withContext(Dispatchers.Default) { newestByEpisode(records, drama.platform, drama.title) }
     }
 
@@ -591,7 +621,10 @@ class PlayerViewModel(context: Context, private val container: AppContainer, sou
         _playback.update { it.copy(hasSubtitles = hasSubtitles) }
     }
 
-    override fun onRenderedFirstFrame() = _playback.update { it.copy(hasPicture = true) }
+    override fun onRenderedFirstFrame() {
+        _playback.update { it.copy(hasPicture = true) }
+        measureNeighbours()
+    }
 
     override fun onPlayerError(error: PlaybackException) {
         val clip = current ?: return

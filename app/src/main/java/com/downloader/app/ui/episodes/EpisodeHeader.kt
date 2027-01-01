@@ -22,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
@@ -32,6 +33,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -40,8 +43,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
 import com.downloader.app.core.MediaKind
 import com.downloader.app.ui.common.MediaThumbnail
+import kotlin.math.roundToInt
 
 /** Draws behind the status bar, so the screen around it must not add that space itself. */
 @Composable
@@ -75,16 +80,17 @@ internal fun PosterHeader(
     action: @Composable () -> Unit = {},
 ) {
     if (lightStatusBarIcons) LightStatusBarIcons()
+    val backdrop = backdropOf(cover, coverWidth)
     Box(modifier.fillMaxWidth().clipToBounds().background(Backdrop)) {
         AsyncImage(
-            model = cover,
+            model = backdrop,
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = Modifier.matchParentSize().blur(24.dp),
             onError = { onCoverMissing() },
         )
-        // Before Android 12 there is no blur, so a darker cover keeps the sharp picture behind the text quiet.
-        val shade = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) 0.5f to 0.8f else 0.7f to 0.88f
+        // Without blur, a darker cover keeps the sharp picture behind the text quiet.
+        val shade = if (canBlur) 0.5f to 0.8f else 0.7f to 0.88f
         Box(
             Modifier.matchParentSize().background(
                 Brush.verticalGradient(listOf(Backdrop.copy(alpha = shade.first), Backdrop.copy(alpha = shade.second))),
@@ -107,7 +113,7 @@ internal fun PosterHeader(
                     kind = MediaKind.VIDEO,
                     modifier = Modifier
                         .width(coverWidth)
-                        .aspectRatio(3f / 4f)
+                        .aspectRatio(COVER_RATIO)
                         .shadow(8.dp, MaterialTheme.shapes.medium)
                         .clip(MaterialTheme.shapes.medium),
                 )
@@ -125,6 +131,17 @@ internal fun PosterHeader(
                 }
             }
         }
+    }
+}
+
+/** Blurred, the cover needs no more detail than the sharp one in front of it, and both can use the same picture in memory. */
+@Composable
+private fun backdropOf(cover: Any?, coverWidth: Dp): Any? {
+    if (!canBlur) return cover
+    val context = LocalContext.current
+    val width = with(LocalDensity.current) { coverWidth.roundToPx() }
+    return remember(context, cover, width) {
+        ImageRequest.Builder(context).data(cover).size(width, (width / COVER_RATIO).roundToInt()).build()
     }
 }
 
@@ -166,7 +183,11 @@ private fun LightStatusBarIcons() {
     }
 }
 
+/** Since Android 12. */
+private val canBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+
 private val Backdrop = Color(0xFF0D1117)
 private val OnBackdropMuted = Color(0xFFDCE3EA)
+private const val COVER_RATIO = 3f / 4f
 private const val POSTER_MIN_HEIGHT_DP = 640
 private const val POSTER_MAX_WIDTH_DP = 640

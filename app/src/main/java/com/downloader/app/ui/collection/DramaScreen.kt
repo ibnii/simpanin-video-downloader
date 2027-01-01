@@ -101,6 +101,7 @@ internal fun DramaContent(
     val seen = watch.history.of(drama.platform, drama.folder)
     val last = seen.last
     val items = remember(drama, seen) { dramaItems(drama.episodes, seen) }
+    val isMixed = remember(drama) { drama.isMixed }
     val list = rememberLazyListState()
     val hasPoster = fitsPoster()
     // The poster takes the way back along as soon as it scrolls, so the bar must not wait for the title.
@@ -120,10 +121,12 @@ internal fun DramaContent(
     val haptic = LocalHapticFeedback.current
     var selectedIds by rememberSaveable(stateSaver = IdsSaver) { mutableStateOf(emptySet()) }
     // Episodes can disappear or start moving while they are selected.
-    val selectable = drama.episodes.filter { it.id !in movingIds }
-    val chosen = selectable.filter { it.id in selectedIds }
+    val chosen = remember(drama, movingIds, selectedIds) { drama.episodes.filter { it.id in selectedIds && it.id !in movingIds } }
     val isSelecting = chosen.isNotEmpty()
-    val order = items.filterIsInstance<DramaItem.Episode>().map { it.record.id }.filter { id -> selectable.any { it.id == id } }
+    val order = remember(items, movingIds) {
+        items.filterIsInstance<DramaItem.Episode>().map { it.record.id }.filter { it !in movingIds }
+    }
+    val rowIds = remember(order) { order.associateBy<Long, Any> { episodeKey(it) } }
     var beforeDrag by remember { mutableStateOf(emptySet<Long>()) }
     var dragFrom by remember { mutableStateOf(0L) }
     fun startSelecting(id: Long) {
@@ -141,7 +144,7 @@ internal fun DramaContent(
                 state = list,
                 modifier = Modifier.dragToSelect(
                     list,
-                    ids = order.associateBy { episodeKey(it) },
+                    ids = rowIds,
                     topEdge = 128.dp,
                     bottomEdge = LocalBottomBarSpace.current + 128.dp,
                     onStart = { id -> startSelecting(id); true },
@@ -155,7 +158,7 @@ internal fun DramaContent(
                 ),
                 contentPadding = PaddingValues(bottom = LocalBottomBarSpace.current + if (isSelecting) 88.dp else 16.dp),
             ) {
-                item(key = HEADER) {
+                item(key = HEADER, contentType = HEADER) {
                     if (hasPoster) {
                         PosterHeader(
                             title = drama.title,
@@ -177,19 +180,19 @@ internal fun DramaContent(
                         )
                     }
                 }
-                item(key = "actions") {
+                item(key = "actions", contentType = "actions") {
                     // How many episodes there are is only known after reading the link again.
                     val canAdd = drama.episodes.any { extractEpisodeNumber(it.spec) != null }
                     DramaButtons(next, play, onAdd = { actions.openLink(drama.link) }.takeIf { canAdd })
                 }
-                items(items, key = { it.key }) { item ->
+                items(items, key = { it.key }, contentType = { it::class }) { item ->
                     when (item) {
                         is DramaItem.Episode -> EpisodeRow(
                             item = item,
                             // What is left of a watched episode is only its ending, unless it is being watched again.
                             progress = watch.progress[item.record.id]
                                 ?.takeIf { item.isCurrent && !(item.isWatched && it.isNearEnd) },
-                            showPlace = drama.isMixed,
+                            showPlace = isMixed,
                             isMoving = item.record.id in movingIds,
                             isSelected = (item.record.id in selectedIds).takeIf { isSelecting },
                             onSelect = { on ->

@@ -47,6 +47,7 @@ import com.downloader.app.core.ResolvedMedia
 import com.downloader.app.core.ThemeMode
 import com.downloader.app.download.LinkState
 import com.downloader.app.download.PendingLink
+import com.downloader.app.ui.collection.CollectionEntry
 import com.downloader.app.ui.common.DownloaderTheme
 import com.downloader.app.ui.common.ScreenTitle
 import com.downloader.app.ui.common.SectionTitle
@@ -82,6 +83,8 @@ internal fun HomeContent(
     val grid = rememberLazyGridState()
     var dockHeight by remember { mutableIntStateOf(0) }
     val newest = pending.firstOrNull()?.id
+    // Every percent brings new but equal entries, which alone would draw all tiles again.
+    val saved = remember(overview?.recent) { overview?.recent.orEmpty() }
     // The answer to pasting appears at the top.
     LaunchedEffect(newest, state.isTyping) { if (newest != null || state.isTyping) grid.animateScrollToItem(0) }
 
@@ -117,7 +120,7 @@ internal fun HomeContent(
             if (overview != null && overview.isEmpty && pending.isEmpty()) {
                 wide("start") { GettingStarted(Modifier.padding(16.dp)) }
             }
-            recent(overview ?: HomeOverview(), actions)
+            recent(saved, actions)
         }
         PasteDock(
             actions.onPaste,
@@ -126,8 +129,8 @@ internal fun HomeContent(
     }
 }
 
-private fun LazyGridScope.wide(key: String, content: @Composable () -> Unit) =
-    item(key = key, span = { GridItemSpan(maxLineSpan) }) { Box(Modifier.edgeToEdge()) { content() } }
+private fun LazyGridScope.wide(key: String, contentType: String = key, content: @Composable () -> Unit) =
+    item(key = key, span = { GridItemSpan(maxLineSpan) }, contentType = contentType) { Box(Modifier.edgeToEdge()) { content() } }
 
 /** Undoes the side padding that the grid keeps for the tiles, so rows and their ripple reach the screen edge. */
 private fun Modifier.edgeToEdge() = layout { measurable, constraints ->
@@ -145,7 +148,7 @@ private fun LazyGridScope.queue(
     if (pending.isEmpty() && overview.running.isEmpty() && overview.failed.isEmpty()) return
     wide("queue") { SectionTitle("Antrean", actionLabel = "Riwayat", onAction = actions.onOpenDownloads) }
     pending.forEach { item ->
-        wide("link:${item.id}") {
+        wide("link:${item.id}", "link") {
             PendingRow(
                 item,
                 onChoose = { actions.onChoose(item.id) },
@@ -155,12 +158,12 @@ private fun LazyGridScope.queue(
         }
     }
     overview.running.forEach { item ->
-        wide(item.key) {
+        wide(item.key, "running") {
             RunningRow(item, videos.currentQuality(item), actions.onOpenDownloads, actions.onChangeQuality, actions.onCancel)
         }
     }
     overview.failed.forEach { item ->
-        wide(item.key) { FailedRow(item, actions.onOpenDownloads, actions.onRetry, actions.onDelete) }
+        wide(item.key, "failed") { FailedRow(item, actions.onOpenDownloads, actions.onRetry, actions.onDelete) }
     }
     if (overview.hiddenCount > 0) {
         wide("more") {
@@ -171,8 +174,8 @@ private fun LazyGridScope.queue(
     }
 }
 
-private fun LazyGridScope.recent(overview: HomeOverview, actions: HomeActions) {
-    if (overview.recent.isEmpty()) return
+private fun LazyGridScope.recent(entries: List<CollectionEntry>, actions: HomeActions) {
+    if (entries.isEmpty()) return
     wide("recent") {
         SectionTitle(
             "Terakhir disimpan",
@@ -181,7 +184,7 @@ private fun LazyGridScope.recent(overview: HomeOverview, actions: HomeActions) {
             onAction = { actions.onOpenCollection(null) },
         )
     }
-    items(overview.recent, key = { it.key }) { entry ->
+    items(entries, key = { it.key }, contentType = { "tile" }) { entry ->
         RecentTile(entry, { actions.onOpenCollection(entry.platform) }, Modifier.padding(start = 8.dp, end = 8.dp, bottom = 12.dp))
     }
 }

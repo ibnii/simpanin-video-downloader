@@ -142,4 +142,21 @@ class DramaPagesTest {
         assertEquals(30_000, positionToKeep(30_000, 60_000))
         assertEquals(0, positionToKeep(58_000, 60_000))
     }
+
+    private fun neighboursOf(id: Long, vararg records: DownloadRecord) =
+        neighbours(buildDramaPages(records.toList(), Platform.PINEDRAMA, "Drama"), id).map { it.id }
+
+    @Test
+    fun `the next episode is the first neighbour, then the previous one`() {
+        assertEquals(listOf(3L, 1L), neighboursOf(2, episode(1), episode(2), episode(3), episode(4)))
+        assertEquals(listOf(2L), neighboursOf(1, episode(1), episode(2)))
+        assertEquals(listOf(1L), neighboursOf(2, episode(1), episode(2)))
+    }
+
+    @Test
+    fun `neighbours are found across missing episodes`() =
+        assertEquals(listOf(9L, 1L), neighboursOf(5, episode(1), episode(4, DownloadStatus.RUNNING), episode(5), episode(9)))
+
+    @Test
+    fun `an episode without a page has no neighbours`() = assertEquals(emptyList<Long>(), neighboursOf(7, episode(1), episode(2)))
 }

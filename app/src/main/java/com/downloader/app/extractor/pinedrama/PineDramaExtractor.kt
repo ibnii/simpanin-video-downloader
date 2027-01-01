@@ -8,7 +8,7 @@ import com.downloader.app.core.MediaExtractor
 import com.downloader.app.core.ParsedLink
 import com.downloader.app.core.Platform
 import com.downloader.app.core.ResolvedMedia
-import com.downloader.app.extractor.downloadTo
+import com.downloader.app.extractor.continueDownloadTo
 import com.downloader.app.extractor.retryDownloadWhenRefused
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -62,7 +62,7 @@ class PineDramaExtractor(private val http: OkHttpClient, private val preferredHe
         var failure: DownloadException? = null
         for (url in urls) {
             try {
-                return http.downloadTo(url, PINEDRAMA_USER_AGENT, onProgress) { target }
+                return http.continueDownloadTo(target, url, PINEDRAMA_USER_AGENT, onProgress)
             } catch (e: DownloadException) {
                 if (e.error == DownloadError.STORAGE_FULL) throw e
                 // A refusal may be over in a moment, so it says more than what went wrong elsewhere.

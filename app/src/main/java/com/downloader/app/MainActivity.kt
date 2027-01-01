@@ -31,7 +31,7 @@ class MainActivity : ComponentActivity() {
         val container = (application as DownloaderApp).container
         if (savedInstanceState == null) container.prepareEngine()
         setContent {
-            val loaded by container.settings.settings.collectAsStateWithLifecycle(null)
+            val loaded by container.loadedSettings.collectAsStateWithLifecycle()
             val settings = loaded ?: return@setContent
             settingsLoaded = true
             val dark = settings.theme == ThemeMode.DARK || (settings.theme == ThemeMode.SYSTEM && isSystemInDarkTheme())

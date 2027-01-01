@@ -17,9 +17,10 @@ import com.downloader.app.core.SubtitleColor
 import com.downloader.app.core.SubtitleFont
 import com.downloader.app.core.SubtitleStyle
 import com.downloader.app.core.ThemeMode
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.retryWhen
 import java.io.IOException
 
 private val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(
@@ -34,11 +35,13 @@ class DataStoreSettingsRepository internal constructor(
     constructor(context: Context) : this(context.applicationContext.settingsDataStore)
 
     override val settings: Flow<AppSettings> = dataStore.data
-        .catch { cause ->
-            if (cause is IOException) {
-                emit(emptyPreferences())
-            } else {
-                throw cause
+        .retryWhen { cause, _ ->
+            // The defaults for now. Whoever keeps watching gets the saved settings once they can be read.
+            (cause is IOException).also { isPassing ->
+                if (isPassing) {
+                    emit(emptyPreferences())
+                    delay(RETRY_MS)
+                }
             }
         }
         .map { preferences -> preferences.toAppSettings() }
@@ -175,6 +178,7 @@ class DataStoreSettingsRepository internal constructor(
 
     private companion object {
         val DEFAULT_SETTINGS = AppSettings()
+        const val RETRY_MS = 1_000L
 
         /** Presets are saved by name, so their exact colour can still change. Others are saved as #RRGGBB. */
         val COLOR_NAMES = with(SubtitleColor) {

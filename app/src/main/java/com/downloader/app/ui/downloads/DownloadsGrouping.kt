@@ -111,18 +111,8 @@ fun dayLabel(time: Long, today: LocalDate = LocalDate.now(), zone: ZoneId = Zone
     }
 }
 
-private val EPISODE_MARKER_REGEX = Regex("""(?i)\b(?:episode|ep\.?|e)\s*0*(\d+)\b""")
-private val NUMBER_REGEX = Regex("""(\d+)""")
-
-/**
- * Extracts an episode number from a download spec, preferring explicit markers (E/Ep/Episode)
- * before falling back to the last number in the file name or title.
- */
-fun extractEpisodeNumber(spec: DownloadSpec): Int? =
-    EPISODE_MARKER_REGEX.findAll(spec.fileName).lastOrNull()?.groupValues?.get(1)?.toIntOrNull()
-        ?: EPISODE_MARKER_REGEX.findAll(spec.title).lastOrNull()?.groupValues?.get(1)?.toIntOrNull()
-        ?: NUMBER_REGEX.findAll(spec.fileName).lastOrNull()?.groupValues?.get(1)?.toIntOrNull()
-        ?: NUMBER_REGEX.findAll(spec.title).lastOrNull()?.groupValues?.get(1)?.toIntOrNull()
+/** Null for a file whose name carries no number. */
+fun extractEpisodeNumber(spec: DownloadSpec): Int? = spec.episodeNumber
 
 /** Short name inside a drama group, whose row already shows the drama title. */
 fun episodeLabel(spec: DownloadSpec): String = extractEpisodeNumber(spec)?.let { "Episode $it" } ?: spec.title

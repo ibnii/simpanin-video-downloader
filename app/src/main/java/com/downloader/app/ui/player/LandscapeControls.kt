@@ -28,10 +28,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -58,6 +59,7 @@ internal fun LandscapeControls(
     visible: Boolean,
     title: String,
     playback: Playback,
+    playTime: State<PlayTime>,
     isPlaying: Boolean,
     /** The labels of a swipe or a series of taps take the place of the middle button. */
     showPlay: Boolean,
@@ -71,7 +73,7 @@ internal fun LandscapeControls(
     speed: @Composable () -> Unit = {},
 ) {
     AnimatedVisibility(visible, Modifier.fillMaxSize(), enter = fadeIn(tween(FADE_MS)), exit = fadeOut(tween(FADE_MS))) {
-        var draggedTo by remember { mutableStateOf<Long?>(null) }
+        val draggedTo = remember { mutableStateOf<Long?>(null) }
         Box(Modifier.fillMaxSize().background(SHADE)) {
             Row(
                 // The icons are smaller than their buttons, so the buttons reach into the margin.
@@ -98,13 +100,13 @@ internal fun LandscapeControls(
                     PlayButtonFace(isPlaying, isEnded = playback.ended, size = BUTTON, iconSize = 41.dp)
                 }
             }
-            Times(draggedTo ?: playback.positionMs, playback.durationMs)
+            Times(playTime, draggedTo)
             TimeLine(
-                playback, onSeek,
+                playTime, onSeek,
                 // The line starts half a thumb inside the slider.
                 Modifier.align(Alignment.BottomCenter).sideMargin(MARGIN - 10.dp).padding(bottom = 39.dp),
                 onDrag = {
-                    draggedTo = it
+                    draggedTo.value = it
                     onUse()
                 },
             )
@@ -114,14 +116,18 @@ internal fun LandscapeControls(
 }
 
 @Composable
-private fun BoxScope.Times(positionMs: Long, durationMs: Long) = Text(
-    buildAnnotatedString {
-        withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(clock(positionMs)) }
-        withStyle(SpanStyle(color = Color.White.copy(alpha = 0.75f))) { append("  /  ${clock(durationMs)}") }
-    },
-    Modifier.align(Alignment.BottomStart).sideMargin(MARGIN).padding(bottom = 71.dp),
-    style = TextStyle(Color.White, fontSize = 14.sp, lineHeight = 20.sp, fontFeatureSettings = "tnum"),
-)
+private fun BoxScope.Times(playTime: State<PlayTime>, draggedTo: State<Long?>) {
+    val position by remember(playTime, draggedTo) { derivedStateOf { clock(draggedTo.value ?: playTime.value.positionMs) } }
+    val duration by remember(playTime) { derivedStateOf { clock(playTime.value.durationMs) } }
+    Text(
+        buildAnnotatedString {
+            withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(position) }
+            withStyle(SpanStyle(color = Color.White.copy(alpha = 0.75f))) { append("  /  $duration") }
+        },
+        Modifier.align(Alignment.BottomStart).sideMargin(MARGIN).padding(bottom = 71.dp),
+        style = TextStyle(Color.White, fontSize = 14.sp, lineHeight = 20.sp, fontFeatureSettings = "tnum"),
+    )
+}
 
 @Composable
 private fun EpisodePill(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {

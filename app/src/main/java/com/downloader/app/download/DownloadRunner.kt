@@ -23,9 +23,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -56,7 +54,7 @@ class DownloadRunner(
 
     /** Deletes what a previous process left behind, except for downloads that continue by themselves. */
     suspend fun deleteLeftovers() {
-        val continuing = repository.observeAll().first()
+        val continuing = repository.getAll()
             .filter { it.status == DownloadStatus.QUEUED || it.status == DownloadStatus.RUNNING }
             .map { folderOf(it.id) }
             .toSet()
@@ -80,9 +78,7 @@ class DownloadRunner(
     }
 
     private suspend fun CoroutineScope.downloadAll(platforms: Set<Platform>, parallelism: Int) {
-        val isQueued = repository.observeAll()
-            .map { all -> all.any { it.status == DownloadStatus.QUEUED && it.spec.platform in platforms } }
-            .distinctUntilChanged()
+        fun List<DownloadRecord>.haveQueued() = any { it.status == DownloadStatus.QUEUED && it.spec.platform in platforms }
         val running = MutableStateFlow(0)
         while (true) {
             running.first { it < parallelism }
@@ -93,7 +89,9 @@ class DownloadRunner(
             } else if (running.value == 0) {
                 break
             } else {
-                combine(isQueued, running) { queued, count -> queued || count == 0 }.first { it }
+                // The list may still show the download that was just claimed, so a waiting one is looked up again.
+                combine(repository.observeAll(), running) { all, count -> all.haveQueued() to count }
+                    .first { (isQueued, count) -> count == 0 || isQueued && repository.getAll().haveQueued() }
             }
         }
     }

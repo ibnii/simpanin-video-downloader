@@ -1,5 +1,7 @@
 package com.downloader.app.data
 
+import android.database.SQLException
+import android.util.Log
 import androidx.room.withTransaction
 import com.downloader.app.core.DownloadError
 import com.downloader.app.core.DownloadRecord
@@ -7,18 +9,43 @@ import com.downloader.app.core.DownloadRepository
 import com.downloader.app.core.DownloadSpec
 import com.downloader.app.core.Platform
 import com.downloader.app.core.StoredMedia
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.retryWhen
+import kotlinx.coroutines.flow.shareIn
 
+/** With [sharingScope], everyone who observes the downloads shares one reading of the table instead of each doing their own. */
 class RoomDownloadRepository(
     private val database: AppDatabase,
+    sharingScope: CoroutineScope? = null,
 ) : DownloadRepository {
 
     private val dao = database.downloadDao()
     private val runningProgress = RunningProgress()
 
+    private val stored: Flow<List<DownloadRecord>> = dao.observeAll()
+        .map { entities -> entities.map(DownloadEntity::toRecord) }
+        .let { records -> if (sharingScope == null) records else records.sharedIn(sharingScope) }
+
+    private fun Flow<List<DownloadRecord>>.sharedIn(scope: CoroutineScope) = this
+        // An error would end the reading for everyone, and nobody could start it again.
+        .retryWhen { error, _ ->
+            (error is SQLException).also { isPassing ->
+                if (isPassing) {
+                    Log.w("RoomDownloadRepository", "Could not read the downloads", error)
+                    delay(RETRY_MS)
+                }
+            }
+        }
+        .shareIn(scope, SharingStarted.WhileSubscribed(KEEP_MS, replayExpirationMillis = 0), replay = 1)
+
     override fun observeAll(): Flow<List<DownloadRecord>> =
-        runningProgress.applyTo(dao.observeAll().map { entities -> entities.map(DownloadEntity::toRecord) })
+        runningProgress.applyTo(stored)
+
+    override suspend fun getAll(): List<DownloadRecord> = dao.getAll().map { runningProgress.applyTo(it.toRecord()) }
 
     override suspend fun get(id: Long): DownloadRecord? =
         dao.getById(id)?.toRecord()?.let { runningProgress.applyTo(it) }
@@ -120,5 +147,9 @@ class RoomDownloadRepository(
     private companion object {
         // Stay below SQLite's 999 bind parameter limit on older Android builds.
         const val MAX_SQL_IDS = 900
+        const val RETRY_MS = 1_000L
+
+        /** Survives a rotation and the change from one screen to the next. */
+        const val KEEP_MS = 5_000L
     }
 }

@@ -13,12 +13,15 @@ import com.yausername.youtubedl_android.YoutubeDLException
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -55,6 +58,7 @@ class YtDlpEngine(
     /** One check at a time. Links wait for it only as long as yt-dlp was never updated. */
     private val updateLock = Mutex()
     private var running = 0
+    private var warmUp: Job? = null
     private var initialized = false
 
     /** Checked, and waiting until no download uses the current program. */
@@ -68,6 +72,30 @@ class YtDlpEngine(
     suspend fun prepare() {
         lock.withLock { initialize() }
         if (isCheckDue() && (!hasUpdated() || mayUpdateByItself())) updateLock.withLock { if (isCheckDue()) fetchUpdate() }
+        warmUp()
+    }
+
+    /**
+     * Python compiles a new yt-dlp while it runs for the first time. This run exists only for that: a link with an
+     * incomplete id loads the same code as a real one, and is refused before anything is sent. A real link stops it.
+     */
+    private suspend fun warmUp() = coroutineScope {
+        launch {
+            lock.withLock {
+                if (running > 0 || !isNeverRun(program)) return@launch
+                running++
+                warmUp = coroutineContext.job
+            }
+            try {
+                execute(request("https://www.youtube.com/watch?v=x"), onLine = null)
+            } catch (_: YoutubeDLException) {
+                // The refusal.
+            } catch (_: YoutubeDL.CanceledException) {
+                // What is already compiled stays.
+            } finally {
+                release()
+            }
+        }
     }
 
     /** The bundled version is too old for most sites, so the first update is worth waiting for, on any network. */
@@ -152,26 +180,12 @@ class YtDlpEngine(
     ): String {
         prepareToRun()
         lock.withLock {
+            warmUp?.cancel()
             installIfIdle()
             running++
         }
         try {
-            val request = YoutubeDLRequest(url).apply {
-                // The YouTube plugin loads a lot of code, so other sites do not pay for it.
-                addOption("--plugin-dirs", File(plugins, if (isYouTube(url)) "youtube" else "other").absolutePath)
-                if (isYouTube(url)) {
-                    // YouTube slows down every single connection. Offered in pieces, a file can use several at once.
-                    addOption("--extractor-args", "youtube:formats=dashy")
-                    // A refused address stays refused, and every piece would try it ten times.
-                    addOption("--fragment-retries", 3)
-                }
-                // Keeps the prepared YouTube player, which takes a phone over ten seconds to work out.
-                addOption("--cache-dir", File(context.cacheDir, "ytdlp").absolutePath)
-                addOption("--socket-timeout", 20)
-                addOption("--retries", 3)
-                options()
-            }
-            return execute(request, onLine)
+            return execute(request(url).apply(options), onLine)
         } catch (e: YoutubeDL.CanceledException) {
             throw CancellationException("yt-dlp was stopped", e)
         } catch (e: YoutubeDLException) {
@@ -179,13 +193,30 @@ class YtDlpEngine(
             currentCoroutineContext().ensureActive()
             throw DownloadException(classifyYtDlpError(e.message.orEmpty()), e.message.orEmpty(), e)
         } finally {
-            withContext(NonCancellable) {
-                lock.withLock {
-                    running--
-                    installIfIdle()
-                }
-            }
+            release()
         }
+    }
+
+    private suspend fun release() = withContext(NonCancellable) {
+        lock.withLock {
+            running--
+            installIfIdle()
+        }
+    }
+
+    private fun request(url: String) = YoutubeDLRequest(url).apply {
+        // The YouTube plugin loads a lot of code, so other sites do not pay for it.
+        addOption("--plugin-dirs", File(plugins, if (isYouTube(url)) "youtube" else "other").absolutePath)
+        if (isYouTube(url)) {
+            // YouTube slows down every single connection. Offered in pieces, a file can use several at once.
+            addOption("--extractor-args", "youtube:formats=dashy")
+            // A refused address stays refused, and every piece would try it ten times.
+            addOption("--fragment-retries", 3)
+        }
+        // Keeps the prepared YouTube player, which takes a phone over ten seconds to work out.
+        addOption("--cache-dir", File(context.cacheDir, "ytdlp").absolutePath)
+        addOption("--socket-timeout", 20)
+        addOption("--retries", 3)
     }
 
     /**
@@ -282,6 +313,12 @@ internal fun unpackProgram(zip: File, target: File) {
         }
     }
     if (!File(target, MAIN_FILE).exists()) throw IOException("$zip has no $MAIN_FILE")
+}
+
+/** True until Python has kept what it compiled of the code for YouTube. False if the files are not where they used to be. */
+internal fun isNeverRun(program: File): Boolean {
+    val youTube = File(program, "yt_dlp/extractor/youtube")
+    return youTube.isDirectory && !File(youTube, "__pycache__").exists()
 }
 
 /**

@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.os.Build
 import android.util.Log
+import com.downloader.app.core.AppSettings
 import com.downloader.app.core.DownloadRepository
 import com.downloader.app.core.MediaExtractor
 import com.downloader.app.core.MediaStorage
@@ -40,8 +41,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -52,7 +56,12 @@ class AppContainer(context: Context) {
     /** Something could not be saved, and nobody else told the user. */
     val storageFailures: Flow<Unit> = _storageFailures.receiveAsFlow()
 
-    val scope = appScope { error ->
+    val scope = appScope(::onStorageFailure)
+
+    /** For what is watched as long as the app lives. Work in [scope] comes to an end. */
+    internal val watchers = appScope(::onStorageFailure)
+
+    private fun onStorageFailure(error: Throwable) {
         Log.e("AppContainer", "Could not save", error)
         _storageFailures.trySend(Unit)
     }
@@ -65,8 +74,11 @@ class AppContainer(context: Context) {
         .build()
 
     val settings: SettingsRepository = DataStoreSettingsRepository(context)
+
+    /** Read ahead of the first screen, which waits for it. Null until then. */
+    val loadedSettings: StateFlow<AppSettings?> = settings.settings.stateIn(watchers, SharingStarted.Eagerly, null)
     val playback: PlaybackStore = DataStorePlaybackStore(context)
-    private val records = RoomDownloadRepository(AppDatabase.create(context))
+    private val records = RoomDownloadRepository(AppDatabase.create(context), sharingScope = watchers)
     val downloads: DownloadRepository = records
     private val files = AndroidMediaStorage(context) { settings.settings.first().downloadFolder }
     val storage: MediaStorage = files

@@ -10,6 +10,7 @@ import java.io.File
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -73,5 +74,21 @@ class DataStorePlaybackStoreTest {
         store.setSubtitlesOn(false)
         store.keepOnly(emptySet())
         assertEquals(false, store.subtitlesOn.first())
+    }
+
+    @Test
+    fun `the loudness of a download is kept until the download is dropped`() = runTest {
+        val preferences = PreferenceDataStoreFactory.create(scope = backgroundScope) { File(folder.root, "test.preferences_pb") }
+        val store = DataStorePlaybackStore(preferences)
+        assertNull(store.loudness(1))
+
+        store.setLoudness(1, -23.5f)
+        store.setLoudness(2, -14f)
+        assertEquals(-23.5f, DataStorePlaybackStore(preferences).loudness(1))
+
+        store.keepOnly(setOf(2))
+        assertNull(store.loudness(1))
+        assertEquals(-14f, store.loudness(2))
+        assertEquals("it says nothing about how far it was watched", emptyMap<Long, WatchProgress>(), store.progress.first())
     }
 }

@@ -39,7 +39,9 @@ import com.downloader.app.ui.home.HomeScreen
 import com.downloader.app.ui.settings.SettingsPage
 import com.downloader.app.ui.settings.SettingsScreen
 import com.downloader.app.ui.status.StatusScreen
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -61,6 +63,7 @@ fun MainScreen(container: AppContainer, sharedText: String?, onSharedTextUsed: (
         container.downloads.observeAll()
             .map { all -> all.count { it.status == DownloadStatus.QUEUED || it.status == DownloadStatus.RUNNING } }
             .distinctUntilChanged()
+            .flowOn(Dispatchers.Default)
     }.collectAsStateWithLifecycle(0)
     val showMessage: (String) -> Unit = { text ->
         scope.launch {

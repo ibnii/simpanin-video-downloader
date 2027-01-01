@@ -36,14 +36,19 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
@@ -67,6 +72,7 @@ import coil3.compose.AsyncImage
 import com.downloader.app.R
 import com.downloader.app.ui.common.formatDuration
 import kotlin.math.abs
+import kotlinx.coroutines.flow.filterNotNull
 
 /**
  * The moving picture, with [poster] on top until the first frame is there.
@@ -276,34 +282,38 @@ internal fun VideoMenu(playback: Playback, onOpenInOtherApp: () -> Unit, onSubti
 /** Seeks when the finger is lifted. [onDrag] gets the time under the finger, then null. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun TimeLine(playback: Playback, onSeek: (Long) -> Unit, modifier: Modifier = Modifier, onDrag: (Long?) -> Unit = {}) {
+internal fun TimeLine(playTime: State<PlayTime>, onSeek: (Long) -> Unit, modifier: Modifier = Modifier, onDrag: (Long?) -> Unit = {}) {
     val slider = remember { SliderState() }
     var isDragging by remember { mutableStateOf(false) }
-    val duration = playback.durationMs
-    val played = if (duration > 0) (playback.positionMs.toFloat() / duration).coerceIn(0f, 1f) else 0f
-    LaunchedEffect(played, isDragging) { if (!isDragging) slider.value = played }
+    // The time is not read while composing, because it changes several times a second.
+    val isKnown by remember(playTime) { derivedStateOf { playTime.value.durationMs > 0 } }
+    LaunchedEffect(playTime) {
+        snapshotFlow { playTime.value.fraction.takeIf { !isDragging } }.filterNotNull().collect { slider.value = it }
+    }
     Slider(
         state = slider,
         onValueChange = {
             isDragging = true
             slider.value = it
-            onDrag((it * duration).toLong())
+            onDrag((it * playTime.value.durationMs).toLong())
         },
         onValueChangeFinished = {
-            if (isDragging) onSeek((slider.value * duration).toLong())
+            if (isDragging) onSeek((slider.value * playTime.value.durationMs).toLong())
             isDragging = false
             onDrag(null)
         },
-        enabled = duration > 0,
+        enabled = isKnown,
         modifier = modifier.semantics {
+            val duration = playTime.value.durationMs
             contentDescription = "Posisi video"
             stateDescription = "${time((slider.value * duration).toLong())} dari ${time(duration)}"
         },
         thumb = { Box(Modifier.size(20.dp), Alignment.Center) { Box(Modifier.size(12.dp).background(Color.White, CircleShape)) } },
         track = {
-            Box(Modifier.fillMaxWidth().height(3.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.35f))) {
-                Box(Modifier.fillMaxWidth(slider.value).height(3.dp).background(Color.White))
-            }
+            Box(
+                Modifier.fillMaxWidth().height(3.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.35f))
+                    .drawBehind { drawRect(Color.White, size = Size(size.width * slider.value, size.height)) },
+            )
         },
     )
 }
@@ -341,9 +351,12 @@ internal fun CannotPlay(onOpenInOtherApp: () -> Unit, modifier: Modifier = Modif
 ) { Button(onOpenInOtherApp) { Text("Buka di aplikasi lain") } }
 
 @Composable
-internal fun SlideLabel(slide: Slide, durationMs: Long, modifier: Modifier = Modifier) = Text(
-    slide.label(durationMs),
-    modifier.background(Color.Black.copy(alpha = 0.6f), CircleShape).padding(horizontal = 14.dp, vertical = 8.dp),
-    color = Color.White,
-    style = MaterialTheme.typography.titleMedium,
-)
+internal fun SlideLabel(playTime: State<PlayTime>, modifier: Modifier = Modifier) {
+    val text by remember(playTime) { derivedStateOf { playTime.value.let { it.slide?.label(it.durationMs) } } }
+    Text(
+        text ?: return,
+        modifier.background(Color.Black.copy(alpha = 0.6f), CircleShape).padding(horizontal = 14.dp, vertical = 8.dp),
+        color = Color.White,
+        style = MaterialTheme.typography.titleMedium,
+    )
+}

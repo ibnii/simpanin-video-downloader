@@ -63,7 +63,7 @@ class DownloadManager(
 
     /** Continues what was left when the app was closed. */
     suspend fun resume() {
-        val waiting = repository.observeAll().first().filter { it.status == DownloadStatus.QUEUED }
+        val waiting = repository.getAll().filter { it.status == DownloadStatus.QUEUED }
         schedule(waiting.map { it.spec.platform in DownloadWorker.LOCAL_PLATFORMS }.toSet())
     }
 

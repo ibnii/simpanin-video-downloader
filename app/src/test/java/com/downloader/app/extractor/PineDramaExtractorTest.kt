@@ -37,6 +37,9 @@ class PineDramaExtractorTest {
     /** What was asked for: "link", "panel", "video", or the address of a video file. */
     private val requests = CopyOnWriteArrayList<String>()
 
+    /** The "Range" of every request for a video file. */
+    private val ranges = CopyOnWriteArrayList<String>()
+
     private var sharedId = EPISODE
     private var panel = """{"episode_list":[
         {"video_id":"7500000000000000002","num":2,"is_paid":true},{"video_id":"$EPISODE","num":1,"is_paid":false}]}"""
@@ -66,7 +69,10 @@ class PineDramaExtractorTest {
             "link" -> status(200).request(request.newBuilder().url("https://www.tiktok.com/@drama/video/$sharedId").build())
             "panel" -> status(200, panel.toResponseBody()).request(request)
             "video" -> status(videoStatus, video(requests.count { it == "video" }).toResponseBody()).request(request)
-            else -> file(url).request(request)
+            else -> {
+                ranges += request.header("Range").orEmpty()
+                file(url).request(request)
+            }
         }
         return response.protocol(Protocol.HTTP_1_1).message("test").build()
     }
@@ -179,5 +185,28 @@ class PineDramaExtractorTest {
         file = { throw IOException("offline") }
         assertEquals(DownloadError.NO_INTERNET, errorOf { download() })
         assertEquals(1, requests.count { it == "video" })
+    }
+
+    @Test
+    fun `an interrupted episode is continued from its new address`() = runTest {
+        video = { count -> videoAt("https://cdn/a$count") }
+        file = { url ->
+            if (url == "https://cdn/a1") status(200, Buffer().writeUtf8("ha").asResponseBody(null, 4)).header("ETag", "\"v\"")
+            else status(206, "lo".toResponseBody()).header("ETag", "\"v\"").header("Content-Range", "bytes 2-3/4")
+        }
+        assertEquals(DownloadError.NO_INTERNET, errorOf { download() })
+        assertEquals("halo", download().readText())
+        assertEquals(listOf("", "bytes=2-"), ranges)
+    }
+
+    @Test
+    fun `an episode in another quality starts over`() = runTest {
+        video = { count -> videoAt("https://cdn/a$count") }
+        file = { url ->
+            if (url == "https://cdn/a1") status(200, Buffer().writeUtf8("ha").asResponseBody(null, 4)).header("ETag", "\"v\"")
+            else status(200, "besar".toResponseBody()).header("ETag", "\"w\"")
+        }
+        assertEquals(DownloadError.NO_INTERNET, errorOf { download() })
+        assertEquals("besar", download().readText())
     }
 }

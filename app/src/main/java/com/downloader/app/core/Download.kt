@@ -1,6 +1,7 @@
 package com.downloader.app.core
 
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 
 /** Everything needed to run one download later, even after the app was restarted. */
 data class DownloadSpec(
@@ -16,7 +17,10 @@ data class DownloadSpec(
     val fileName: String,
     val thumbnailUrl: String?,
     val toGallery: Boolean,
-)
+) {
+    /** Kept, because lists are sorted by it again for every percent of a download, and searching the names is slow. */
+    val episodeNumber: Int? by lazy(LazyThreadSafetyMode.PUBLICATION) { findEpisodeNumber(fileName, title) }
+}
 
 enum class DownloadStatus { QUEUED, RUNNING, DONE, FAILED, CANCELED }
 
@@ -47,8 +51,11 @@ data class DownloadRecord(
 )
 
 interface DownloadRepository {
-    /** Newest first. */
+    /** Newest first. What it hands over first may be a moment old, so decisions after a change use [getAll]. */
     fun observeAll(): Flow<List<DownloadRecord>>
+
+    /** Newest first, as it is right now. */
+    suspend fun getAll(): List<DownloadRecord> = observeAll().first()
     suspend fun get(id: Long): DownloadRecord?
 
     /** Adds the specs as QUEUED, in order, in one transaction. Returns their ids in the same order. */

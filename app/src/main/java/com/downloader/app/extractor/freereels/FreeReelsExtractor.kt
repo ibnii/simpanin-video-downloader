@@ -83,12 +83,7 @@ class FreeReelsExtractor(
         workDir: File,
         onProgress: (Int?) -> Unit,
     ): File {
-        val printed = engine.run(playlist) {
-            addOption("--no-playlist")
-            addOption("--skip-download")
-            addOption("-J")
-        }
-        val metadata = parseObject(printed) ?: throw DownloadException(DownloadError.UNKNOWN, "yt-dlp printed no metadata")
+        val metadata = describeStreams(api.playlist(playlist)) ?: readMetadata(playlist)
         val isDubbed = hasDub(metadata)
         // The answer about subtitles was given for a dubbed drama, but a single episode may lack the dub.
         val srt = subtitleUrl?.takeIf { wantsSubtitles || !isDubbed }?.let { api.subtitle(it) }
@@ -106,13 +101,27 @@ class FreeReelsExtractor(
                 addOption("--write-subs")
                 addOption("--sub-langs", SUBTITLE_LANGUAGE)
                 addOption("--embed-subs")
+                // Embedding writes the file once more and puts its index in front, so the merged file does not need that.
+                addOption("--ppa", "Merger+ffmpeg_o:-movflags 0")
             }
         }
-        // When saved addresses fail, yt-dlp reads the link again and loses the subtitle without an error.
+        // When addresses from readMetadata fail, yt-dlp reads the link again and loses the subtitle without an error.
         if (srt != null && "[EmbedSubtitle] Embedding subtitles" !in output) {
             throw DownloadException(DownloadError.UNKNOWN, "The subtitle was not embedded")
         }
         return finishedFile(workDir)
+    }
+
+    /** Starting yt-dlp takes seconds on a phone, so this is only for playlists that [describeStreams] leaves to it. */
+    private suspend fun readMetadata(playlist: String): JsonObject {
+        val printed = engine.run(playlist) {
+            addOption("--no-playlist")
+            // Spares yt-dlp from comparing the address with every site it knows.
+            addOption("--ies", "generic")
+            addOption("--skip-download")
+            addOption("-J")
+        }
+        return parseObject(printed) ?: throw DownloadException(DownloadError.UNKNOWN, "yt-dlp printed no metadata")
     }
 
     private suspend fun drama(id: String, maxAgeMillis: Long): FreeReelsDrama = dramaLock.withLock {

@@ -23,11 +23,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -45,6 +48,7 @@ import androidx.media3.common.Player
 import com.downloader.app.R
 import com.downloader.app.core.SubtitleStyle
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 
 internal class VideoActions(
     val togglePlay: () -> Unit,
@@ -70,6 +74,8 @@ internal fun VideoPlayer(
     onTurn: (landscape: Boolean) -> Unit,
 ) {
     val playback by viewModel.playback.collectAsStateWithLifecycle()
+    // Passed on unread, so only what shows the time follows it.
+    val playTime = viewModel.playTime.collectAsStateWithLifecycle()
     val actions = remember(viewModel) {
         VideoActions(
             togglePlay = viewModel::togglePlay,
@@ -86,7 +92,7 @@ internal fun VideoPlayer(
         )
     }
     val subtitleStyle by viewModel.subtitleStyle.collectAsStateWithLifecycle()
-    VideoContent(title, poster, playback, subtitleStyle, viewModel.player, actions)
+    VideoContent(title, poster, playback, playTime, subtitleStyle, viewModel.player, actions)
 }
 
 /**
@@ -98,6 +104,7 @@ internal fun VideoContent(
     title: String,
     poster: Any?,
     playback: Playback,
+    playTime: State<PlayTime>,
     subtitleStyle: SubtitleStyle?,
     player: Player,
     actions: VideoActions,
@@ -117,9 +124,11 @@ internal fun VideoContent(
     }
     BackHandler(landscape) { landscape = false }
     LaunchedEffect(playback.ended) { if (playback.ended) controls = true }
-    val isSliding = playback.slide != null
-    LaunchedEffect(controls, isPlaying, isSliding, uses, landscape) {
-        if (controls && hidesControls(isPlaying, playback, landscape) && !isSliding) {
+    val isSliding = playback.isSliding
+    val hides = controls && hidesControls(isPlaying, playback, landscape) && !isSliding
+    LaunchedEffect(hides, isPlaying, landscape) {
+        // Not a key of the effect: dragging the time line counts many uses, and each would compose the whole player again.
+        if (hides) snapshotFlow { uses }.collectLatest {
             delay(accessibility?.calculateRecommendedTimeoutMillis(CONTROLS_MS, containsControls = true) ?: CONTROLS_MS)
             controls = false
         }
@@ -176,6 +185,7 @@ internal fun VideoContent(
             visible = controls && isFullScreen,
             title = title,
             playback = playback,
+            playTime = playTime,
             isPlaying = isPlaying,
             showPlay = !taps.isShown && !isSliding,
             onTogglePlay = actions.togglePlay,
@@ -189,6 +199,7 @@ internal fun VideoContent(
             Controls(
                 title = title,
                 playback = playback,
+                playTime = playTime,
                 isPlaying = isPlaying,
                 // The labels of a swipe or a series of taps take the place of the middle button.
                 showPlay = !taps.isShown && !isSliding && !playback.failed,
@@ -198,7 +209,7 @@ internal fun VideoContent(
                 onUse = { uses++ },
             )
         }
-        playback.slide?.let { SlideLabel(it, playback.durationMs, Modifier.align(Alignment.Center)) }
+        if (isSliding) SlideLabel(playTime, Modifier.align(Alignment.Center))
         if (playback.isFast) FastBadge(Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 12.dp))
     }
 }
@@ -207,6 +218,7 @@ internal fun VideoContent(
 private fun Controls(
     title: String,
     playback: Playback,
+    playTime: State<PlayTime>,
     isPlaying: Boolean,
     showPlay: Boolean,
     actions: VideoActions,
@@ -214,7 +226,7 @@ private fun Controls(
     onTurn: () -> Unit,
     onUse: () -> Unit,
 ) {
-    var draggedTo by remember { mutableStateOf<Long?>(null) }
+    val draggedTo = remember { mutableStateOf<Long?>(null) }
     Box(Modifier.fillMaxSize()) {
         PlayerTopBar(
             title,
@@ -242,13 +254,9 @@ private fun Controls(
                 .padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                "${time(draggedTo ?: playback.positionMs)} / ${time(playback.durationMs)}",
-                color = Color.White,
-                style = MaterialTheme.typography.labelMedium,
-            )
-            TimeLine(playback, actions.seek, Modifier.weight(1f).padding(horizontal = 12.dp), onDrag = {
-                draggedTo = it
+            Times(playTime, draggedTo)
+            TimeLine(playTime, actions.seek, Modifier.weight(1f).padding(horizontal = 12.dp), onDrag = {
+                draggedTo.value = it
                 onUse()
             })
             SpeedMenu(playback.speed, onOpen = onUse) { actions.setSpeed(it); onUse() }
@@ -257,6 +265,14 @@ private fun Controls(
             }
         }
     }
+}
+
+@Composable
+private fun Times(playTime: State<PlayTime>, draggedTo: State<Long?>) {
+    val text by remember(playTime, draggedTo) {
+        derivedStateOf { playTime.value.let { "${time(draggedTo.value ?: it.positionMs)} / ${time(it.durationMs)}" } }
+    }
+    Text(text, color = Color.White, style = MaterialTheme.typography.labelMedium)
 }
 
 @Composable

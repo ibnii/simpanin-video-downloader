@@ -158,4 +158,24 @@ class FreeReelsApiTest {
         val api = FreeReelsApi(OkHttpClient(), "key", "http://127.0.0.1:1")
         assertEquals("fJ5eFWdxcR", api.seriesId("https://m.mydramawave.com/free-app/share/episode/fJ5eFWdxcR"))
     }
+
+    @Test
+    fun `a playlist is fetched once and knows where it came from`() = runTest {
+        val moved = "HTTP/1.1 302 Found\r\nLocation: /new/m\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        serve({ line, _ -> if ("/old" in line) moved else ok("#EXTM3U") }) { url, requests ->
+            val playlist = FreeReelsApi(OkHttpClient(), "key").playlist("$url/old")
+            assertEquals("#EXTM3U", playlist.text)
+            assertEquals("$url/new/m", playlist.address.toString())
+            assertEquals(2, requests.size)
+        }
+    }
+
+    @Test
+    fun `a playlist that is refused or unreachable keeps its meaning`() = runTest {
+        serve({ _, _ -> "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n" }) { url, requests ->
+            assertEquals(DownloadError.RATE_LIMITED, errorOf { FreeReelsApi(OkHttpClient(), "key").playlist(url) })
+            assertEquals(1, requests.size)
+        }
+        assertEquals(DownloadError.NO_INTERNET, errorOf { FreeReelsApi(OkHttpClient(), "key").playlist("http://127.0.0.1:1") })
+    }
 }

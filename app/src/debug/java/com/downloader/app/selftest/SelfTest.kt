@@ -99,7 +99,7 @@ class SelfTest(private val context: Context, private val report: (String) -> Uni
     }
 
     private suspend fun download(specs: List<DownloadSpec>): List<DownloadRecord> {
-        val before = app.downloads.observeAll().first().map { it.id }.toSet()
+        val before = app.downloads.getAll().map { it.id }.toSet()
         app.manager.enqueue(specs)
         return withTimeout(180_000) {
             app.downloads.observeAll().first { all ->

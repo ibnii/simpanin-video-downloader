@@ -1,6 +1,6 @@
 # Catatan serah terima
 
-Terakhir diperbarui: 1 Januari 2027, setelah versi 1.6.8.
+Terakhir diperbarui: 2 Januari 2027, setelah versi 1.6.9.
 
 Versi 1.1.0 hanya mengganti nama aplikasi dari Downloader menjadi **Simpanin**. ID paket, kode, dan kunci rilis tetap sama, jadi bisa dipasang sebagai pembaruan. Folder galeri baru adalah `Movies/Simpanin`, `Pictures/Simpanin`, dan `Music/Simpanin`; file lama tetap di folder `Downloader` dan masih terbaca di Riwayat.
 
@@ -36,7 +36,18 @@ Versi 1.6.7: semua temuan audit 1.6.6 di [AUDIT.md](AUDIT.md) diperbaiki. Yang t
 
 Versi 1.6.8: tepi kiri dan kanan pemutar dikhususkan untuk gestur Kembali, yang sekarang cukup sekali usap. Dicoba di emulator Android 16 dengan video biasa tegak, belum di HP; lihat "Belum diuji".
 
-Setelah 1.6.8 (belum dirilis): ketuk dua kali untuk lompat 5 detik berlaku lagi di seluruh sisi kiri dan kanan video biasa, dan sekarang juga ada di drama. Tampilan lompat dan tombol putar/jeda dibuat seperti YouTube. Riwayat sekarang ikut menandai episode yang sudah ditonton, dan tontonan dicatat per episode. Episode yang filenya dihapus dari luar tidak lagi tampil selesai di Riwayat. Semuanya dicoba di emulator Android 16, belum di HP; lihat "Belum diuji".
+Versi 1.6.9: ketuk dua kali untuk lompat 5 detik berlaku lagi di seluruh sisi kiri dan kanan video biasa, dan sekarang juga ada di drama. Tampilan lompat dan tombol putar/jeda dibuat seperti YouTube. Riwayat sekarang ikut menandai episode yang sudah ditonton, dan tontonan dicatat per episode. Episode yang filenya dihapus dari luar tidak lagi tampil selesai di Riwayat. Semuanya dicoba di emulator Android 16, belum di HP; lihat "Belum diuji".
+
+Versi 1.6.9 juga memuat perbaikan performa, yang diukur di emulator Android 16 dengan versi lama dan baru bergantian:
+
+| Yang diukur | Sebelum | Sesudah |
+|---|---|---|
+| Geser episode sampai video disiapkan (median 6 geseran) | 1,0 detik | 0,55–0,58 detik |
+| Uji dua episode FreeReels (baca, unduh, pindah, hapus) | 20 detik | 14–17 detik |
+| Gambar yang diambil lagi dari video saat membuka drama 21 episode setelah aplikasi dimulai ulang | 18 | 0 |
+| Pembacaan seluruh tabel untuk satu perubahan, dengan beberapa layar memantau | satu per pemantau | 1 |
+
+Waktu start aplikasi tidak berubah berarti. Belum ada yang diukur di HP.
 
 **Pekerjaan berikutnya:** mencoba daftar "Belum diuji" di HP (tanya pemilik dulu), merilis versi berikutnya, dan memastikan pemilik punya cadangan `downloader-release.keystore` dan `keystore.properties` di luar mesinnya.
 
@@ -44,7 +55,7 @@ Setelah 1.6.8 (belum dirilis): ketuk dua kali untuk lompat 5 detik berlaku lagi 
 
 Semua fase di `PLAN.md` selesai. APK rilis dibuat di `dist/` (tidak masuk git). HP uji pemilik adalah Xiaomi 23049PCD8G dengan Android 15; versi rilis dengan R8 (dari sebelum 1.3.0, masih bernomor 1.2.0) terpasang di sana sejak 27 Desember 2026.
 
-Lolos: 415 tes unit dan lint tanpa error. 31 tes instrumentasi (Room, DataStore, penyimpanan, folder pilihan, `SubtitleTrackTest`) dan `EndToEndTest` dengan semua link lolos di emulator Android 16. Sebagian tes unit memakai Robolectric (`src/test/resources/robolectric.properties`), jadi bisa diulang di Mac dan CI. Di HP, tes itu lolos sebelum layar dibuat dan belum diulang sejak paket debug menjadi `com.downloader.app.debug`.
+Lolos: 477 tes unit dan lint tanpa error. 32 tes instrumentasi (Room, DataStore, penyimpanan, folder pilihan, `SubtitleTrackTest`) dan `EndToEndTest` dengan semua link lolos di emulator Android 16. Sebagian tes unit memakai Robolectric (`src/test/resources/robolectric.properties`), jadi bisa diulang di Mac dan CI. Di HP, tes itu lolos sebelum layar dibuat dan belum diulang sejak paket debug menjadi `com.downloader.app.debug`.
 
 ### Terbukti di HP
 
@@ -80,6 +91,7 @@ Warna gelap baru (latar GitHub, satu aksen biru `#79B8FF`, kolom dan chip berupa
 - Tepi pemutar untuk gestur Kembali, di 1.6.8. Lolos tes unit dan lint, dan dicoba di emulator Android 16 di video biasa tegak: Kembali sekali usap dari kiri dan kanan, dan geser dari dalam. Yang perlu dicoba di HP: lebar tepinya, drama, dan layar mendatar.
 - Ketukan dan layar mendatar gaya TikTok serta tombol mata untuk mode fokus di drama, setelah 1.6.8. Lolos tes unit dan lint, dan dicoba di emulator Android 16 di kedua pemutar, tegak dan mendatar. Yang perlu dicoba di HP: ketukan jari sungguhan, letak kontrol di dekat kamera, dan TalkBack.
 - Unduhan YouTube dalam potongan paralel dan yt-dlp yang dibongkar, setelah 1.6.8. Lolos di emulator Android 16 lewat aplikasi: MP3 dari link asli, serta 1080p dan dua unduhan sekaligus (720p dan 480p) yang internetnya diputus di tengah, dengan hasil baca link yang disuntikkan karena YouTube sedang menolak IP penguji. Video 720p yang dilanjutkan identik dengan unduhan tanpa gangguan. Belum dicoba di HP.
+- Perbaikan performa setelah 1.6.8. Lolos tes unit dan lint, dan dicoba di emulator Android 16: geser episode, Koleksi, Riwayat, dan Beranda selama unduhan berjalan, internet diputus di tengah unduhan PineDrama dan FreeReels, serta pemasangan baru versi rilis dengan link yang dikirim saat mesin sedang dipanaskan. YouTube tidak bisa diuji karena sedang menolak IP penguji. Yang perlu dicoba di HP: kelancaran geser dan gulir, video yang tidak tersendat saat volume episode berikutnya diukur, dan membaca link YouTube.
 - Lompat 5 detik dan tombol putar gaya YouTube (`DoubleTaps.kt`, `PlayButton.kt`), setelah 1.6.8. Lolos tes unit dan lint, dan dicoba di emulator Android 16 (video biasa tegak dan mendatar, drama tegak). Yang perlu dicoba di HP: kelancaran animasinya, ketukan jari sungguhan, drama mendatar, dan TalkBack.
 - Tanda ditonton per episode di Riwayat dan Koleksi, setelah 1.6.8. Lolos tes unit dan lint, dan dicoba di emulator Android 16 dengan drama FreeReels: tanda lama terbawa, loncat episode, tonton sampai hampir habis, dan kembali ke episode awal. Yang perlu dicoba di HP: tanda lama setelah pembaruan, dan TalkBack.
 - Volume otomatis di pemutar (`Loudness.kt`, `VolumeBoost.kt`, `LoudnessReader.kt`), setelah 1.4.1. Lolos tes unit, cocok dengan `ebur128` FFmpeg, dan terbukti di HP (27 Desember 2026) lewat `dumpsys media.audio_flinger`: klip -31 LUFS keluar sekeras klip -14 LUFS sejak awal. Yang belum dicoba di HP: geser cepat antar episode drama, video panjang, video selain AAC, dan versi rilis.
@@ -161,7 +173,7 @@ Semua kode agy sudah dibaca, dan yang perlu sudah diperbaiki. Tugas aslinya ada 
 - "Hapus semua episode" di Koleksi hanya menghapus yang sudah selesai. Episode yang menunggu atau gagal tetap di Riwayat.
 - Pemutar memakai Media3 ExoPlayer dalam activity sendiri (`PlayerActivity`), supaya arah layar dan bilah sistem tidak mengganggu tab di belakangnya. Hanya video yang dibuka di sini; foto dan audio tetap ke aplikasi lain.
 - File TikTok memang pelan: 6 video dari 3 akun terukur -20 sampai -33 LUFS, sama dengan `volumeInfo` di halaman webnya. Pemutar menaikkannya ke -14 LUFS (paling banyak 20 dB, dengan pembatas supaya tidak pecah) dan berlaku untuk semua platform. Video yang sudah keras tidak dikecilkan, dan filenya tidak diubah, jadi di aplikasi lain tetap pelan.
-- Kenyaringan diukur saat video dibuka: utuh sampai 4,8 detik, selebihnya 8 potongan 0,6 detik, karena dekoder audio HP hanya sekitar 10 kali waktu putar. Selisihnya dengan ukuran penuh paling besar 2,3 dB pada 9 video TikTok. Pemutar menunggu paling lama 1,5 detik (biasanya 0,6–0,9) sebelum `prepare()`, karena ExoPlayer langsung mengolah detik pertama audio. Kalau belum selesai, volumenya menyusul. Hasilnya hanya diingat selama pemutar terbuka.
+- Kenyaringan diukur saat video dibuka: utuh sampai 4,8 detik, selebihnya 8 potongan 0,6 detik, karena dekoder audio HP hanya sekitar 10 kali waktu putar. Selisihnya dengan ukuran penuh paling besar 2,3 dB pada 9 video TikTok. Pemutar menunggu paling lama 1,5 detik (biasanya 0,6–0,9) sebelum `prepare()`, karena ExoPlayer langsung mengolah detik pertama audio. Kalau belum selesai, volumenya menyusul. Hasilnya disimpan sebagai LUFS per unduhan di DataStore `playback` (setelah 1.6.8), dan episode sesudah serta sebelum yang sedang diputar diukur lebih dulu setelah gambar pertamanya tampil (`LoudnessKeeper.kt`), supaya geser episode tidak menunggu.
 - Video dari aplikasi lain hanya diterima lewat URI `content://` dengan tipe `video/*`, selalu dibuka sebagai video biasa (bukan drama), dan posisinya tidak diingat. `PlayerActivity` memakai `taskAffinity` kosong supaya Kembali tidak masuk ke tab Simpanin. "Buka di aplikasi lain" untuk video selalu lewat pemilih tanpa Simpanin, karena Simpanin bisa jadi pemutar bawaan.
 - Semua video dibuka tegak, termasuk yang mendatar (setelah 1.6.4, permintaan pemilik, seperti TikTok). Video mendatar punya tombol "Layar penuh" di bawah gambarnya, dan Kembali dari layar penuh menegakkan layar dulu sebelum menutup pemutar. Di drama, layar penuh terbawa ke episode mendatar berikutnya dan berakhir di episode tegak; dalam mode fokus tombolnya tetap ada tetapi diredupkan (setelah 1.6.8, permintaan pemilik).
 - Pemutar drama memakai satu ExoPlayer yang berganti file saat halaman berhenti bergeser. Sebelum gambar pertama siap, yang terlihat adalah sampul videonya.
@@ -187,8 +199,10 @@ Semua kode agy sudah dibaca, dan yang perlu sudah diperbaiki. Tugas aslinya ada 
 - Folder status diterima di kedua letak pada semua versi Android. Jika keduanya diizinkan, isinya digabung dan nama yang sama hanya tampil sekali.
 - Data aplikasi tidak ikut cadangan maupun pindah HP (`data_extraction_rules.xml`), karena alamat file dan versi mesin yang tercatat tidak cocok lagi di HP baru.
 - Koneksi putus dicoba ulang di dalam unduhan yang sama (5 kali, sekitar 2 menit) sambil menahan satu slot unduhan, supaya antrean berikutnya tidak ikut gagal.
-- Unduhan yang terputus dilanjutkan, tidak mulai dari nol (setelah 1.6.4). Folder kerjanya (`cache/work/<id>`) tetap ada selama unduhan masih akan berjalan lagi: koneksi putus, dihentikan Android, proses mati, atau gagal karena `NO_INTERNET`. Folder itu dihapus jika unduhannya selesai, dibatalkan, dihapus, atau gagal karena hal lain. Yang dilanjutkan hanya unduhan lewat yt-dlp dan FreeReels; PineDrama dan foto tetap diulang dari awal. Untuk video yang datang dalam potongan (HLS: semua FreeReels, sebagian YouTube), gambar atau suara yang sudah utuh dipakai lagi dan yang belum utuh diulang.
+- Unduhan yang terputus dilanjutkan, tidak mulai dari nol (setelah 1.6.4). Folder kerjanya (`cache/work/<id>`) tetap ada selama unduhan masih akan berjalan lagi: koneksi putus, dihentikan Android, proses mati, atau gagal karena `NO_INTERNET`. Folder itu dihapus jika unduhannya selesai, dibatalkan, dihapus, atau gagal karena hal lain. Yang dilanjutkan hanya unduhan lewat yt-dlp dan FreeReels; PineDrama (sejak setelah 1.6.8) dilanjutkan dengan `Range` hanya jika server membuktikan filenya sama (`continueDownloadTo`); foto tetap diulang dari awal. Untuk video yang datang dalam potongan (HLS: semua FreeReels, sebagian YouTube), gambar atau suara yang sudah utuh dipakai lagi dan yang belum utuh diulang.
 - `DownloadRunner` memakai satu kunci per kelompok platform, jadi pekerja baru menunggu yang lama benar-benar berhenti. "Coba lagi" setelah batal juga menunggu percobaan lama selesai dibersihkan, lalu mulai dari nol.
+- Semua layar memantau satu pembacaan Room yang sama (setelah 1.6.8), jadi nilai pertama dari `observeAll()` bisa terlambat sesaat. Untuk mengambil keputusan, misalnya episode mana yang ditambahkan ke antrean, pakai `getAll()` atau `Library.current()`.
+- Gambar yang diambil dari video disimpan di cache gambar Coil (`ui/common/VideoFrames.kt`), karena Coil sendiri mengambilnya lagi setiap aplikasi dimulai. Kuncinya memuat ukuran dan waktu ubah file, karena alamat yang sama bisa dipakai file baru.
 - Persen unduhan hanya disimpan di memori (`RunningProgress`), karena menulisnya ke Room membuat semua layar membaca ulang seluruh riwayat. Kolom `progress` di tabel dibiarkan supaya tidak perlu migrasi.
 - Siaran YouTube yang masih berlangsung atau belum mulai ditolak (`LIVE_STREAM`). Yang sudah selesai (`was_live`, `post_live`) boleh.
 - Saat aplikasi dimulai, folder kerja yang tidak akan dilanjutkan dan APK pembaruan yang lebih tua dari satu jam dihapus. APK yang lebih baru dibiarkan, karena pemasang Android bisa masih membacanya.
@@ -243,6 +257,7 @@ Semua kode agy sudah dibaca, dan yang perlu sudah diperbaiki. Tugas aslinya ada 
 - Kesalahan datang dengan HTTP 200: sesi habis berupa `code` 401, dan drama yang tidak ada berupa `data` kosong.
 - Link Bagikan berujung ke `m.mydramawave.com/free-app/share/episode/<id>`. Walaupun jalurnya bernama `episode`, isinya ID drama. Query-nya memuat ID pembagi, jadi dibuang.
 - Dubbing hanya terlihat di master playlist (`TYPE=AUDIO`, `NAME="id-ID"`). `-f bv*+ba/b` mengambil suara asli walaupun dubbing ada; pakai `ba[format_id$=id-ID]`.
+- Master playlist dibaca sendiri dan ditulis sebagai `info.json` (`MasterPlaylist.kt`, setelah 1.6.8), supaya yt-dlp tidak dijalankan dua kali per episode. Nama formatnya harus sama dengan buatan yt-dlp, supaya unduhan yang terputus bisa dilanjutkan. Playlist yang tidak biasa tetap dibaca yt-dlp.
 - SRT dimasukkan sebagai `data` di `info.json`. Jika diberi `url` dan gagal, yt-dlp membaca ulang link lalu selesai tanpa subtitle dan tanpa error.
 - `--merge-output-format` harus `mp4`. Nilai `mp4/mkv` menghasilkan MKV.
 - Media3 punya ejaan sendiri untuk bahasa Indonesia. Bandingkan `Format.language` dengan `Util.normalizeLanguageCode("id")`, bukan dengan `"id"`.

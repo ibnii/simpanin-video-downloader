@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
@@ -99,9 +100,13 @@ class DataStorePlaybackStore internal constructor(private val dataStore: DataSto
 
     override suspend fun setSubtitlesOn(on: Boolean) = write { it[SUBTITLES_ON] = on }
 
+    override suspend fun loudness(id: Long): Float? = saved.first()[loudnessKey(id)]
+
+    override suspend fun setLoudness(id: Long, lufs: Float) = write { it[loudnessKey(id)] = lufs }
+
     override suspend fun keepOnly(ids: Set<Long>) = write { preferences ->
         preferences.asMap().keys
-            .filter { it.name.startsWith(POSITION) || it.name.startsWith(DURATION) }
+            .filter { key -> PER_DOWNLOAD.any { key.name.startsWith(it) } }
             .filter { it.name.substringAfter(':').toLongOrNull() !in ids }
             .forEach { preferences.remove(it) }
     }
@@ -118,6 +123,9 @@ class DataStorePlaybackStore internal constructor(private val dataStore: DataSto
 
     private fun durationKey(id: Long) = longPreferencesKey("$DURATION$id")
 
+    /** By id alone: a file only gets another address by being copied as it is, and ids are never used again. */
+    private fun loudnessKey(id: Long) = floatPreferencesKey("$LOUDNESS$id")
+
     private fun lastKey(drama: String) = intPreferencesKey("$LAST$drama")
 
     private fun watchedKey(drama: String) = stringSetPreferencesKey("$WATCHED$drama")
@@ -127,6 +135,8 @@ class DataStorePlaybackStore internal constructor(private val dataStore: DataSto
     private companion object {
         const val POSITION = "position:"
         const val DURATION = "duration:"
+        const val LOUDNESS = "loudness:"
+        val PER_DOWNLOAD = listOf(POSITION, DURATION, LOUDNESS)
         const val LAST = "last:"
         const val WATCHED = "watched:"
         const val OLD_LAST = "episode:"

@@ -6,14 +6,16 @@ import com.downloader.app.core.MediaStorage
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 
 /** What is really on the phone. A gallery or file manager deletes files without the app hearing of it. */
 class Library(
@@ -43,10 +45,23 @@ class Library(
     /** Looking for a file and noting the answer happen as one step, so an older answer never replaces a newer one. */
     private val looking = ConcurrentHashMap<Long, Mutex>()
 
+    /** As in [records], but as it is right now. */
+    suspend fun current(): List<DownloadRecord> {
+        val all = repository.getAll()
+        val gone = gone.value
+        return if (gone.isEmpty()) all else all.filterNot { it.isIn(gone) }
+    }
+
     /** Looks for every file again. Called from the main thread whenever a screen comes back to the front. */
     fun check() {
         checking?.cancel()
-        checking = scope.launch { repository.observeAll().first().forEach { isGone(it) } }
+        checking = scope.launch { check(repository.getAll()) }
+    }
+
+    /** Looks for the files of [records]. Each look waits for Android's gallery, so a few go at once. */
+    suspend fun check(records: List<DownloadRecord>) = coroutineScope {
+        val slots = Semaphore(PARALLEL_LOOKS)
+        records.filter { it.media != null }.forEach { record -> launch { slots.withPermit { isGone(record) } } }
     }
 
     /** Looks for the file of [id] right now. Also true without a finished download. */
@@ -58,5 +73,9 @@ class Library(
         return looking.getOrPut(record.id) { Mutex() }.withLock {
             storage.isGone(media).also { isGone -> gone.update { if (isGone) it + (record.id to media.uri) else it - record.id } }
         }
+    }
+
+    private companion object {
+        const val PARALLEL_LOOKS = 4
     }
 }

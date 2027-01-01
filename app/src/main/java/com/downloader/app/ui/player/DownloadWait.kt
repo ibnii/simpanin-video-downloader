@@ -23,6 +23,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -96,19 +97,24 @@ internal fun DownloadWait(
     frame: Any?,
     /** The episode one swipe back, if that one can be watched. */
     previous: Int?,
+    /** Nothing moves while the page waits outside the screen. */
+    isVisible: Boolean,
     onCancel: (() -> Unit)?,
 ) {
     val filled = remember { Animatable(0f) }
-    LaunchedEffect(stage, progress) {
-        when (stage) {
-            WaitStage.QUEUED -> Unit
+    LaunchedEffect(stage, progress, isVisible) {
+        when {
+            stage == WaitStage.QUEUED -> Unit
             // Reports nothing, yet often takes longer than the download, so its share is filled by the clock.
-            WaitStage.PREPARING -> filled.animateTo(maxOf(filled.value, PREPARING_SHARE), tween(PREPARING_MS, easing = LinearOutSlowInEasing))
+            stage == WaitStage.PREPARING -> if (isVisible) {
+                filled.animateTo(maxOf(filled.value, PREPARING_SHARE), tween(PREPARING_MS, easing = LinearOutSlowInEasing))
+            }
+            !isVisible -> filled.snapTo(maxOf(filled.value, overallProgress(progress)))
             // Reports in jumps.
             else -> filled.animateTo(maxOf(filled.value, overallProgress(progress)), tween(900, easing = FastOutSlowInEasing))
         }
     }
-    val level = filled.value
+    val percent by remember { derivedStateOf { (filled.value * 100).roundToInt() } }
     val isMoving = stage != WaitStage.QUEUED
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         val posterHeight = minOf(280.dp, maxHeight * 0.36f)
@@ -116,7 +122,7 @@ internal fun DownloadWait(
             Modifier.widthIn(max = 360.dp).padding(horizontal = 32.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            FillingPoster(poster, frame, { filled.value }, Modifier.height(posterHeight).aspectRatio(3f / 4f))
+            FillingPoster(poster, frame, isVisible, { filled.value }, Modifier.height(posterHeight).aspectRatio(3f / 4f))
             Text(
                 "Episode $number",
                 Modifier.padding(top = 24.dp),
@@ -132,7 +138,7 @@ internal fun DownloadWait(
             )
             // Always takes its place, so nothing below it jumps.
             Text(
-                "${(level * 100).roundToInt()}%",
+                "$percent%",
                 Modifier
                     .padding(top = 12.dp)
                     .graphicsLayer { alpha = if (isMoving) 1f else 0f }
@@ -141,8 +147,8 @@ internal fun DownloadWait(
                 style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"),
             )
             val bar = Modifier.fillMaxWidth().padding(top = 8.dp)
-            if (isMoving) LinearProgressIndicator({ level }, bar, drawStopIndicator = {}) else LinearProgressIndicator(bar)
-            Hints(previous, Modifier.padding(top = 20.dp))
+            if (isMoving || !isVisible) LinearProgressIndicator({ filled.value }, bar, drawStopIndicator = {}) else LinearProgressIndicator(bar)
+            Hints(previous, isVisible, Modifier.padding(top = 20.dp))
             Box(Modifier.padding(top = 8.dp).heightIn(min = 48.dp)) {
                 if (onCancel != null) TextButton(onCancel) { Text("Batalkan") }
             }
@@ -151,7 +157,7 @@ internal fun DownloadWait(
 }
 
 @Composable
-private fun Hints(previous: Int?, modifier: Modifier) {
+private fun Hints(previous: Int?, isVisible: Boolean, modifier: Modifier) {
     val hints = remember(previous) {
         listOfNotNull(
             "Episode ini langsung diputar begitu selesai.",
@@ -161,8 +167,8 @@ private fun Hints(previous: Int?, modifier: Modifier) {
         )
     }
     var index by remember { mutableIntStateOf(0) }
-    LaunchedEffect(hints) {
-        while (true) {
+    LaunchedEffect(hints, isVisible) {
+        while (isVisible) {
             delay(HINT_MS)
             index++
         }
@@ -183,10 +189,10 @@ private class Splash(val center: Offset) {
 }
 
 @Composable
-private fun FillingPoster(poster: Any?, frame: Any?, level: () -> Float, modifier: Modifier) {
+private fun FillingPoster(poster: Any?, frame: Any?, isVisible: Boolean, level: () -> Float, modifier: Modifier) {
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
-    val wave = rememberLoop(2200, "wave")
+    val wave = if (isVisible) rememberLoop(2200, "wave") else null
     val sway = remember { Animatable(0f) }
     var splashes by remember { mutableStateOf(emptyList<Splash>()) }
     val water = remember { Path() }
@@ -220,7 +226,7 @@ private fun FillingPoster(poster: Any?, frame: Any?, level: () -> Float, modifie
                 val filled = level()
                 val height = (4 + 12 * sway.value).dp.toPx()
                 // Before the first percent there is a little water at the bottom, so there is something to play with.
-                water.fillWithWater(size, 0.06f + 0.94f * filled, wave.value, height * minOf(1f, (1f - filled) * 10f), 4.dp.toPx())
+                water.fillWithWater(size, 0.06f + 0.94f * filled, wave?.value ?: 0f, height * minOf(1f, (1f - filled) * 10f), 4.dp.toPx())
                 clipPath(water) { this@drawWithContent.drawContent() }
                 if (filled < 1f) drawPath(water, shine.copy(alpha = 0.8f), style = Stroke(2.dp.toPx()))
                 splashes.forEach {

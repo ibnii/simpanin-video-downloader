@@ -5,6 +5,7 @@ import com.downloader.app.core.DownloadException
 import com.downloader.app.extractor.ytdlp.continueIn
 import com.downloader.app.extractor.ytdlp.dropStaleResults
 import com.downloader.app.extractor.ytdlp.finishedFile
+import com.downloader.app.extractor.ytdlp.isNeverRun
 import com.downloader.app.extractor.ytdlp.isOrphan
 import com.downloader.app.extractor.ytdlp.isYouTube
 import com.yausername.youtubedl_android.YoutubeDLRequest
@@ -206,5 +207,14 @@ class YtDlpFilesTest {
     fun `only links to youtube itself count as youtube`() {
         assertTrue(isYouTube("https://www.youtube.com/watch?v=jNQXAC9IVRw"))
         assertFalse(isYouTube("https://www.instagram.com/youtube.com/p/DW1nEqGEbhB/"))
+    }
+
+    @Test
+    fun `only an unpacked program that was never compiled is new`() {
+        assertFalse("not unpacked", isNeverRun(file("zip")))
+        val program = file("yt-dlp/yt_dlp/extractor/youtube/_video.py").let { File(workDir, "yt-dlp") }
+        assertTrue(isNeverRun(program))
+        file("yt-dlp/yt_dlp/extractor/youtube/__pycache__/_video.cpython-312.pyc")
+        assertFalse(isNeverRun(program))
     }
 }

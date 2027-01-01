@@ -7,6 +7,7 @@ import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,12 +48,14 @@ internal fun <T : Any> Modifier.dragToSelect(
     val currentOnEnd by rememberUpdatedState(onEnd)
     val density = LocalDensity.current
     var drag by remember { mutableStateOf<Drag?>(null) }
+    // Reading the drag itself here would compose the caller again for every move of the finger.
+    val isDragging by remember { derivedStateOf { drag != null } }
 
     fun reach(position: Offset) {
         currentNearest(position)?.let(currentOnReach)
     }
 
-    LaunchedEffect(drag != null) {
+    LaunchedEffect(isDragging) {
         var last = withFrameNanos { it }
         while (true) {
             val now = withFrameNanos { it }

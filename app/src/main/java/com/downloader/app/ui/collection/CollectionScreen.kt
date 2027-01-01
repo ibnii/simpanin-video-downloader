@@ -43,7 +43,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -97,20 +96,24 @@ fun CollectionScreen(
 ) {
     val viewModel = rememberDownloadsViewModel(container, showMessage)
     val loaded by viewModel.collection.collectAsStateWithLifecycle()
-    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val movingIds by viewModel.movingIds.collectAsStateWithLifecycle()
+    val deleteConfirmation by viewModel.deleteConfirmation.collectAsStateWithLifecycle()
     val history by container.playback.history.collectAsStateWithLifecycle(WatchHistory())
     val progress by container.playback.progress.collectAsStateWithLifecycle(emptyMap())
+    val actions = remember(viewModel, onOpenLink) { viewModel.collectionActions(onOpenLink) }
+    val watch = remember(history, progress) { WatchState(history, progress) }
     CollectionContent(
         collections = loaded ?: return,
         platform = platform,
-        movingIds = state.movingIds,
-        actions = viewModel.collectionActions(onOpenLink),
+        movingIds = movingIds,
+        actions = actions,
         onPlatformChange = onPlatformChange,
         onOpenHome = onOpenHome,
         modifier = modifier,
-        watch = WatchState(history, progress),
+        watch = watch,
+        ratios = viewModel.ratios,
     )
-    state.confirmDelete?.let {
+    deleteConfirmation?.let {
         DeleteConfirmDialog(it, onConfirm = viewModel::confirmDelete, onDismiss = viewModel::dismissDeleteDialog)
     }
 }
@@ -151,11 +154,10 @@ internal fun CollectionContent(
     onOpenHome: () -> Unit,
     modifier: Modifier = Modifier,
     watch: WatchState = WatchState(),
+    ratios: PictureRatios = remember { PictureRatios() },
 ) {
     var dramaKey by rememberSaveable { mutableStateOf<String?>(null) }
     var query by rememberSaveable { mutableStateOf<String?>(null) }
-    // Learned from the pictures, because the shape of a file is not stored.
-    val ratios = remember { mutableStateMapOf<String, Float>() }
     // Keeps the scroll position and filter of a screen while a drama opened from it is showing.
     val levels = rememberSaveableStateHolder()
 
@@ -210,7 +212,7 @@ internal fun CollectionContent(
 private fun OverviewContent(
     collections: List<PlatformCollection>,
     query: String?,
-    ratios: MutableMap<String, Float>,
+    ratios: PictureRatios,
     movingIds: Set<Long>,
     actions: CollectionActions,
     onSearch: (String?) -> Unit,
@@ -273,7 +275,7 @@ private fun SearchResults(
         return
     }
     LazyColumn(modifier, contentPadding = PaddingValues(bottom = 16.dp + LocalBottomBarSpace.current)) {
-        items(entries, key = { it.key }) { entry ->
+        items(entries, key = { it.key }, contentType = { it::class }) { entry ->
             when (entry) {
                 is CollectionEntry.Drama -> DramaRow(entry, { onOpenEntry(entry) }) { actions.deleteDrama(entry) }
                 is CollectionEntry.File -> FileRow(entry.record, movingIds, actions)
@@ -285,7 +287,7 @@ private fun SearchResults(
 @Composable
 private fun PlatformShelf(
     collection: PlatformCollection,
-    ratios: MutableMap<String, Float>,
+    ratios: PictureRatios,
     onOpenAll: () -> Unit,
     onOpenEntry: (CollectionEntry) -> Unit,
 ) {
@@ -344,7 +346,7 @@ private fun PlatformShelf(
 @Composable
 private fun PlatformContent(
     collection: PlatformCollection,
-    ratios: MutableMap<String, Float>,
+    ratios: PictureRatios,
     movingIds: Set<Long>,
     actions: CollectionActions,
     onOpenEntry: (CollectionEntry) -> Unit,
@@ -391,7 +393,7 @@ private fun PlatformContent(
 @Composable
 private fun EntryTile(
     entry: CollectionEntry,
-    ratios: MutableMap<String, Float>,
+    ratios: PictureRatios,
     onClick: () -> Unit,
     menu: @Composable () -> Unit,
 ) {
@@ -417,14 +419,14 @@ private fun EntryTile(
 
 /** Picture of an entry, marked with what it is and whether it goes away with the app. */
 @Composable
-private fun EntryPicture(entry: CollectionEntry, ratios: MutableMap<String, Float>, modifier: Modifier) {
+private fun EntryPicture(entry: CollectionEntry, ratios: PictureRatios, modifier: Modifier) {
     Box(modifier.clip(MaterialTheme.shapes.small)) {
         MediaThumbnail(
             entry.thumbnail,
             entry.kind,
             Modifier.fillMaxSize(),
             fallback = entry.frame,
-            onAspectRatio = { ratios[entry.key] = it },
+            onAspectRatio = { ratios.of(entry.key).value = it },
         )
         val corner = Modifier.align(Alignment.BottomStart).padding(6.dp)
         when {
@@ -457,10 +459,10 @@ private val CollectionEntry.openLabel: String
     get() = if (this is CollectionEntry.Drama) "Buka daftar episode" else "Buka file"
 
 /** Width over height. Until the picture of a file has loaded this is the usual shape on its platform. */
-private fun CollectionEntry.aspectRatio(known: Map<String, Float>): Float = when {
+private fun CollectionEntry.aspectRatio(known: PictureRatios): Float = when {
     this is CollectionEntry.Drama -> 3f / 4f
     kind == MediaKind.AUDIO -> 1f
-    else -> (known[key] ?: if (platform == Platform.YOUTUBE) WIDEST else TALLEST).coerceIn(TALLEST, WIDEST)
+    else -> (known.of(key).value ?: if (platform == Platform.YOUTUBE) WIDEST else TALLEST).coerceIn(TALLEST, WIDEST)
 }
 
 @Composable

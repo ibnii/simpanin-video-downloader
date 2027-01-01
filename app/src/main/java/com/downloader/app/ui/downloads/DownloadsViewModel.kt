@@ -6,10 +6,12 @@ import com.downloader.app.core.DownloadError
 import com.downloader.app.core.DownloadException
 import com.downloader.app.core.DownloadRecord
 import com.downloader.app.core.DownloadRepository
+import com.downloader.app.core.DownloadStatus
 import com.downloader.app.core.MediaStorage
 import com.downloader.app.core.Platform
 import com.downloader.app.core.StoredMedia
 import com.downloader.app.core.dramaKey
+import com.downloader.app.ui.collection.PictureRatios
 import com.downloader.app.ui.collection.PlatformCollection
 import com.downloader.app.ui.collection.buildCollection
 import com.downloader.app.ui.common.deleteFailedMessage
@@ -22,7 +24,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -84,18 +88,27 @@ class DownloadsViewModel(
 
     private val filter = MutableStateFlow(Filter())
     private val expandedGroups = MutableStateFlow<Set<String>>(emptySet())
-    private val movingIds = MutableStateFlow<Set<Long>>(emptySet())
-    private val confirmDelete = MutableStateFlow<DeleteConfirmation?>(null)
+    private val _movingIds = MutableStateFlow<Set<Long>>(emptySet())
+    private val _deleteConfirmation = MutableStateFlow<DeleteConfirmation?>(null)
+
+    /** As in [uiState], for a screen that should not follow every percent of a download. */
+    val movingIds: StateFlow<Set<Long>> = _movingIds.asStateFlow()
+
+    /** As in [uiState]. What the user is asked to confirm. */
+    val deleteConfirmation: StateFlow<DeleteConfirmation?> = _deleteConfirmation.asStateFlow()
+
+    /** Kept here so that Koleksi has the right shapes at once when it is opened again. */
+    val ratios = PictureRatios()
 
     private val _events = Channel<DownloadsEvent>(Channel.BUFFERED)
     val events: Flow<DownloadsEvent> = _events.receiveAsFlow()
 
     val uiState: StateFlow<DownloadsUiState> = combine(
-        history,
+        history.conflate(),
         filter,
         expandedGroups,
-        movingIds,
-        confirmDelete,
+        _movingIds,
+        _deleteConfirmation,
     ) { records, filter, expanded, moving, confirm ->
         DownloadsUiState(
             isLoading = false,
@@ -121,14 +134,18 @@ class DownloadsViewModel(
 
     /** Finished files by platform, or null until the first load. */
     val collection: StateFlow<List<PlatformCollection>?> = present
-        .map(::buildCollection)
+        .conflate()
+        // Only these count, and the percent of a running download does not change them.
+        .map { records -> records.filter { it.status == DownloadStatus.DONE } }
         .distinctUntilChanged()
+        .map(::buildCollection)
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     init {
         viewModelScope.launch {
             repository.observeAll()
+                .conflate()
                 .map { records -> records.mapTo(mutableSetOf()) { it.spec.platform } }
                 .distinctUntilChanged()
                 .flowOn(Dispatchers.Default)
@@ -171,11 +188,11 @@ class DownloadsViewModel(
     }
 
     fun requestDeleteRecord(record: DownloadRecord) {
-        confirmDelete.value = DeleteConfirmation.Single(record.id, record.spec.title)
+        _deleteConfirmation.value = DeleteConfirmation.Single(record.id, record.spec.title)
     }
 
     fun requestDeleteGroup(group: DownloadListItem.Group) {
-        confirmDelete.value = DeleteConfirmation.Group(
+        _deleteConfirmation.value = DeleteConfirmation.Group(
             groupKey = group.groupKey,
             title = group.title,
             allIds = group.allIds,
@@ -184,12 +201,12 @@ class DownloadsViewModel(
     }
 
     fun requestClearSection(section: DownloadSection, ids: List<Long>) {
-        if (ids.isNotEmpty()) confirmDelete.value = DeleteConfirmation.Section(section, ids)
+        if (ids.isNotEmpty()) _deleteConfirmation.value = DeleteConfirmation.Section(section, ids)
     }
 
     /** Only what is saved on the phone; episodes still waiting or failed stay in Riwayat. */
     fun requestDeleteEpisodes(title: String, episodes: List<DownloadRecord>, scope: DeleteScope = DeleteScope.ALL) {
-        confirmDelete.value = DeleteConfirmation.Group(
+        _deleteConfirmation.value = DeleteConfirmation.Group(
             groupKey = episodes.firstOrNull()?.let { dramaKey(it.spec.platform, title) } ?: title,
             title = title,
             allIds = episodes.map { it.id },
@@ -199,12 +216,12 @@ class DownloadsViewModel(
     }
 
     fun dismissDeleteDialog() {
-        confirmDelete.value = null
+        _deleteConfirmation.value = null
     }
 
     fun confirmDelete() {
-        val target = confirmDelete.value ?: return
-        confirmDelete.value = null
+        val target = _deleteConfirmation.value ?: return
+        _deleteConfirmation.value = null
         if (target is DeleteConfirmation.Group) {
             expandedGroups.update { it - target.groupKey }
         }
@@ -243,7 +260,7 @@ class DownloadsViewModel(
             } catch (_: Exception) {
                 _events.trySend(DownloadsEvent.Message(DownloadError.UNKNOWN.message()))
             } finally {
-                movingIds.update { it - id }
+                _movingIds.update { it - id }
             }
         }
     }
@@ -264,10 +281,10 @@ class DownloadsViewModel(
                     } catch (_: Exception) {
                         errors += DownloadError.UNKNOWN
                     }
-                    movingIds.update { it - id }
+                    _movingIds.update { it - id }
                 }
             } finally {
-                movingIds.update { it - own.toSet() }
+                _movingIds.update { it - own.toSet() }
             }
             if (errors.isNotEmpty()) {
                 _events.trySend(DownloadsEvent.Message("${errors.size} file gagal dipindahkan. ${errors.first().message()}"))
@@ -301,7 +318,7 @@ class DownloadsViewModel(
 
     private fun tryStartMoving(id: Long): Boolean {
         var added = false
-        movingIds.update { current ->
+        _movingIds.update { current ->
             if (id in current) {
                 added = false
                 current

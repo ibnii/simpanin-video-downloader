@@ -25,6 +25,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -67,9 +68,14 @@ internal fun EpisodeGrid(episodes: List<DownloadRecord>, watch: DramaWatch, onOp
     BoxWithConstraints(modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp)) {
         val columns = ((maxWidth + TILE_GAP) / (TILE_WIDTH + TILE_GAP)).toInt().coerceAtLeast(1)
         Column(verticalArrangement = Arrangement.spacedBy(TILE_GAP)) {
-            episodes.chunked(columns).forEach { row ->
+            val rows = remember(episodes, columns) { episodes.chunked(columns) }
+            rows.forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(TILE_GAP)) {
-                    row.forEach { EpisodeTile(it, episodeMarks(it, watch), { onOpen(it.id) }, Modifier.weight(1f)) }
+                    row.forEach { episode ->
+                        // Every percent brings new but equal objects, which alone would draw all tiles again.
+                        val (record, marks) = remember(episode, watch) { episode to episodeMarks(episode, watch) }
+                        EpisodeTile(record, marks, { onOpen(record.id) }, Modifier.weight(1f))
+                    }
                     repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }

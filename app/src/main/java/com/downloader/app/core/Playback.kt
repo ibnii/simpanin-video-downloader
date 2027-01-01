@@ -47,6 +47,10 @@ interface PlaybackStore {
     suspend fun addWatched(platform: Platform, folder: String, number: Int)
     suspend fun setSubtitlesOn(on: Boolean)
 
-    /** Forgets the positions of every download that is not in [ids]. */
+    /** How loud the download [id] is in LUFS, or null if it was never measured. */
+    suspend fun loudness(id: Long): Float?
+    suspend fun setLoudness(id: Long, lufs: Float)
+
+    /** Forgets the positions and the loudness of every download that is not in [ids]. */
     suspend fun keepOnly(ids: Set<Long>)
 }

@@ -9,6 +9,7 @@ import com.downloader.app.finish
 import java.io.IOException
 import java.lang.reflect.Proxy
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
@@ -94,5 +95,21 @@ class MoveAllTest {
         val message = viewModel.events.first() as DownloadsEvent.Message
         assertEquals(true, message.text.startsWith("2 file belum terhapus."))
         assertEquals(listOf(3L), deleted)
+    }
+
+    @Test
+    fun `Koleksi hears of moving files and questions without Riwayat`() = runTest {
+        val finish = CompletableDeferred<Unit>()
+        val viewModel = viewModel { _, _ -> finish.await() }
+        viewModel.move(1, toGallery = true)
+        viewModel.requestClearSection(DownloadSection.CANCELED, listOf(2))
+
+        assertEquals(setOf(1L), viewModel.movingIds.value)
+        assertEquals(DeleteConfirmation.Section(DownloadSection.CANCELED, listOf(2)), viewModel.deleteConfirmation.value)
+
+        viewModel.dismissDeleteDialog()
+        finish.complete(Unit)
+        assertEquals(null, viewModel.deleteConfirmation.value)
+        assertEquals(emptySet<Long>(), viewModel.movingIds.first { it.isEmpty() })
     }
 }
