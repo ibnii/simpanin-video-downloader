@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -43,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -63,6 +65,7 @@ import com.downloader.app.core.SubtitleStyle
 import com.downloader.app.ui.common.TitledSheet
 import com.downloader.app.ui.common.message
 import com.downloader.app.ui.downloads.canRetry
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
@@ -143,7 +146,24 @@ internal fun DramaContent(
             if (index != null && index != pager.currentPage) pager.requestScrollToPage(index)
         }
     }
-    LaunchedEffect(landscape) { actions.turn(landscape) }
+    val taps = rememberDoubleTaps()
+    // Only for landscape, where they come and go with a tap.
+    var controls by remember { mutableStateOf(true) }
+    var uses by remember { mutableStateOf(0) }
+    val isPlaying = playback.wantsToPlay && !playback.ended && !playback.failed
+    val isSliding = playback.slide != null
+    val accessibility = LocalAccessibilityManager.current
+    LaunchedEffect(landscape) {
+        actions.turn(landscape)
+        controls = true
+    }
+    LaunchedEffect(playback.ended) { if (playback.ended) controls = true }
+    LaunchedEffect(landscape, controls, isPlaying, isSliding, uses, listOpen) {
+        if (landscape && controls && !isSliding && !listOpen && hidesControls(isPlaying, playback, landscape = true)) {
+            delay(accessibility?.calculateRecommendedTimeoutMillis(CONTROLS_MS, containsControls = true) ?: CONTROLS_MS)
+            controls = false
+        }
+    }
     BackHandler(landscape) { wantsLandscape = false }
     LaunchedEffect(pager) {
         // Asks the layout for the key: a download that finishes moves the pages, and the index alone may lag behind.
@@ -165,11 +185,12 @@ internal fun DramaContent(
         VerticalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, key = { pages[it].key }) { index ->
             when (val page = pages[index]) {
                 is DramaPage.Watch -> WatchPage(
-                    drama.title, page, playback.takeIf { it.recordId == page.record.id }, subtitleStyle, player, actions,
+                    drama.title, page, playback.takeIf { it.recordId == page.record.id }, subtitleStyle, player, actions, taps,
                     isFocused = isFocused,
-                    onToggleFocus = { isFocused = !isFocused },
+                    landscape = landscape,
+                    onToggleFocus = { if (landscape) controls = !controls else isFocused = !isFocused },
                     onOpenList = { listOpen = true },
-                    onFullScreen = { wantsLandscape = true }.takeIf { !landscape && !isFocused },
+                    onFullScreen = { wantsLandscape = true }.takeIf { !landscape },
                 )
                 is DramaPage.Gap -> GapPage(
                     page, series, actions,
@@ -179,9 +200,10 @@ internal fun DramaContent(
                 )
             }
         }
-        // Pages without a picture have nothing to focus on, and no place to tap to leave focus mode.
+        // Pages without a picture have nothing to focus on, so the controls stay.
         val hasPicture = pages.getOrNull(pager.currentPage) is DramaPage.Watch && !playback.failed
-        AnimatedVisibility(!isFocused || !hasPicture, enter = fadeIn(), exit = fadeOut()) {
+        val isFullScreen = landscape && hasPicture
+        AnimatedVisibility(!isFullScreen && (!isFocused || !hasPicture), enter = fadeIn(), exit = fadeOut()) {
             PlayerTopBar(
                 title = null,
                 playback = playback,
@@ -195,8 +217,32 @@ internal fun DramaContent(
                         Icon(painterResource(R.drawable.ic_rotate), contentDescription = "Putar layar", tint = Color.White)
                     }
                 }
+                if (hasPicture) Spacer(Modifier.size(FOCUS_BUTTON))
             }
         }
+        if (hasPicture && !landscape) {
+            // On its own, because it is the only way out of focus mode. Sits in the gap that the bar leaves for it.
+            FocusButton(
+                isFocused,
+                onClick = { isFocused = !isFocused },
+                Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 4.dp, end = 4.dp + FOCUS_BUTTON),
+            )
+        }
+        val page = pages.getOrNull(pager.currentPage) as? DramaPage.Watch
+        LandscapeControls(
+            visible = controls && isFullScreen,
+            title = drama.title,
+            playback = playback,
+            isPlaying = isPlaying,
+            showPlay = !taps.isShown && !isSliding,
+            onTogglePlay = actions.togglePlay,
+            onSeek = actions.seek,
+            onBack = { wantsLandscape = false },
+            onUse = { uses++ },
+            menu = { VideoMenu(playback, actions.openInOtherApp, actions.setSubtitlesOn, onOpen = { uses++ }) },
+            episode = page?.label,
+            onOpenEpisodes = { listOpen = true },
+        )
         if (playback.isFast) FastBadge(Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 12.dp))
     }
 
@@ -207,7 +253,22 @@ internal fun DramaContent(
     }
 }
 
-/** [playback] is null while another page is playing. */
+private val FOCUS_BUTTON = 48.dp
+
+@Composable
+private fun FocusButton(isFocused: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    IconButton(onClick, modifier.size(FOCUS_BUTTON)) {
+        Icon(
+            painterResource(if (isFocused) R.drawable.ic_controls_show else R.drawable.ic_controls_hide),
+            contentDescription = if (isFocused) "Tampilkan kontrol" else "Sembunyikan kontrol",
+            tint = Color.White.copy(alpha = if (isFocused) FOCUS_ALPHA else 1f),
+        )
+    }
+}
+
+private val DramaPage.Watch.label get() = number?.let { "Episode $it" } ?: record.spec.title
+
+/** [playback] is null while another page is playing. In landscape the controls are not part of the page. */
 @Composable
 private fun WatchPage(
     title: String,
@@ -216,15 +277,16 @@ private fun WatchPage(
     subtitleStyle: SubtitleStyle?,
     player: Player,
     actions: DramaActions,
+    taps: DoubleTaps,
     isFocused: Boolean,
+    landscape: Boolean,
     onToggleFocus: () -> Unit,
     onOpenList: () -> Unit,
     onFullScreen: (() -> Unit)?,
 ) {
-    val label = page.number?.let { "Episode $it" } ?: page.record.spec.title
+    val label = page.label
     val isPaused = playback != null && !playback.wantsToPlay
     var draggedTo by remember { mutableStateOf<Long?>(null) }
-    val taps = rememberDoubleTaps()
     val buttonReach = with(LocalDensity.current) { PLAY_BUTTON_REACH.toPx() }
     Box(Modifier.fillMaxSize()) {
         Box(
@@ -233,14 +295,14 @@ private fun WatchPage(
                 .playerGestures(
                     onTap = { tap, size ->
                         val (x, y) = tap.position
-                        val isCenter = isCenterTap(x, y, size.width, size.height)
-                        val onSingle = { if (pausesOnTap(isFocused, isCenter)) actions.togglePlay() else onToggleFocus() }
                         val canSkip = playback != null && !playback.failed
-                        if (!canSkip || isOnPlayButton(x, y, size.width, size.height, buttonReach)) {
+                        if (landscape && canSkip) {
+                            taps.tap(sideOf(x, size.width), tap.position, tap.uptimeMillis, onToggleFocus, actions.skip)
+                        } else if (!canSkip || isOnPlayButton(x, y, size.width, size.height, buttonReach)) {
                             taps.cancelSingle()
-                            onSingle()
+                            actions.togglePlay()
                         } else {
-                            taps.tap(sideOf(x, size.width), tap.position, tap.uptimeMillis, onSingle, actions.skip)
+                            taps.tap(sideOf(x, size.width), tap.position, tap.uptimeMillis, actions.togglePlay, actions.skip)
                         }
                     },
                     onHold = actions.hold,
@@ -263,7 +325,7 @@ private fun WatchPage(
             SlideLabel(playback.slide, playback.durationMs, Modifier.align(Alignment.Center))
         }
         AnimatedVisibility(
-            isPaused && !playback.failed && playback.slide == null && !taps.isShown,
+            isPaused && !landscape && !playback.failed && playback.slide == null && !taps.isShown,
             Modifier.align(Alignment.Center),
             enter = fadeIn(),
             exit = fadeOut(),
@@ -274,7 +336,7 @@ private fun WatchPage(
         if (subtitle != null && subtitleStyle != null) {
             SubtitleText(subtitle, subtitleStyle, playback.aspect)
         }
-        AnimatedVisibility(!isFocused, Modifier.align(Alignment.BottomStart), enter = fadeIn(), exit = fadeOut()) {
+        AnimatedVisibility(!isFocused && !landscape, Modifier.align(Alignment.BottomStart), enter = fadeIn(), exit = fadeOut()) {
             Column(
                 Modifier
                     .fillMaxWidth()
@@ -311,8 +373,8 @@ private fun WatchPage(
                 TimeLine(playback ?: Playback(), actions.seek, Modifier.padding(horizontal = 16.dp), onDrag = { draggedTo = it })
             }
         }
-        SkipOverlay(taps)
-        if (onFullScreen != null && playback?.failed != true) FullScreenButton(playback?.aspect, onFullScreen)
+        if (playback != null) SkipOverlay(taps)
+        if (onFullScreen != null && playback?.failed != true) FullScreenButton(playback?.aspect, isDimmed = isFocused, onFullScreen)
     }
 }
 

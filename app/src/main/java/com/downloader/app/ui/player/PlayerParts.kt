@@ -2,6 +2,7 @@ package com.downloader.app.ui.player
 
 import android.view.SurfaceView
 import android.view.TextureView
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -44,6 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.changedToUp
@@ -95,19 +97,23 @@ internal fun VideoPicture(player: Player, playback: Playback, isActive: Boolean,
     }
 }
 
+/** For what stays on the screen in focus mode. */
+internal const val FOCUS_ALPHA = 0.6f
+
 /** Whether a picture of this shape gets larger by turning the screen. */
 internal fun isWide(aspect: Float?): Boolean = aspect != null && aspect > 1f
 
-/** Right below the picture of a wide video, while the screen is upright. */
+/** Right below the picture of a wide video, while the screen is upright. [isDimmed] keeps it in the background of focus mode. */
 @Composable
-internal fun FullScreenButton(aspect: Float?, onClick: () -> Unit) {
+internal fun FullScreenButton(aspect: Float?, isDimmed: Boolean = false, onClick: () -> Unit) {
     if (aspect == null || !isWide(aspect)) return
+    val alpha by animateFloatAsState(if (isDimmed) FOCUS_ALPHA else 1f, label = "full screen button")
     BoxWithConstraints(Modifier.fillMaxSize()) {
         if (maxWidth >= maxHeight) return@BoxWithConstraints
         val pictureBottom = (maxHeight + maxWidth / aspect) / 2
         TextButton(
             onClick,
-            Modifier.align(Alignment.TopCenter).padding(top = pictureBottom + 8.dp),
+            Modifier.align(Alignment.TopCenter).padding(top = pictureBottom + 8.dp).graphicsLayer { this.alpha = alpha },
             colors = ButtonDefaults.textButtonColors(containerColor = Color(0xFF262626), contentColor = Color.White),
             contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
         ) {
@@ -125,13 +131,6 @@ internal fun KeepScreenOn(enabled: Boolean) {
         onDispose { view.keepScreenOn = false }
     }
 }
-
-/** In focus mode every tap only brings the controls back. */
-internal fun pausesOnTap(isFocused: Boolean, isCenter: Boolean): Boolean = isCenter && !isFocused
-
-/** The middle half of the width and the middle third of the height. */
-internal fun isCenterTap(x: Float, y: Float, width: Int, height: Int): Boolean =
-    x in width / 4f..width * 3 / 4f && y in height / 3f..height * 2 / 3f
 
 /** Where the back gesture begins. The system does not report its own width for it while the bars are hidden. */
 private val BACK_EDGE = 40.dp
@@ -233,7 +232,6 @@ internal fun PlayerTopBar(
     modifier: Modifier = Modifier,
     actions: @Composable () -> Unit = {},
 ) {
-    var menuOpen by remember { mutableStateOf(false) }
     Row(modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Kembali", tint = Color.White) }
         Text(
@@ -245,26 +243,32 @@ internal fun PlayerTopBar(
             overflow = TextOverflow.Ellipsis,
         )
         actions()
-        Box {
-            IconButton({ menuOpen = true }) { Icon(Icons.Default.MoreVert, contentDescription = "Menu video", tint = Color.White) }
-            DropdownMenu(menuOpen, onDismissRequest = { menuOpen = false }) {
-                if (playback.hasSubtitles) {
-                    DropdownMenuItem(
-                        text = { Text(if (playback.subtitlesOn) "Sembunyikan subtitle" else "Tampilkan subtitle") },
-                        onClick = {
-                            menuOpen = false
-                            onSubtitlesChange(!playback.subtitlesOn)
-                        },
-                    )
-                }
+        VideoMenu(playback, onOpenInOtherApp, onSubtitlesChange)
+    }
+}
+
+@Composable
+internal fun VideoMenu(playback: Playback, onOpenInOtherApp: () -> Unit, onSubtitlesChange: (Boolean) -> Unit, onOpen: () -> Unit = {}) {
+    var menuOpen by remember { mutableStateOf(false) }
+    Box {
+        IconButton({ menuOpen = true; onOpen() }) { Icon(Icons.Default.MoreVert, contentDescription = "Menu video", tint = Color.White) }
+        DropdownMenu(menuOpen, onDismissRequest = { menuOpen = false }) {
+            if (playback.hasSubtitles) {
                 DropdownMenuItem(
-                    text = { Text("Buka di aplikasi lain") },
+                    text = { Text(if (playback.subtitlesOn) "Sembunyikan subtitle" else "Tampilkan subtitle") },
                     onClick = {
                         menuOpen = false
-                        onOpenInOtherApp()
+                        onSubtitlesChange(!playback.subtitlesOn)
                     },
                 )
             }
+            DropdownMenuItem(
+                text = { Text("Buka di aplikasi lain") },
+                onClick = {
+                    menuOpen = false
+                    onOpenInOtherApp()
+                },
+            )
         }
     }
 }

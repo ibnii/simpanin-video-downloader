@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.onClick
@@ -88,7 +89,10 @@ internal fun VideoPlayer(
     VideoContent(title, poster, playback, subtitleStyle, viewModel.player, actions)
 }
 
-/** Focus mode here means that the controls are hidden. Double taps beside the play button skip. */
+/**
+ * Upright, a tap anywhere pauses and shows the controls. In landscape it only shows or hides them, and the button in the
+ * middle pauses. Double taps skip.
+ */
 @Composable
 internal fun VideoContent(
     title: String,
@@ -107,26 +111,25 @@ internal fun VideoContent(
     val accessibility = LocalAccessibilityManager.current
     val isPlaying = playback.wantsToPlay && !playback.ended && !playback.failed
 
-    LaunchedEffect(landscape) { actions.turn(landscape) }
+    LaunchedEffect(landscape) {
+        actions.turn(landscape)
+        controls = true
+    }
     BackHandler(landscape) { landscape = false }
     LaunchedEffect(playback.ended) { if (playback.ended) controls = true }
     val isSliding = playback.slide != null
-    LaunchedEffect(controls, isPlaying, isSliding, uses) {
-        if (controls && isPlaying && !isSliding) {
+    LaunchedEffect(controls, isPlaying, isSliding, uses, landscape) {
+        if (controls && hidesControls(isPlaying, playback, landscape) && !isSliding) {
             delay(accessibility?.calculateRecommendedTimeoutMillis(CONTROLS_MS, containsControls = true) ?: CONTROLS_MS)
             controls = false
         }
     }
     KeepScreenOn(isPlaying)
 
-    fun onCenterTap() {
-        taps.cancelSingle()
-        if (pausesOnTap(isFocused = !controls, isCenter = true)) {
-            actions.togglePlay()
-            uses++
-        } else {
-            controls = true
-        }
+    fun onSingleTap() {
+        actions.togglePlay()
+        controls = true
+        uses++
     }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
@@ -136,12 +139,13 @@ internal fun VideoContent(
                 .playerGestures(
                     onTap = { tap, size ->
                         val (x, y) = tap.position
-                        if (isOnPlayButton(x, y, size.width, size.height, buttonReach)) {
-                            onCenterTap()
+                        if (!landscape && isOnPlayButton(x, y, size.width, size.height, buttonReach)) {
+                            taps.cancelSingle()
+                            onSingleTap()
                         } else {
                             taps.tap(
                                 sideOf(x, size.width), tap.position, tap.uptimeMillis,
-                                onSingle = { controls = !controls },
+                                onSingle = { if (landscape) controls = !controls else onSingleTap() },
                                 onSkip = actions.skip,
                             )
                         }
@@ -152,8 +156,10 @@ internal fun VideoContent(
                 )
                 .semantics {
                     contentDescription = "Video $title"
-                    onClick(if (controls) "Sembunyikan kontrol" else "Tampilkan kontrol") { controls = !controls; true }
-                    customActions = skipActions(actions.skip)
+                    onClick(if (isPlaying) "Jeda" else "Putar") { onSingleTap(); true }
+                    customActions = listOf(
+                        CustomAccessibilityAction(if (controls) "Sembunyikan kontrol" else "Tampilkan kontrol") { controls = !controls; true },
+                    ) + skipActions(actions.skip)
                 },
         ) {
             VideoPicture(player, playback, isActive = playback.recordId != null, poster, inPager = false)
@@ -165,7 +171,21 @@ internal fun VideoContent(
         if (!landscape && !playback.failed) FullScreenButton(playback.aspect) { landscape = true }
         SkipOverlay(taps)
         if (playback.failed) CannotPlay(actions.openInOtherApp, Modifier.align(Alignment.Center))
-        AnimatedVisibility(controls || playback.failed, Modifier.fillMaxSize(), enter = fadeIn(), exit = fadeOut()) {
+        val isFullScreen = landscape && !playback.failed
+        LandscapeControls(
+            visible = controls && isFullScreen,
+            title = title,
+            playback = playback,
+            isPlaying = isPlaying,
+            showPlay = !taps.isShown && !isSliding,
+            onTogglePlay = actions.togglePlay,
+            onSeek = actions.seek,
+            onBack = { landscape = false },
+            onUse = { uses++ },
+            menu = { VideoMenu(playback, actions.openInOtherApp, actions.setSubtitlesOn, onOpen = { uses++ }) },
+            speed = { SpeedMenu(playback.speed, onOpen = { uses++ }) { actions.setSpeed(it); uses++ } },
+        )
+        AnimatedVisibility((controls || playback.failed) && !isFullScreen, Modifier.fillMaxSize(), enter = fadeIn(), exit = fadeOut()) {
             Controls(
                 title = title,
                 playback = playback,
@@ -265,7 +285,11 @@ private fun SpeedMenu(speed: Float, onOpen: () -> Unit, onSelect: (Float) -> Uni
     }
 }
 
+/** In landscape the controls leave a paused picture alone too. At the end they stay, to offer playing it again. */
+internal fun hidesControls(isPlaying: Boolean, playback: Playback, landscape: Boolean): Boolean =
+    isPlaying || landscape && !playback.ended && !playback.failed
+
 private fun speedLabel(speed: Float) = "${speed.toString().removeSuffix(".0").replace('.', ',')}x"
 
 private val SPEEDS = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
-private const val CONTROLS_MS = 3_000L
+internal const val CONTROLS_MS = 3_000L
