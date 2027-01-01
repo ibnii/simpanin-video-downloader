@@ -182,10 +182,14 @@ class YtDlpEngine(
         }
     }
 
-    /** Runs yt-dlp and returns what it printed. Cancelling the coroutine stops the process and waits until it is gone. */
+    /**
+     * Runs yt-dlp and returns what it printed. Cancelling the coroutine stops the process and waits until it is gone.
+     * With [asksAllClients], YouTube is not read the quick way, whose addresses it may refuse.
+     */
     suspend fun run(
         url: String,
         onLine: ((progress: Float, line: String) -> Unit)? = null,
+        asksAllClients: Boolean = false,
         options: YoutubeDLRequest.() -> Unit,
     ): String {
         try {
@@ -201,7 +205,7 @@ class YtDlpEngine(
             running++
         }
         try {
-            return execute(request(url).apply(options), onLine)
+            return execute(request(url, asksAllClients).apply(options), onLine)
         } catch (e: YoutubeDL.CanceledException) {
             throw CancellationException("yt-dlp was stopped", e)
         } catch (e: YoutubeDLException) {
@@ -220,12 +224,13 @@ class YtDlpEngine(
         }
     }
 
-    private fun request(url: String) = YoutubeDLRequest(url).apply {
+    private fun request(url: String, asksAllClients: Boolean = false) = YoutubeDLRequest(url).apply {
         // The YouTube plugin loads a lot of code, so other sites do not pay for it.
         addOption("--plugin-dirs", File(plugins, if (isYouTube(url)) "youtube" else "other").absolutePath)
         if (isYouTube(url)) {
             // YouTube slows down every single connection. Offered in pieces, a file can use several at once.
-            addOption("--extractor-args", "youtube:formats=dashy")
+            // Naming the clients turns off ytjslessfirst.py, even if they are the usual ones.
+            addOption("--extractor-args", "youtube:formats=dashy" + if (asksAllClients) ";player_client=default" else "")
             // A refused address stays refused, and every piece would try it ten times.
             addOption("--fragment-retries", 3)
         }

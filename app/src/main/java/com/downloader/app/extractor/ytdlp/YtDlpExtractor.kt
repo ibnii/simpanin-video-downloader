@@ -122,11 +122,11 @@ class YtDlpExtractor(
             // does not look up a refused address again by itself, so later attempts read the page.
             val maxAge = if (isYouTube(spec.sourceUrl)) YOUTUBE_MAX_AGE else METADATA_MAX_AGE
             val info = if (attempt == 0) cache.peek(spec.sourceUrl, maxAge) else null
-            info?.let { File(workDir, INFO_FILE).apply { writeText(it) } }
+            Source(info?.let { File(workDir, INFO_FILE).apply { writeText(it) } }, wasRefused = attempt > 0)
         },
-    ) { infoFile ->
+    ) { (infoFile, wasRefused) ->
         val progress = StreamProgress(onProgress)
-        val output = engine.run(spec.sourceUrl, progress::onLine) {
+        val output = engine.run(spec.sourceUrl, progress::onLine, asksAllClients = wasRefused) {
             if (infoFile != null) addOption("--load-info-json", infoFile.absolutePath)
             continueIn(workDir)
             options()
@@ -155,6 +155,9 @@ class YtDlpExtractor(
 
     private fun parseMetadata(text: String): JsonObject =
         parseObject(text) ?: throw DownloadException(DownloadError.UNKNOWN, "yt-dlp printed no metadata")
+
+    /** Without [infoFile], yt-dlp reads the link itself. */
+    private data class Source(val infoFile: File?, val wasRefused: Boolean)
 
     private companion object {
         const val METADATA_MAX_AGE = 10 * 60_000L
