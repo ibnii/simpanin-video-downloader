@@ -6,6 +6,7 @@ import com.downloader.app.core.DownloadRepository
 import com.downloader.app.core.DownloadSpec
 import com.downloader.app.core.DownloadStatus
 import com.downloader.app.core.MediaStorage
+import com.downloader.app.core.Platform
 import com.downloader.app.core.SettingsRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -19,6 +20,7 @@ class DownloadManager(
     private val storage: MediaStorage,
     private val settings: SettingsRepository,
     private val runner: DownloadRunner,
+    private val round: DownloadRound = DownloadRound(),
     private val startWork: (isLocal: Boolean, NetworkType, ExistingWorkPolicy) -> Unit,
 ) {
     /** Keeps a retry from starting a new attempt while [cancel] is still stopping the old one. */
@@ -28,6 +30,7 @@ class DownloadManager(
     suspend fun enqueue(specs: List<DownloadSpec>): List<Long> {
         if (specs.isEmpty()) return emptyList()
         val ids = repository.enqueue(specs)
+        round.add(ids)
         schedule(specs.map { it.platform in DownloadWorker.LOCAL_PLATFORMS }.toSet())
         return ids
     }
@@ -44,8 +47,13 @@ class DownloadManager(
         withContext(Dispatchers.IO) { runner.stop(ids) }
     }
 
+    /** Everything of [platforms] that is running or waiting. */
+    suspend fun cancelAll(platforms: Set<Platform>) =
+        cancel(repository.getAll().filter { it.status.isActive && it.spec.platform in platforms }.map { it.id })
+
     suspend fun retry(ids: List<Long>) {
         changes.withLock { repository.retry(ids) }
+        round.add(ids)
         schedule(setOf(true, false))
     }
 

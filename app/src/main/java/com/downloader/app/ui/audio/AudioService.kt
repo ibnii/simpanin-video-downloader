@@ -1,5 +1,6 @@
 package com.downloader.app.ui.audio
 
+import android.content.Intent
 import android.widget.Toast
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
@@ -21,6 +22,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** What the tabs show of the open audio. */
@@ -35,6 +37,9 @@ class AudioService : MediaSessionService() {
     private var session: MediaSession? = null
     private var toast: Toast? = null
     private val scope = MainScope()
+    private lateinit var positions: AudioPositions
+    private lateinit var sleep: SleepTimer
+    private lateinit var turns: AudioTurns
 
     /** Every audio download by id, to find a file again after it was moved. */
     private var tracks = emptyMap<String, AudioTrack>()
@@ -62,10 +67,23 @@ class AudioService : MediaSessionService() {
             // By default a phone call of ten minutes ends in an error instead of going on afterwards.
             .setStuckSuppressedDetectionTimeoutMs(Int.MAX_VALUE)
             .build()
-        player.addListener(AudioSkipper(player, _unplayable, { it.movedTo(tracks) }, ::tell))
+        val container = (application as DownloaderApp).container
+        positions = AudioPositions(player, scope) { id, position, duration ->
+            // Not in the scope of this service, which may end right after this.
+            container.scope.launch { container.playback.setPosition(id, position, duration) }
+        }
+        sleep = SleepTimer(_sleeping, scope, setVolume = { player.volume = it }, pause = player::pause)
+        turns = AudioTurns(player, positions, sleep)
+        player.addListener(AudioSkipper(player, _unplayable, { it.movedTo(tracks) }, positions::of, sleep::onTrackEnd, ::tell))
         player.addListener(publisher)
+        player.addListener(positions)
+        player.addListener(turns)
         scope.launch {
-            (application as DownloaderApp).container.library.records.collect { records ->
+            positions.load(container.playback.progress.first().mapValues { it.value.positionMs })
+            turns.update()
+        }
+        scope.launch {
+            container.library.records.collect { records ->
                 tracks = audioQueue(records).associateBy { it.id }
                 player.followMoves(tracks)
             }
@@ -81,7 +99,14 @@ class AudioService : MediaSessionService() {
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
 
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        positions.keepCurrent()
+        super.onTaskRemoved(rootIntent)
+    }
+
     override fun onDestroy() {
+        positions.keepCurrent()
+        sleep.set(null)
         scope.cancel()
         current = null
         _nowPlaying.value = null
@@ -135,11 +160,25 @@ class AudioService : MediaSessionService() {
         /** Without anything to play, Media3 takes the notification away. */
         internal fun close() {
             current?.run {
+                positions.keepCurrent()
+                sleep.set(null)
                 session?.player?.run {
                     stop()
                     clearMediaItems()
                 }
                 stopSelf()
+            }
+        }
+
+        private val _sleeping = MutableStateFlow<Sleep?>(null)
+
+        /** Null while no sleep timer is set. */
+        internal val sleeping: StateFlow<Sleep?> = _sleeping.asStateFlow()
+
+        internal fun setSleep(sleep: Sleep?) {
+            current?.run {
+                this.sleep.set(sleep)
+                turns.update()
             }
         }
 

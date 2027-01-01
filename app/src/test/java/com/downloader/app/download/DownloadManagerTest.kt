@@ -118,6 +118,16 @@ class DownloadManagerTest {
     }
 
     @Test
+    fun `canceling everything leaves the other kind of download alone`() = runTest {
+        manager.enqueue(listOf(spec(url = "a"), spec(Platform.WHATSAPP), spec(url = "b")))
+        downloads.claimNext(setOf(Platform.TIKTOK))
+
+        manager.cancelAll(DownloadWorker.platforms(isLocal = false))
+
+        assertEquals(listOf(DownloadStatus.CANCELED, DownloadStatus.QUEUED, DownloadStatus.CANCELED), downloads.statuses())
+    }
+
+    @Test
     fun `only downloads that continue by themselves keep their folder at the start`() = runTest {
         downloads.enqueue(List(5) { spec() })
         repeat(3) { downloads.claimNext(setOf(Platform.TIKTOK)) }

@@ -49,6 +49,31 @@ class EpisodeSelectionTest {
     }
 
     @Test
+    fun addNextKeepsTheSelectionAndGoesOnAfterIt() {
+        val episodes = (1..10).map {
+            Episode("v$it", it, if (it == 5) EpisodeAccess.LOCKED else EpisodeAccess.FREE)
+        }
+        val taken = setOf("v1", "v3")
+
+        val first = EpisodeSelection.addNext(episodes, emptySet(), taken, 3)
+        assertEquals(setOf("v4", "v6", "v7"), first)
+        val second = EpisodeSelection.addNext(episodes, first, taken, 3)
+        assertEquals(first + setOf("v8", "v9", "v10"), second)
+        assertEquals("gaps come last", second + "v2", EpisodeSelection.addNext(episodes, second, taken, 3))
+        assertEquals("nothing left", second + "v2", EpisodeSelection.addNext(episodes, second + "v2", taken, 3))
+    }
+
+    @Test
+    fun addNextFillsGapsAFewAtATime() {
+        val episodes = (1..6).map { Episode("v$it", it, EpisodeAccess.FREE) }
+        val taken = setOf("v6")
+
+        val first = EpisodeSelection.addNext(episodes, emptySet(), taken, 2)
+        assertEquals(setOf("v1", "v2"), first)
+        assertEquals("after the last taken one there is nothing", setOf("v1", "v2", "v3", "v4"), EpisodeSelection.addNext(episodes, first, taken, 2))
+    }
+
+    @Test
     fun progressOnlyCountsEpisodesOfTheSameDrama() {
         fun record(id: Long, selector: String, status: DownloadStatus, platform: Platform = Platform.PINEDRAMA) = DownloadRecord(
             id = id,

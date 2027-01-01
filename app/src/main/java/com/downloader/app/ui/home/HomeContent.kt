@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.tooling.preview.Preview
@@ -70,6 +71,7 @@ internal class HomeActions(
     val onDelete: (Long) -> Unit = {},
     val onOpenDownloads: () -> Unit = {},
     val onOpenCollection: (Platform?) -> Unit = {},
+    val onOpenEntry: (CollectionEntry) -> Unit = {},
 )
 
 /** [overview] is null until the stored downloads are loaded. */
@@ -84,6 +86,8 @@ internal fun HomeContent(
 ) {
     val grid = rememberLazyGridState()
     var dockHeight by remember { mutableIntStateOf(0) }
+    // Across the whole width, the button would cover most of what a phone in landscape has room for.
+    val isCompact = LocalConfiguration.current.screenHeightDp < COMPACT_HEIGHT_DP
     val newest = pending.firstOrNull()?.id
     // Every percent brings new but equal entries, which alone would draw all tiles again.
     val saved = remember(overview?.recent) { overview?.recent.orEmpty() }
@@ -126,7 +130,10 @@ internal fun HomeContent(
         }
         PasteDock(
             actions.onPaste,
-            Modifier.align(Alignment.BottomCenter).onSizeChanged { dockHeight = it.height },
+            isCompact,
+            Modifier
+                .align(if (isCompact) Alignment.BottomEnd else Alignment.BottomCenter)
+                .onSizeChanged { dockHeight = it.height },
         )
     }
 }
@@ -188,7 +195,7 @@ private fun LazyGridScope.recent(entries: List<CollectionEntry>, actions: HomeAc
         )
     }
     items(entries, key = { it.key }, contentType = { "tile" }) { entry ->
-        RecentTile(entry, { actions.onOpenCollection(entry.platform) }, Modifier.padding(start = 8.dp, end = 8.dp, bottom = 12.dp))
+        RecentTile(entry, { actions.onOpenEntry(entry) }, Modifier.padding(start = 8.dp, end = 8.dp, bottom = 12.dp))
     }
 }
 
@@ -196,6 +203,8 @@ private fun Map<Long, ResolvedMedia.Single>.currentQuality(item: DownloadListIte
     val record = (item as? DownloadListItem.Record)?.record ?: return null
     return this[record.id]?.options?.firstOrNull { it.isIn(record.spec.selector) }?.shortLabel
 }
+
+private const val COMPACT_HEIGHT_DP = 480
 
 private fun previewRecord(id: Long, status: DownloadStatus, progress: Int? = null, error: DownloadError? = null) = DownloadRecord(
     id = id,
@@ -233,6 +242,7 @@ internal fun HomePreview(mode: ThemeMode, filled: Boolean) = DownloaderTheme(mod
 
 @Preview(widthDp = 360, heightDp = 720)
 @Preview(widthDp = 320, heightDp = 720, fontScale = 2f)
+@Preview(widthDp = 720, heightDp = 360)
 @Composable
 private fun LightPreview() = HomePreview(ThemeMode.LIGHT, filled = true)
 

@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.downloader.app.core.DownloadError
 import com.downloader.app.core.DownloadException
+import com.downloader.app.core.DownloadRecord
 import com.downloader.app.core.DownloadSpec
 import com.downloader.app.core.DownloadSpecs
 import com.downloader.app.core.Episode
@@ -59,11 +60,15 @@ class HomeViewModel(
     private val links: LinkQueue,
     private val settings: SettingsRepository,
     private val enqueueDownloads: suspend (List<DownloadSpec>) -> Unit,
+    private val records: suspend () -> List<DownloadRecord> = { emptyList() },
 ) : ViewModel() {
     private val _state = MutableStateFlow(HomeUiState())
     val state: StateFlow<HomeUiState> = _state.asStateFlow()
 
     private val offered = mutableSetOf<Long>()
+
+    /** A link that took the place of an open picker. Its own one opens even though the other link still waits. */
+    private var replacing: Long? = null
 
     init {
         viewModelScope.launch {
@@ -71,8 +76,11 @@ class HomeViewModel(
                 val new = all.filter { it.state is LinkState.Choosing && offered.add(it.id) }
                 val current = _state.value
                 val isFree = current.choice == null && current.qualityOf == null && !current.isTyping
-                // With other links around, opening the picker by itself would interrupt the user.
-                if (new.size == 1 && all.size == 1 && isFree) openChoice(new.single().id)
+                // With other links around, opening the picker by itself would interrupt the user. Failed ones only wait
+                // to be tried again or removed.
+                val next = new.firstOrNull { it.id == replacing }
+                    ?: new.singleOrNull()?.takeIf { all.count { it.state !is LinkState.Failed } == 1 }
+                if (next != null && isFree) openChoice(next.id)
             }
         }
         viewModelScope.launch {
@@ -100,14 +108,24 @@ class HomeViewModel(
     fun submit(text: String) {
         val trimmed = text.trim()
         val link = parseLink(trimmed)
+        val open = _state.value.choice
+        // A picker left open would hide the one of the link that is asked for now.
+        val isReplacing = link != null && open != null && links.pending.value.none { it.id == open.linkId && it.isFor(link) }
         _state.update {
             when {
                 trimmed.isEmpty() -> it.copy(isTyping = true, inputError = "Ketik link dulu.")
-                link == null -> it.copy(isTyping = true, linkInput = trimmed, inputError = DownloadError.UNSUPPORTED_LINK.message())
-                else -> it.copy(isTyping = false, linkInput = "", inputError = null)
+                link == null -> it.copy(isTyping = true, linkInput = trimmed, inputError = if (hasAddress(trimmed)) DownloadError.UNSUPPORTED_LINK.message() else NO_LINK)
+                else -> it.copy(
+                    isTyping = false, linkInput = "", inputError = null, choice = if (isReplacing) null else it.choice,
+                )
             }
         }
-        if (link != null && !links.add(link)) openAgain(link)
+        if (link == null) return
+        val isNew = links.add(link)
+        if (isNew || isReplacing) {
+            replacing = links.pending.value.firstOrNull { isReplacing && it.isFor(link) && it.state !is LinkState.Failed }?.id
+        }
+        if (!isNew) openAgain(link)
     }
 
     /** Sending a link that waits for a choice asks for exactly that one, so other links in the list do not matter. */
@@ -134,13 +152,13 @@ class HomeViewModel(
         viewModelScope.launch {
             val current = settings.settings.first()
             val toGallery = media.platform in current.galleryPlatforms
-            val all = (media as? ResolvedMedia.Gallery)?.items?.indices?.toSet().orEmpty()
+            val chosen = (media as? ResolvedMedia.Gallery)?.let { itemsToOffer(it, knownFiles(records(), it)) }.orEmpty()
             val options = (media as? ResolvedMedia.Single)?.options ?: (media as? ResolvedMedia.Playlist)?.options
             val suggested = options?.preferred(current.preferredHeight(media.platform))
             _state.update {
                 // Something else, or this same picker, can have opened while the settings were read.
                 if (it.choice != null || it.qualityOf != null) return@update it
-                it.copy(choice = HomeChoice(linkId, media, toGallery, all, suggested))
+                it.copy(choice = HomeChoice(linkId, media, toGallery, chosen, suggested))
             }
         }
     }
@@ -222,7 +240,8 @@ class HomeViewModel(
             try {
                 enqueueDownloads(specs)
                 links.remove(choice.linkId)
-                closeChoice()
+                // Another link can have taken its place in the meantime.
+                _state.update { if (it.choice?.linkId == choice.linkId) it.copy(choice = null) else it }
             } finally {
                 _state.update { it.copy(isEnqueuing = false) }
             }
@@ -253,5 +272,11 @@ class HomeViewModel(
     private companion object {
         /** Keeps the qualities at the end of the message in view. */
         const val MAX_TITLE = 40
+        const val NO_LINK = "Tidak ada link di teks ini."
+
+        /** Something with a scheme, "www." or a path, or a bare domain that is the whole text. */
+        val ADDRESS = Regex("""(?i)[a-z][a-z0-9+.-]*://\S|\bwww\.\S|\b(?:[a-z0-9-]+\.)+[a-z]{2,}/|^(?:[a-z0-9-]+\.)+[a-z]{2,}$""")
+
+        fun hasAddress(text: String): Boolean = ADDRESS.containsMatchIn(text)
     }
 }

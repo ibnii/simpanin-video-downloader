@@ -39,6 +39,8 @@ sealed interface AudioScreen {
         /** What the user asked for, also while the audio is still loading. */
         val isPlaying: Boolean,
         val hasNext: Boolean,
+        /** What plays after this one by itself, or null if that is nothing else. */
+        val upNext: AudioTrack? = null,
         /** One of [Player.REPEAT_MODE_OFF], [Player.REPEAT_MODE_ALL] and [Player.REPEAT_MODE_ONE]. */
         val repeatMode: Int = Player.REPEAT_MODE_OFF,
         val isShuffled: Boolean = false,
@@ -114,9 +116,10 @@ class AudioViewModel(
         val index = tracks.indexOfFirst { it.uri == uri }
         if (record == null || index < 0 || container.library.isGone(record)) return close("File sudah tidak ada di HP ini")
         val items = tracks.map(AudioTrack::toMediaItem)
+        val position = container.playback.position(record.id)
         val current = player.currentMediaItem?.toTrack()
         if (current?.id != tracks[index].id) {
-            player.setMediaItems(items, index, 0)
+            player.setMediaItems(items, index, position)
         } else if (current.uri != uri) {
             // Moved to another folder while it was open.
             player.setMediaItems(items, index, player.currentPosition)
@@ -156,6 +159,7 @@ class AudioViewModel(
             index = index,
             isPlaying = !Util.shouldShowPlayButton(player),
             hasNext = player.hasNextMediaItem(),
+            upNext = player.nextMediaItemIndex.takeIf { it != index && player.repeatMode != Player.REPEAT_MODE_ONE }?.let { queue.getOrNull(it) },
             repeatMode = player.repeatMode,
             isShuffled = player.shuffleModeEnabled,
             speed = player.playbackParameters.speed,
@@ -186,6 +190,9 @@ class AudioViewModel(
 
     fun seekTo(positionMs: Long) = steer { seekTo(positionMs) }
 
+    /** As far as the session is set up for, which is also what the system's controls do. */
+    fun skip(forward: Boolean) = steer { if (forward) seekForward() else seekBack() }
+
     fun previous() = steer {
         seekToPrevious()
         recover()
@@ -202,8 +209,9 @@ class AudioViewModel(
         recover()
     }
 
+    /** The open one goes on where it is. A jump would start it over and forget where it was. */
     fun jumpTo(index: Int) = steer {
-        seekToDefaultPosition(index)
+        if (index != currentMediaItemIndex) seekToDefaultPosition(index)
         Util.handlePlayButtonAction(this)
     }
 

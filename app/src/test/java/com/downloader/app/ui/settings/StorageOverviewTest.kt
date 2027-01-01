@@ -1,5 +1,7 @@
 package com.downloader.app.ui.settings
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import com.downloader.app.core.DownloadRecord
 import com.downloader.app.core.DownloadSpec
 import com.downloader.app.core.DownloadStatus
@@ -99,6 +101,57 @@ class StorageOverviewTest {
             drama.deleteAll().explanation,
         )
         assertTrue(overview.deleteWatched().explanation.startsWith("1 episode yang sudah ditonton dari semua drama (3,0 MB)"))
+    }
+
+    @Test
+    fun onlyEntriesInViewCanBeSelected() {
+        val overview = overview()
+
+        assertEquals(listOf("file:3", "file:2", "file:1"), overview.visibleEntries(setOf(Platform.TIKTOK, Platform.YOUTUBE)).map { it.entry.key })
+        assertTrue(overview.visibleEntries(emptySet()).isEmpty())
+    }
+
+    @Test
+    fun selectionAddsUpFilesAndEpisodes() {
+        val entries = overview().visibleEntries(setOf(Platform.PINEDRAMA, Platform.TIKTOK))
+        val chosen = entries.filter { it.entry.key != "drama:PINEDRAMA:Lain" }
+
+        assertEquals(StorageBatch(listOf(4, 5, 1), 9_000_000), chosen.total())
+        assertEquals(StorageDeletion(StorageScope.SELECTED, "", chosen.total()), chosen.deleteSelected())
+        assertTrue(chosen.deleteSelected().explanation.startsWith("3 file yang dipilih (9,0 MB) akan dihapus"))
+        assertEquals(StorageScope.DRAMA, chosen.take(1).deleteSelected().scope)
+    }
+
+    @Test
+    fun dramaOpensWhereItWasLeft() {
+        fun opened(last: Int?) = storageOverview(
+            buildCollection(records),
+            WatchHistory(mapOf(dramaKey(Platform.PINEDRAMA, "Drama") to DramaWatch(last = last))),
+        ).platforms[0].entries[0].opens?.uri
+
+        assertEquals("content://5", opened(2))
+        assertEquals("content://4", opened(null))
+        // Not on the phone.
+        assertEquals("content://4", opened(9))
+    }
+
+    @Test
+    fun audioShowsItsCover() {
+        val video = record(1, Platform.YOUTUBE, 1_000)
+        val audio = video.copy(spec = video.spec.copy(kind = MediaKind.AUDIO, thumbnailUrl = "https://x/cover.jpg"))
+
+        assertEquals("https://x/cover.jpg", overview(listOf(audio)).platforms[0].entries[0].picture)
+        assertEquals("content://1", overview(listOf(video)).platforms[0].entries[0].picture)
+    }
+
+    @Test
+    fun lightChartColorsStandOutFromTheCard() {
+        val card = Color(0xFFF3F5FA).luminance()
+
+        Platform.entries.forEach { platform ->
+            val contrast = (card + 0.05f) / (platform.chartColor(isDark = false).luminance() + 0.05f)
+            assertTrue("$platform: $contrast", contrast >= 3f)
+        }
     }
 
     private fun record(id: Long, platform: Platform, sizeBytes: Long, folder: String? = null, fileName: String = "file") = DownloadRecord(

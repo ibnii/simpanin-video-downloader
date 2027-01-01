@@ -34,7 +34,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -73,7 +72,7 @@ internal fun LandscapeControls(
     speed: @Composable () -> Unit = {},
 ) {
     AnimatedVisibility(visible, Modifier.fillMaxSize(), enter = fadeIn(tween(FADE_MS)), exit = fadeOut(tween(FADE_MS))) {
-        Box(Modifier.fillMaxSize().background(SHADE)) {
+        Box(Modifier.fillMaxSize().landscapeShade()) {
             Row(
                 // The icons are smaller than their buttons, so the buttons reach into the margin.
                 Modifier.fillMaxWidth().sideMargin(MARGIN - 14.dp).padding(top = 12.dp),
@@ -119,8 +118,8 @@ private fun BoxScope.Times(playTime: State<PlayTime>) {
             withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(position) }
             withStyle(SpanStyle(color = Color.White.copy(alpha = 0.85f))) { append("  /  $duration") }
         },
-        Modifier.align(Alignment.BottomStart).sideMargin(MARGIN).padding(bottom = 71.dp),
-        style = TextStyle(Color.White, fontSize = 14.sp, lineHeight = 20.sp, fontFeatureSettings = "tnum"),
+        Modifier.align(Alignment.BottomStart).sideMargin(MARGIN).padding(bottom = TIMES_BOTTOM),
+        style = TextStyle(Color.White, fontSize = 14.sp, lineHeight = TIMES_HEIGHT, fontFeatureSettings = "tnum"),
     )
 }
 
@@ -132,7 +131,7 @@ private fun EpisodePill(text: String, onClick: () -> Unit, modifier: Modifier = 
     ) {
         Text(
             text,
-            Modifier.background(Color.Black.copy(alpha = 0.35f), CircleShape).padding(horizontal = 12.dp, vertical = 4.dp),
+            Modifier.background(Color.Black.copy(alpha = 0.55f), CircleShape).padding(horizontal = 12.dp, vertical = 4.dp),
             style = TITLE.copy(fontSize = 15.sp),
             maxLines = 1,
         )
@@ -153,9 +152,11 @@ private const val FADE_MS = 200
 private val TITLE = TextStyle(Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
 
 /** A little darker than in TikTok at the top and bottom, so the text can also be read on a bright picture. */
-private val SHADE = Brush.verticalGradient(
-    0f to Color.Black.copy(alpha = 0.65f),
-    0.23f to Color.Black.copy(alpha = 0.2f),
-    0.63f to Color.Black.copy(alpha = 0.2f),
-    1f to Color.Black.copy(alpha = 0.65f),
-)
+private fun Modifier.landscapeShade(): Modifier = textShade { height ->
+    shadeStops(height, TITLE_BOTTOM.toPx(), TIMES_BOTTOM.toPx() + TIMES_HEIGHT.toPx(), SHADE_FADE.toPx(), middle = 0.2f)
+}
+
+private val TITLE_BOTTOM = 64.dp
+private val TIMES_BOTTOM = 71.dp
+private val TIMES_HEIGHT = 20.sp
+private val SHADE_FADE = 40.dp

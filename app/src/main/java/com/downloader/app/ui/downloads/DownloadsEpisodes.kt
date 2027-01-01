@@ -15,13 +15,13 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -46,6 +46,7 @@ import com.downloader.app.core.DownloadRecord
 import com.downloader.app.core.DownloadStatus
 import com.downloader.app.core.DramaWatch
 import com.downloader.app.core.StoredMedia
+import com.downloader.app.ui.common.LocalNetworkWait
 import com.downloader.app.ui.common.TitledSheet
 
 private val TILE_WIDTH = 48.dp
@@ -63,7 +64,7 @@ internal fun episodeMarks(record: DownloadRecord, watch: DramaWatch): Set<Episod
     }
 }
 
-/** One numbered tile per episode, colored by how its download went. Watched ones have a check mark. */
+/** One numbered tile per episode, colored by how its download went. Watched ones have an eye, failed ones a warning sign. */
 @Composable
 internal fun EpisodeGrid(episodes: List<DownloadRecord>, watch: DramaWatch, onOpen: (Long) -> Unit, modifier: Modifier = Modifier) {
     BoxWithConstraints(modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp)) {
@@ -102,12 +103,13 @@ private fun EpisodeTile(record: DownloadRecord, marks: Set<EpisodeMark>, onClick
     }
     val border = when (record.status) {
         DownloadStatus.RUNNING -> Modifier.border(2.dp, scheme.primary, shape)
-        DownloadStatus.CANCELED -> Modifier.border(1.dp, scheme.outline, shape)
+        DownloadStatus.FAILED -> Modifier.border(2.dp, scheme.error, shape)
+        DownloadStatus.QUEUED, DownloadStatus.CANCELED -> Modifier.border(1.dp, scheme.outline, shape)
         DownloadStatus.DONE -> if (record.isFileGone) Modifier.border(1.dp, scheme.outline, shape) else Modifier
-        else -> Modifier
     }
     val number = extractEpisodeNumber(record.spec)
-    val label = (listOf(episodeLabel(record.spec)) + marks.map { it.label } + recordDetail(record, isMoving = false)).joinToString()
+    val detail = recordDetail(record, isMoving = false, LocalNetworkWait.current)
+    val label = (listOf(episodeLabel(record.spec)) + marks.map { it.label } + detail).joinToString()
     Box(
         modifier
             .heightIn(min = 48.dp)
@@ -129,8 +131,11 @@ private fun EpisodeTile(record: DownloadRecord, marks: Set<EpisodeMark>, onClick
             style = MaterialTheme.typography.labelLarge,
             textDecoration = if (record.status == DownloadStatus.CANCELED) TextDecoration.LineThrough else null,
         )
+        val corner = Modifier.align(Alignment.TopEnd).padding(3.dp).size(12.dp)
         if (EpisodeMark.WATCHED in marks) {
-            Icon(Icons.Default.Check, contentDescription = null, Modifier.align(Alignment.TopEnd).padding(3.dp).size(12.dp), tint = content)
+            Icon(painterResource(R.drawable.ic_watched), contentDescription = null, corner, tint = content)
+        } else if (record.status == DownloadStatus.FAILED) {
+            Icon(Icons.Default.Warning, contentDescription = null, corner, tint = scheme.error)
         }
         val progress = record.progress
         if (record.status == DownloadStatus.RUNNING && progress != null) {
@@ -162,8 +167,9 @@ internal fun EpisodeSheet(
     onReport: () -> Unit,
 ) {
     TitledSheet(episodeLabel(record.spec), onDismiss) { close ->
+        val detail = recordDetail(record, isMoving, LocalNetworkWait.current)
         Text(
-            (listOfNotNull(record.spec.folder) + episodeMarks(record, watch).map { it.label } + recordDetail(record, isMoving)).joinToString(" · "),
+            (listOfNotNull(record.spec.folder) + episodeMarks(record, watch).map { it.label } + detail).joinToString(" · "),
             Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -180,7 +186,7 @@ internal fun EpisodeSheet(
                         if (media.inGallery) "Keluarkan dari galeri" else "Pindah ke galeri",
                         painterResource(if (media.inGallery) R.drawable.ic_folder_private else R.drawable.ic_photo),
                     ) { onMove(!media.inGallery); close() }
-                    SheetAction("Hapus", rememberVectorPainter(Icons.Default.Delete)) { onRequestDelete(); close() }
+                    SheetAction("Hapus", rememberVectorPainter(Icons.Default.Delete), losesFile = true) { onRequestDelete(); close() }
                 } else {
                     SheetAction("Hapus dari riwayat", rememberVectorPainter(Icons.Default.Delete)) { onDeleteFromHistory(); close() }
                 }
@@ -199,7 +205,8 @@ internal fun EpisodeSheet(
 }
 
 @Composable
-private fun SheetAction(label: String, icon: Painter, onClick: () -> Unit) {
+private fun SheetAction(label: String, icon: Painter, losesFile: Boolean = false, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
     Row(
         Modifier
             .fillMaxWidth()
@@ -209,7 +216,7 @@ private fun SheetAction(label: String, icon: Painter, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Icon(icon, contentDescription = null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(label, style = MaterialTheme.typography.bodyLarge)
+        Icon(icon, contentDescription = null, Modifier.size(24.dp), tint = if (losesFile) scheme.error else scheme.onSurfaceVariant)
+        Text(label, color = if (losesFile) scheme.error else Color.Unspecified, style = MaterialTheme.typography.bodyLarge)
     }
 }

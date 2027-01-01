@@ -13,9 +13,9 @@ class PlaylistSelectionTest {
     private fun video(number: Int, isAvailable: Boolean = true) =
         PlaylistVideo("url-$number", "Video $number", null, 60, isAvailable)
 
-    private fun record(url: String, status: DownloadStatus) = DownloadRecord(
+    private fun record(url: String, status: DownloadStatus, kind: MediaKind = MediaKind.VIDEO) = DownloadRecord(
         id = 1,
-        spec = DownloadSpec(Platform.YOUTUBE, url, "video:1080", MediaKind.VIDEO, "Judul", null, "Judul", null, true),
+        spec = DownloadSpec(Platform.YOUTUBE, url, "video:1080", kind, "Judul", null, "Judul", null, true),
         status = status, progress = null, error = null, media = null, createdAt = 1,
     )
 
@@ -71,6 +71,20 @@ class PlaylistSelectionTest {
                 record("canceled", DownloadStatus.CANCELED),
             ),
         )
-        assertEquals(PlaylistProgress(saved = setOf("done"), queued = setOf("waiting", "running")), progress)
+        assertEquals(mapOf(MediaKind.VIDEO to PlaylistProgress(saved = setOf("done"), queued = setOf("waiting", "running"))), progress)
+    }
+
+    @Test
+    fun `having the audio does not count as having the video`() {
+        val progress = playlistProgress(
+            listOf(
+                record("both", DownloadStatus.DONE),
+                record("both", DownloadStatus.DONE, MediaKind.AUDIO),
+                record("audio", DownloadStatus.DONE, MediaKind.AUDIO),
+                record("video", DownloadStatus.QUEUED),
+            ),
+        )
+        assertEquals(PlaylistProgress(saved = setOf("both"), queued = setOf("video")), progress[MediaKind.VIDEO])
+        assertEquals(PlaylistProgress(saved = setOf("both", "audio")), progress[MediaKind.AUDIO])
     }
 }

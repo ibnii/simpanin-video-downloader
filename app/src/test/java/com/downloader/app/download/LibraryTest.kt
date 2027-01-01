@@ -2,6 +2,7 @@ package com.downloader.app.download
 
 import com.downloader.app.core.MediaMeta
 import com.downloader.app.core.MediaStorage
+import com.downloader.app.core.Platform
 import com.downloader.app.core.StoredMedia
 import java.io.File
 import kotlinx.coroutines.CompletableDeferred
@@ -149,6 +150,25 @@ class LibraryTest {
         files.gone -= "a"
         assertFalse(library.isGone(1))
         assertEquals(listOf(1L), library.ids())
+    }
+
+    @Test
+    fun `an Instagram post is the same at each of its addresses`() {
+        fun same(a: String, b: String) = sameSource(Platform.INSTAGRAM, "https://www.instagram.com$a", "https://instagram.com$b")
+        assertTrue(same("/reel/AbC/", "/p/AbC/"))
+        assertTrue(same("/nama/reel/AbC/", "/reels/AbC?igsh=x"))
+        assertTrue(same("/tv/reel/AbC/", "/tv/AbC/"))
+        assertFalse("codes differ by case", same("/reel/AbC/", "/reel/abc/"))
+        assertFalse(same("/share/reel/AbC/", "/reel/AbC/"))
+        assertFalse(same("/stories/nama/123/", "/stories/lain/123/"))
+        assertFalse(same("/stories/reel/123/", "/reel/123/"))
+        assertFalse(same("/nama/", "/nama/"))
+    }
+
+    @Test
+    fun `elsewhere only the same address is the same`() {
+        assertTrue(sameSource(Platform.TIKTOK, "https://a/p/1", "https://a/p/1"))
+        assertFalse(sameSource(Platform.TIKTOK, "https://a/reel/1", "https://a/p/1"))
     }
 
     private class Files : MediaStorage {

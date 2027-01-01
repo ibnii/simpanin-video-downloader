@@ -3,6 +3,7 @@ package com.downloader.app.ui.player
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Looper
+import android.os.SystemClock
 import androidx.core.net.toUri
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModelProvider
@@ -13,6 +14,7 @@ import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
 import androidx.media3.common.TrackGroup
 import androidx.media3.common.Tracks
 import androidx.media3.session.MediaSession
@@ -848,6 +850,132 @@ class PlayerViewModelTest {
         assertFalse(again.player.playWhenReady)
         again.togglePlay()
         assertTrue(again.player.playWhenReady)
+    }
+
+    private fun openPlaying(record: DownloadRecord): PlayerViewModel {
+        val viewModel = open(record)
+        viewModel.onStart()
+        // The screen of a drama tells which page it stopped at.
+        if (record.spec.folder != null) {
+            waitUntil("the drama is open") { viewModel.screen.value is PlayerScreen.Drama }
+            viewModel.show(record.watchKey)
+        }
+        waitUntil("the video is loaded") { viewModel.loadedUri == record.uri }
+        assertTrue(viewModel.player.playWhenReady)
+        return viewModel
+    }
+
+    private fun PlayerViewModel.sleepIn(minutes: Int) =
+        setSleepTimer(SleepTimer.inMinutes(minutes, SystemClock.elapsedRealtime()))
+
+    @Test
+    fun `the sleep timer pauses once its time is over, also after a pause by hand`() {
+        val viewModel = openPlaying(downloadVideo())
+        viewModel.sleepIn(15)
+        viewModel.togglePlay()
+        // Starts again shortly before, because the video itself is only a minute long.
+        passSeconds(14 * 60 + 50)
+        viewModel.togglePlay()
+        assertTrue(viewModel.player.playWhenReady)
+
+        passSeconds(11)
+
+        assertFalse(viewModel.player.playWhenReady)
+        assertNull(viewModel.sleepTimer.value)
+    }
+
+    @Test
+    fun `a sleep timer that ends while the app is left keeps the video paused`() {
+        val viewModel = openPlaying(downloadVideo())
+        viewModel.sleepIn(15)
+        viewModel.onStop()
+        passSeconds(16 * 60)
+
+        viewModel.onStart()
+
+        assertFalse(viewModel.player.playWhenReady)
+    }
+
+    @Test
+    fun `the episode that arrives after the sleep timer does not play by itself`() {
+        val first = downloadEpisode(1)
+        val third = downloadEpisode(3)
+        val viewModel = openPlaying(first)
+        viewModel.show("gap:2")
+        viewModel.sleepIn(15)
+        passSeconds(15 * 60 + 1)
+
+        viewModel.show(third.watchKey)
+        waitUntil("the third episode is loaded") { viewModel.loadedUri == third.uri }
+
+        assertFalse(viewModel.player.playWhenReady)
+    }
+
+    @Test
+    fun `the sleep timer of an episode ends with it and only once`() {
+        val viewModel = openPlaying(downloadEpisode(1))
+        viewModel.setSleepTimer(SleepTimer.AfterEpisode)
+
+        viewModel.onPlaybackStateChanged(Player.STATE_ENDED)
+        assertTrue(viewModel.playback.value.ended)
+        assertTrue(viewModel.playback.value.staysHere)
+        assertNull(viewModel.sleepTimer.value)
+
+        viewModel.onPlaybackStateChanged(Player.STATE_READY)
+        assertFalse(viewModel.playback.value.staysHere)
+        viewModel.onPlaybackStateChanged(Player.STATE_ENDED)
+        assertFalse(viewModel.playback.value.staysHere)
+    }
+
+    @Test
+    fun `the guide holds the video and is seen once it is closed`() {
+        val viewModel = openPlaying(downloadVideo())
+        waitUntil("the saved answer is read") { viewModel.guide.value == GuideState.NEW }
+
+        viewModel.openGuide()
+        assertEquals(GuideState.OPEN, viewModel.guide.value)
+        assertFalse(viewModel.player.playWhenReady)
+        viewModel.closeGuide()
+        assertTrue(viewModel.player.playWhenReady)
+        assertEquals(GuideState.SEEN, viewModel.guide.value)
+        finishSaving()
+        assertTrue(runBlocking { container.playback.guideSeen.first() })
+
+        viewModel.togglePlay()
+        viewModel.openGuide()
+        viewModel.closeGuide()
+        assertFalse("it was paused before", viewModel.player.playWhenReady)
+    }
+
+    @Test
+    fun `a video held by the guide plays again after Android stopped the app`() {
+        val source = VideoSource.Outside(downloadVideo().uri, "video/mp4")
+        val saved = SavedStateHandle()
+        val viewModel = open(source, saved)
+        viewModel.onStart()
+        waitUntil("the video is loaded") { viewModel.loadedUri == source.uri }
+        viewModel.openGuide()
+        viewModel.onStop()
+        store.clear()
+
+        val again = open(source, saved.restored())
+        again.onStart()
+
+        waitUntil("the video is loaded") { again.loadedUri == source.uri }
+        assertTrue(again.player.playWhenReady)
+    }
+
+    @Test
+    fun `a video that fails takes the guide away without counting as seen`() {
+        val viewModel = openPlaying(downloadVideo())
+        viewModel.openGuide()
+
+        viewModel.onPlayerError(error(PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED))
+        waitUntil("the error is shown") { viewModel.playback.value.failed }
+
+        assertEquals(GuideState.NEW, viewModel.guide.value)
+        finishSaving()
+        assertFalse(runBlocking { container.playback.guideSeen.first() })
     }
 
     private companion object {

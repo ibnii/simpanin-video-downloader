@@ -1,6 +1,6 @@
 # Catatan serah terima
 
-Terakhir diperbarui: 2 Januari 2027, setelah versi 1.8.0.
+Terakhir diperbarui: 2 Januari 2027, setelah versi 1.9.0.
 
 Versi 1.1.0 hanya mengganti nama aplikasi dari Downloader menjadi **Simpanin**. ID paket, kode, dan kunci rilis tetap sama, jadi bisa dipasang sebagai pembaruan. Folder galeri baru adalah `Movies/Simpanin`, `Pictures/Simpanin`, dan `Music/Simpanin`; file lama tetap di folder `Downloader` dan masih terbaca di Riwayat.
 
@@ -55,11 +55,20 @@ Versi 1.8.0: APK turun dari 60,8 MB ke 17,0 MB, kecepatan putar sampai 3x di vid
 
 **Pekerjaan berikutnya:** mencoba daftar "Belum diuji" di HP (tanya pemilik dulu), merilis versi berikutnya, dan memastikan pemilik punya cadangan `downloader-release.keystore` dan `keystore.properties` di luar mesinnya.
 
+Versi 1.9.0: perbaikan hasil audit UI dan UX.
+- **Unduh:** notifikasi hasil dan "Pilih kualitas", tombol batal di notifikasi, lencana link yang menunggu, alasan "Menunggu", tanda "Sudah ada di Koleksi", dan "Unduh lagi" setelah batal.
+- **Koleksi dan Penyimpanan:** pilih banyak (bagikan, pindahkan, hapus), pencarian dan urutan per platform, dan rak "Lanjutkan menonton".
+- **Pemutar:** timer tidur, petunjuk gestur, posisi audio panjang, dan lompat 10 detik di audio.
+- **Status:** geser antar status di pratinjau.
+- **Tampilan:** rel navigasi di layar mendatar, dan navbar yang mengikuti huruf besar.
+
+Dicoba di emulator Android 16, belum di HP; lihat "Belum diuji".
+
 ## Keadaan sekarang
 
 Semua fase di `PLAN.md` selesai. APK rilis dibuat di `dist/` (tidak masuk git). HP uji pemilik adalah Xiaomi 23049PCD8G dengan Android 15; versi rilis dengan R8 (dari sebelum 1.3.0, masih bernomor 1.2.0) terpasang di sana sejak 27 Desember 2026.
 
-Lolos: 581 tes unit dan lint tanpa error. 32 tes instrumentasi (Room, DataStore, penyimpanan, folder pilihan, `SubtitleTrackTest`) dan `EndToEndTest` dengan semua link lolos di emulator Android 16. Sebagian tes unit memakai Robolectric (`src/test/resources/robolectric.properties`), jadi bisa diulang di Mac dan CI. Di HP, tes itu lolos sebelum layar dibuat dan belum diulang sejak paket debug menjadi `com.downloader.app.debug`.
+Lolos: 687 tes unit dan lint tanpa error. 32 tes instrumentasi (Room, DataStore, penyimpanan, folder pilihan, `SubtitleTrackTest`) dan `EndToEndTest` dengan semua link lolos di emulator Android 16. Sebagian tes unit memakai Robolectric (`src/test/resources/robolectric.properties`), jadi bisa diulang di Mac dan CI. Di HP, tes itu lolos sebelum layar dibuat dan belum diulang sejak paket debug menjadi `com.downloader.app.debug`.
 
 ### Terbukti di HP
 
@@ -79,6 +88,7 @@ Warna gelap baru (latar GitHub, satu aksen biru `#79B8FF`, kolom dan chip berupa
 
 ### Belum diuji
 
+- Perbaikan UI dan UX di 1.9.0. Dicoba di emulator Android 16: notifikasi pilihan dan hasil (YouTube dibaca di latar sambil aplikasi lain terbuka), batal di notifikasi hanya dilihat tampil, unduhan tanpa internet, video yang sudah ada, pilih banyak lalu hapus, pencarian, rak "Lanjutkan menonton", petunjuk gestur, panel timer audio, rel mendatar, dan huruf 200%. Yang perlu dicoba di HP: semua perubahan di tab Status (emulator tidak punya WhatsApp), membagikan beberapa file sekaligus, timer tidur dan posisi audio panjang dengan layar mati lama, notifikasi di MIUI, "Menunggu Wi-Fi" dengan data seluler, dan TalkBack.
 - APK yang dikecilkan, kecepatan sampai 3x, dan perbaikan bug di 1.8.0. Dicoba di emulator Android 16: pembaruan dari 1.6.9 dan pemasangan baru versi rilis, TikTok, Instagram, PineDrama, FreeReels dengan subtitle, MP3, M4A, serta panel kecepatan di ketiga pemutar. YouTube lolos untuk MP3 dan video 480p yang gambar dan suaranya digabung; 1080p belum bisa diuji karena IP penguji sering ditolak. Yang perlu dicoba di HP: video YouTube 1080p, kelancaran gambar di 3x, lama pembukaan pertama setelah pembaruan, dan APK 32-bit (FFmpeg dan Python-nya belum pernah dijalankan).
 - Fitur baru di 1.7.0. Yang perlu dicoba di HP: audio dengan layar mati lama (MIUI suka mematikan aplikasi), telepon masuk dan earphone saat audio diputar, playlist panjang yang diunduh sampai selesai, popup pembaruan pada rilis berikutnya, dan TalkBack. Di emulator, subtitle YouTube dan peringatan ruang diuji dengan hasil baca link yang disuntikkan, karena YouTube sedang menolak IP penguji. Subtitle otomatis baru diambil di Mac, belum lewat aplikasi.
 - Perbaikan audit di 1.6.7, yang semuanya baru dicoba di emulator Android 16. Yang perlu dicoba di HP: menghapus episode lewat Galeri Xiaomi lalu melihat Koleksi, pemilih, dan pemutar; menyimpan status WhatsApp dari folder asli beserta tandanya; dan pembaruan mesin unduh. Yang belum pernah dicoba di mana pun: Android 10 (letak lama folder status, dan file yang dihapus file manager), serta pindah HP dengan alat pemindah data.
@@ -244,6 +254,13 @@ Semua kode agy sudah dibaca, dan yang perlu sudah diperbaiki. Tugas aslinya ada 
 - `LinkQueue` hidup selama proses aplikasi, bukan di Room: link yang masih dibaca hilang jika prosesnya mati. Daftar kualitas video juga hanya diingat selama itu, jadi tombol ganti kualitas tidak muncul lagi setelah aplikasi dimulai ulang.
 - Mengganti kualitas membuat unduhan baru dan menghapus yang lama. Jika yang lama terlanjur selesai, keduanya disimpan.
 - Pemilih album atau episode hanya terbuka sendiri jika tidak ada link lain di antrean. Selain itu pengguna menekan "Pilih" di barisnya.
+- Android membekukan aplikasi yang ditinggalkan, padahal membaca link YouTube bisa 30 detik. `ReadingWorker` tidak mengerjakan apa pun, tetapi menjaga proses tetap hidup selama ada link yang dibaca (setelah 1.8.0).
+- Notifikasi hasil (`DownloadRound.kt`, `Notices.kt`) hanya muncul jika tidak ada layar Simpanin yang terbuka, dan hilang saat aplikasi dibuka. Notifikasi pilihan untuk satu link membawa linknya, jadi tetap berguna setelah proses mati.
+- Jika "Tanya setiap kali unduh" mati tetapi filenya sudah ada atau sedang diunduh, popup tetap dibuka (`isKnown` di `LinkQueue`). Yang dicocokkan adalah link dan jenisnya, bukan kualitasnya; link Instagram dicocokkan dari kode postingnya (`sameSource`).
+- Posisi audio hanya diingat untuk audio 10 menit ke atas, supaya lagu selalu mulai dari awal. Pemutar berhenti sesaat sebelum audio yang punya posisi (`AudioTurns.kt`), supaya awalnya tidak terdengar.
+- Di layar setinggi kurang dari 480 dp, navigasi ada di rel kiri dan tetap tampil selama memilih, supaya kolom kisi tidak bergeser. Di layar tegak, navbar disembunyikan selama memilih.
+- Centang berarti "ada di HP", ikon mata berarti "sudah ditonton", dan aksi yang menghapus file berwarna merah (`ui/common/Selecting.kt`). Teks aplikasi memakai "kualitas", bukan "resolusi".
+- Status baru ditandai "Tersimpan" setelah filenya tersalin.
 - Tombol Tempel di Unduh menggambar sendiri latar di belakang navbar (`hasDock` di `NavBar`).
 
 ## Jebakan yang sudah ditemukan

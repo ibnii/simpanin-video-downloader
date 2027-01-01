@@ -6,24 +6,19 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -31,10 +26,17 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -54,11 +56,18 @@ import com.downloader.app.ui.common.ChoiceChip
 import com.downloader.app.ui.common.DownloaderTheme
 import com.downloader.app.ui.common.EmptyState
 import com.downloader.app.ui.common.LocalAppColors
+import com.downloader.app.ui.common.LocalBottomBarSpace
 import com.downloader.app.ui.common.ScreenTitle
+import com.downloader.app.ui.common.SelectionBar
+import kotlinx.coroutines.delay
+
+/** Below this height, as in landscape, a bar at the bottom would leave almost nothing for the statuses. */
+internal const val COMPACT_HEIGHT_DP = 480
 
 @Composable
 fun StatusScreen(
     container: AppContainer,
+    onFocusChange: (Boolean) -> Unit,
     showMessage: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -95,6 +104,11 @@ fun StatusScreen(
         viewModel.consumeMessage()
     }
 
+    DisposableEffect(state.isSelectionMode) {
+        onFocusChange(state.isSelectionMode)
+        onDispose { onFocusChange(false) }
+    }
+
     BackHandler(enabled = state.isSelectionMode) {
         viewModel.clearSelection()
     }
@@ -117,6 +131,7 @@ fun StatusScreen(
         onSelectAll = viewModel::selectAll,
         onClearSelection = viewModel::clearSelection,
         onSaveSelected = viewModel::saveSelected,
+        onPreviewChange = viewModel::onPreviewChange,
         onSavePreview = viewModel::savePreview,
         onDismissPreview = viewModel::closePreview,
         modifier = modifier,
@@ -136,18 +151,23 @@ private fun StatusContent(
     onSelectAll: () -> Unit,
     onClearSelection: () -> Unit,
     onSaveSelected: () -> Unit,
+    onPreviewChange: (StatusItem) -> Unit,
     onSavePreview: () -> Unit,
     onDismissPreview: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val isCompact = LocalConfiguration.current.screenHeightDp < COMPACT_HEIGHT_DP
     Column(modifier = modifier.fillMaxSize()) {
         if (state.isSelectionMode) {
-            SelectionTopBar(
-                selectedCount = state.selectedUris.size,
-                canSelectAll = state.visibleItems.isNotEmpty(),
-                onSelectAll = onSelectAll,
+            SelectionBar(
+                count = state.selectedUris.size,
                 onClose = onClearSelection,
-            )
+                onSelectAll = onSelectAll.takeIf { state.canSelectMore },
+            ) {
+                if (isCompact) {
+                    ActionButton("Simpan", onSaveSelected, Modifier.padding(horizontal = 8.dp), enabled = !state.isSaving)
+                }
+            }
         } else {
             ScreenTitle("Status WhatsApp") {
                 if (state.hasAccess && state.visibleItems.isNotEmpty()) TextButton(onSelectAll) { Text("Pilih semua") }
@@ -167,7 +187,7 @@ private fun StatusContent(
         }
 
         when {
-            !state.hasLoaded -> Unit
+            !state.hasLoaded -> Loading()
             state.installedAccounts.isEmpty() -> {
                 ScrollableEmptyState(
                     title = "WhatsApp belum terpasang",
@@ -216,7 +236,7 @@ private fun StatusContent(
                             StatusGrid(
                                 items = state.visibleItems,
                                 selectedUris = state.selectedUris,
-                                savedUris = state.savedUris,
+                                saveStateOf = state::saveState,
                                 isSelectionMode = state.isSelectionMode,
                                 onItemClick = onItemClick,
                                 onItemLongClick = onItemLongClick,
@@ -225,7 +245,7 @@ private fun StatusContent(
                     }
                 }
 
-                if (state.isSelectionMode && state.selectedUris.isNotEmpty()) {
+                if (state.isSelectionMode && !isCompact) {
                     SelectionBottomBar(
                         count = state.selectedUris.size,
                         isSaving = state.isSaving,
@@ -238,9 +258,12 @@ private fun StatusContent(
 
     state.previewItem?.let { item ->
         StatusPreviewDialog(
+            items = state.visibleItems,
             item = item,
-            isSaved = item.uri in state.savedUris,
+            saveState = state.saveState(item),
             isSaving = state.isSaving,
+            error = state.previewError,
+            onItemChange = onPreviewChange,
             onSave = onSavePreview,
             onDismiss = onDismissPreview,
         )
@@ -319,46 +342,20 @@ private fun ScrollableEmptyState(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+/** Waits a moment, because the statuses are usually there before an indicator would be noticed. */
 @Composable
-private fun SelectionTopBar(
-    selectedCount: Int,
-    canSelectAll: Boolean,
-    onSelectAll: () -> Unit,
-    onClose: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 4.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        IconButton(onClick = onClose) {
-            Icon(
-                imageVector = Icons.Default.Close,
-                contentDescription = "Tutup mode pilih",
-            )
-        }
-        FlowRow(
-            modifier = Modifier
-                .weight(1f)
-                .padding(end = 12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalArrangement = Arrangement.Center,
-            itemVerticalAlignment = Alignment.CenterVertically,
+private fun Loading() {
+    var isVisible by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(300)
+        isVisible = true
+    }
+    if (isVisible) {
+        Box(
+            Modifier.fillMaxSize().padding(bottom = LocalBottomBarSpace.current),
+            contentAlignment = Alignment.Center,
         ) {
-            Text(
-                text = "$selectedCount terpilih",
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.padding(end = 8.dp),
-            )
-            TextButton(
-                onClick = onSelectAll,
-                enabled = canSelectAll,
-                modifier = Modifier.heightIn(min = 48.dp),
-            ) {
-                Text("Pilih semua")
-            }
+            CircularProgressIndicator(Modifier.semantics { contentDescription = "Memuat status" })
         }
     }
 }
@@ -394,6 +391,7 @@ private fun StatusContentPermissionPreview() {
             onSelectAll = {},
             onClearSelection = {},
             onSaveSelected = {},
+            onPreviewChange = {},
             onSavePreview = {},
             onDismissPreview = {},
         )
@@ -429,6 +427,7 @@ private fun StatusContentSelectionPreview() {
             onSelectAll = {},
             onClearSelection = {},
             onSaveSelected = {},
+            onPreviewChange = {},
             onSavePreview = {},
             onDismissPreview = {},
         )

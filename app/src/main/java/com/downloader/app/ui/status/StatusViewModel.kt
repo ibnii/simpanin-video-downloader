@@ -23,7 +23,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.conflate
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -40,27 +39,39 @@ enum class StatusFilter(val label: String) {
 }
 
 fun interface StatusEnqueuer {
-    suspend fun enqueue(specs: List<DownloadSpec>)
+    /** Returns the ids of the downloads, in the same order. */
+    suspend fun enqueue(specs: List<DownloadSpec>): List<Long>
 }
 
-/** Addresses of the statuses that are saved or on their way. */
+enum class SaveState { NONE, SAVING, SAVED }
+
+/** Addresses of the statuses whose file is on the phone. */
 internal fun savedStatusUris(records: List<DownloadRecord>): Set<String> = records
-    .filter { it.spec.platform == Platform.WHATSAPP && it.status in SAVED_STATUSES }
+    .filter { it.spec.platform == Platform.WHATSAPP && it.status == DownloadStatus.DONE && it.media != null }
     .mapTo(HashSet()) { it.spec.sourceUrl }
 
-private val SAVED_STATUSES = setOf(DownloadStatus.DONE, DownloadStatus.QUEUED, DownloadStatus.RUNNING)
+/** Addresses of the statuses on their way, which may still fail. */
+internal fun savingStatusUris(records: List<DownloadRecord>): Set<String> = records
+    .filter { it.spec.platform == Platform.WHATSAPP && it.status in ON_THEIR_WAY }
+    .mapTo(HashSet()) { it.spec.sourceUrl }
+
+private val ON_THEIR_WAY = setOf(DownloadStatus.QUEUED, DownloadStatus.RUNNING)
 
 data class StatusUiState(
     val installedAccounts: List<WhatsAppAccount> = emptyList(),
     val selectedAccount: WhatsAppAccount? = null,
     val hasAccess: Boolean = false,
     val items: List<StatusItem> = emptyList(),
-    /** Saved or on their way. May hold addresses that are not in [items]. */
+    /** May hold addresses that are not in [items], and so may [savingUris]. */
     val savedUris: Set<String> = emptySet(),
+    /** On their way and not saved before. */
+    val savingUris: Set<String> = emptySet(),
     val filter: StatusFilter = StatusFilter.ALL,
     val selectedUris: Set<String> = emptySet(),
     val isSelectionMode: Boolean = false,
     val previewItem: StatusItem? = null,
+    /** Shown in the preview itself, which covers the messages of the main screen. */
+    val previewError: String? = null,
     val isRefreshing: Boolean = false,
     val isSaving: Boolean = false,
     val hasLoaded: Boolean = false,
@@ -72,6 +83,16 @@ data class StatusUiState(
             StatusFilter.PHOTO -> items.filter { it.kind == MediaKind.IMAGE }
             StatusFilter.VIDEO -> items.filter { it.kind == MediaKind.VIDEO }
         }
+
+    fun saveState(item: StatusItem): SaveState = when (item.uri) {
+        in savedUris -> SaveState.SAVED
+        in savingUris -> SaveState.SAVING
+        else -> SaveState.NONE
+    }
+
+    /** False when only statuses that are saved or on their way are left to pick. */
+    val canSelectMore: Boolean
+        get() = visibleItems.any { saveState(it) == SaveState.NONE && it.uri !in selectedUris }
 }
 
 class StatusViewModel(
@@ -87,13 +108,48 @@ class StatusViewModel(
     private var loadJob: Job? = null
     private var loadVersion: Long = 0L
 
+    private var records: List<DownloadRecord> = emptyList()
+    /** Downloads started here whose outcome is not known yet. */
+    private val watchedIds = HashSet<Long>()
+    /** Address by id of downloads that [records] does not hold yet, because it follows a moment later. */
+    private val startingUris = HashMap<Long, String>()
+
     init {
         viewModelScope.launch {
-            downloads.conflate().map(::savedStatusUris).distinctUntilChanged().flowOn(ioDispatcher).collect { saved ->
-                _state.update { it.copy(savedUris = saved) }
+            downloads.conflate()
+                .map { all -> all.filter { it.spec.platform == Platform.WHATSAPP } }
+                .flowOn(ioDispatcher)
+                .collect {
+                    records = it
+                    onRecordsChange()
+                }
+        }
+    }
+
+    private fun onRecordsChange() {
+        records.forEach { startingUris.remove(it.id) }
+        val failed = records.filter { it.id in watchedIds && it.status == DownloadStatus.FAILED }
+        records.forEach { if (it.status !in ON_THEIR_WAY) watchedIds.remove(it.id) }
+        val saved = savedStatusUris(records)
+        val saving = savingStatusUris(records) + startingUris.values - saved
+        _state.update { current ->
+            val updated = current.copy(savedUris = saved, savingUris = saving)
+            when {
+                failed.isEmpty() -> updated
+                current.previewItem == null -> updated.copy(message = failedMessage(failed))
+                failed.singleOrNull()?.spec?.sourceUrl == current.previewItem.uri ->
+                    updated.copy(previewError = failed.single().reason())
+                else -> updated.copy(previewError = failedMessage(failed))
             }
         }
     }
+
+    private fun failedMessage(failed: List<DownloadRecord>): String {
+        val what = failed.singleOrNull()?.spec?.title ?: "${failed.size} status"
+        return "$what gagal disimpan. ${failed.first().reason()}"
+    }
+
+    private fun DownloadRecord.reason(): String = (error ?: DownloadError.UNKNOWN).message()
 
     fun refresh(fromPull: Boolean = false) {
         val version = ++loadVersion
@@ -177,6 +233,8 @@ class StatusViewModel(
                 selectedUris = emptySet(),
                 isSelectionMode = false,
                 previewItem = null,
+                // Until it is read, nothing is known about the access to this account.
+                hasLoaded = false,
             )
         }
         refresh()
@@ -225,7 +283,15 @@ class StatusViewModel(
         if (current.isSelectionMode) {
             toggleSelection(item)
         } else {
-            _state.update { it.copy(previewItem = item) }
+            _state.update { it.copy(previewItem = item, previewError = null) }
+        }
+    }
+
+    /** The preview was swiped to another status. */
+    fun onPreviewChange(item: StatusItem) {
+        _state.update { current ->
+            if (current.previewItem == null || current.previewItem.uri == item.uri) current
+            else current.copy(previewItem = item, previewError = null)
         }
     }
 
@@ -253,11 +319,11 @@ class StatusViewModel(
     fun selectAll() {
         _state.update { current ->
             val visibleUris = current.visibleItems.mapTo(HashSet()) { it.uri }
-            val unsavedUris = visibleUris - current.savedUris
+            val unsavedUris = visibleUris - current.savedUris - current.savingUris
             when {
                 visibleUris.isEmpty() -> current
                 unsavedUris.isEmpty() -> current.copy(message = ALL_SAVED_MESSAGE)
-                else -> current.copy(isSelectionMode = true, selectedUris = unsavedUris)
+                else -> current.copy(isSelectionMode = true, selectedUris = current.selectedUris + unsavedUris)
             }
         }
     }
@@ -267,7 +333,7 @@ class StatusViewModel(
     }
 
     fun closePreview() {
-        _state.update { it.copy(previewItem = null) }
+        _state.update { it.copy(previewItem = null, previewError = null) }
     }
 
     fun saveSelected() {
@@ -275,49 +341,56 @@ class StatusViewModel(
         if (current.isSaving) return
         val itemsToSave = current.visibleItems.filter { it.uri in current.selectedUris }
         if (itemsToSave.isEmpty()) return
-        enqueueItems(itemsToSave, closePreview = false, exitSelection = true)
+        enqueueItems(itemsToSave, fromPreview = false)
     }
 
     fun savePreview() {
         val current = _state.value
         if (current.isSaving) return
         val item = current.previewItem ?: return
-        enqueueItems(listOf(item), closePreview = true, exitSelection = false)
+        if (current.saveState(item) != SaveState.NONE) return
+        enqueueItems(listOf(item), fromPreview = true)
     }
 
-    private fun enqueueItems(
-        items: List<StatusItem>,
-        closePreview: Boolean,
-        exitSelection: Boolean,
-    ) {
-        _state.update { it.copy(isSaving = true) }
+    private fun enqueueItems(items: List<StatusItem>, fromPreview: Boolean) {
+        _state.update { it.copy(isSaving = true, previewError = null) }
         viewModelScope.launch {
             try {
                 val toGallery = Platform.WHATSAPP in settingsRepository.settings.first().galleryPlatforms
                 val specs = items.map { DownloadSpecs.status(it, toGallery) }
-                enqueuer.enqueue(specs)
+                val ids = enqueuer.enqueue(specs)
                 _state.update { current ->
                     current.copy(
                         isSaving = false,
-                        previewItem = if (closePreview) null else current.previewItem,
-                        selectedUris = if (exitSelection) emptySet() else current.selectedUris,
-                        isSelectionMode = if (exitSelection) false else current.isSelectionMode,
-                        message = "Menyimpan ${items.size} status",
+                        selectedUris = if (fromPreview) current.selectedUris else emptySet(),
+                        isSelectionMode = fromPreview && current.isSelectionMode,
+                        // The preview marks its own status instead.
+                        message = if (fromPreview) current.message else "Menyimpan ${items.size} status",
                     )
                 }
+                watchedIds += ids
+                ids.zip(items).forEach { (id, item) -> startingUris[id] = item.uri }
+                onRecordsChange()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: DownloadException) {
-                _state.update { it.copy(isSaving = false, message = e.error.message()) }
+                onSaveFailed(e.error, fromPreview)
             } catch (_: Exception) {
-                _state.update { it.copy(isSaving = false, message = DownloadError.UNKNOWN.message()) }
+                onSaveFailed(DownloadError.UNKNOWN, fromPreview)
             }
+        }
+    }
+
+    private fun onSaveFailed(error: DownloadError, fromPreview: Boolean) {
+        _state.update {
+            if (fromPreview && it.previewItem != null) it.copy(isSaving = false, previewError = error.message())
+            else it.copy(isSaving = false, message = error.message())
         }
     }
 
     companion object {
         const val INVALID_FOLDER_MESSAGE =
             "Folder yang dipilih bukan folder status. Coba lagi tanpa pindah folder."
-        const val ALL_SAVED_MESSAGE = "Semua status di sini sudah disimpan"
+        const val ALL_SAVED_MESSAGE = "Semua status di sini sudah atau sedang disimpan"
     }
 }

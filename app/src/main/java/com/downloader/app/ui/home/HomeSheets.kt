@@ -49,6 +49,7 @@ import com.downloader.app.core.MediaKind
 import com.downloader.app.core.Platform
 import com.downloader.app.core.QualityOption
 import com.downloader.app.core.ResolvedMedia
+import com.downloader.app.core.StoredMedia
 import com.downloader.app.core.SubtitleOption
 import com.downloader.app.core.hasRoomFor
 import com.downloader.app.core.spaceNeeded
@@ -65,27 +66,42 @@ internal fun DownloadSheet(
     media: ResolvedMedia.Single,
     suggested: QualityOption,
     freeBytes: Long?,
+    known: List<KnownFile>,
     onDownload: (QualityOption, SubtitleOption?) -> Unit,
+    onOpen: (StoredMedia) -> Unit,
     onDismiss: () -> Unit,
-) = TitledSheet("Pilih resolusi", onDismiss) { close ->
-    // The sheet takes a moment to close, long enough for a second tap.
-    var isDone by remember { mutableStateOf(false) }
+) = TitledSheet("Pilih kualitas", onDismiss) { close ->
+    // The sheet takes a moment to close, long enough for a second tap. Until then it keeps
+    // showing what was known before, not the download that was just started.
+    var atDownload by remember { mutableStateOf<List<KnownFile>?>(null) }
+    val files = atDownload ?: known
     var subtitleSelector by rememberSaveable { mutableStateOf<String?>(null) }
     val subtitle = media.subtitles.firstOrNull { it.selector == subtitleSelector }
-    QualityOptions(media, suggested, note = null, freeBytes) { selected ->
+    QualityOptions(
+        media, suggested, note = null, freeBytes,
+        notice = { selected ->
+            val file = files.firstOrNull { it.kind == selected.kind } ?: files.firstOrNull()
+            if (file != null) KnownNotice(file.note(selected.kind), file.media?.let { { onOpen(it) } })
+        },
+    ) { selected ->
         if (media.subtitles.isNotEmpty() && selected.kind == MediaKind.VIDEO) {
             SubtitleChoice(media.subtitles, subtitle) { subtitleSelector = it?.selector }
         }
         val size = selected.sizeBytes?.let { " · ± ${formatSize(it)}" }.orEmpty()
+        val verb = when {
+            !hasRoomFor(selected.sizeBytes, freeBytes ?: Long.MAX_VALUE) -> "Tetap unduh"
+            files.any { it.kind == selected.kind } -> "Unduh lagi"
+            else -> "Unduh"
+        }
         ActionButton(
-            "${if (hasRoomFor(selected.sizeBytes, freeBytes ?: Long.MAX_VALUE)) "Unduh" else "Tetap unduh"} ${selected.label.replaceFirstChar(Char::lowercase)}$size",
+            "$verb ${selected.label.replaceFirstChar(Char::lowercase)}$size",
             onClick = {
-                isDone = true
+                atDownload = known
                 onDownload(selected, subtitle)
                 close()
             },
             modifier = Modifier.fillMaxWidth(),
-            enabled = !isDone,
+            enabled = atDownload == null,
         )
     }
 }
@@ -116,13 +132,14 @@ internal fun QualitySheet(
     }
 }
 
-/** Everything a video is offered in. [button] acts on the selected option. */
+/** Everything a video is offered in. [notice] and [button] are about the selected option. */
 @Composable
 private fun QualityOptions(
     media: ResolvedMedia.Single,
     initial: QualityOption,
     note: String?,
     freeBytes: Long?,
+    notice: @Composable (QualityOption) -> Unit = {},
     button: @Composable (QualityOption) -> Unit,
 ) {
     var selector by rememberSaveable { mutableStateOf(initial.selector) }
@@ -151,6 +168,7 @@ private fun QualityOptions(
         if (note != null) {
             Text(note, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        notice(selected)
         media.options.groupBy { it.kind }.forEach { (kind, options) ->
             if (kind == MediaKind.AUDIO) {
                 Text("Audio saja", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall)
@@ -165,7 +183,7 @@ private fun QualityOptions(
         if (freeBytes != null && !hasRoomFor(selected.sizeBytes, freeBytes)) {
             Text(
                 "Ruang di HP mungkin tidak cukup: butuh sekitar ${formatSize(spaceNeeded(selected.sizeBytes ?: 0))} selama mengunduh, " +
-                    "tersisa ${formatSize(freeBytes)}. Pilih resolusi lebih rendah, atau kosongkan ruang dulu.",
+                    "tersisa ${formatSize(freeBytes)}. Pilih kualitas lebih rendah, atau kosongkan ruang dulu.",
                 Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.error,

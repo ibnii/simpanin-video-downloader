@@ -77,6 +77,17 @@ class DataStorePlaybackStoreTest {
     }
 
     @Test
+    fun `the guide is seen only once`() = runTest {
+        val store = DataStorePlaybackStore(
+            PreferenceDataStoreFactory.create(scope = backgroundScope) { File(folder.root, "test.preferences_pb") },
+        )
+        assertEquals(false, store.guideSeen.first())
+        store.setGuideSeen()
+        store.keepOnly(emptySet())
+        assertEquals(true, store.guideSeen.first())
+    }
+
+    @Test
     fun `the loudness of a download is kept until the download is dropped`() = runTest {
         val preferences = PreferenceDataStoreFactory.create(scope = backgroundScope) { File(folder.root, "test.preferences_pb") }
         val store = DataStorePlaybackStore(preferences)

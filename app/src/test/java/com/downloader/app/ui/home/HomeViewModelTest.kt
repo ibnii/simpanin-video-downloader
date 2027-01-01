@@ -120,6 +120,34 @@ class HomeViewModelTest {
     }
 
     @Test
+    fun failedLinkDoesNotKeepTheNextOneFromOpening() = runTest(dispatcher) {
+        val viewModel = viewModel {
+            if (it.platform == Platform.INSTAGRAM) throw DownloadException(DownloadError.PRIVATE, "private") else sampleVideo(it)
+        }
+        viewModel.submit(ALBUM)
+        settle()
+        viewModel.submit("https://youtu.be/abc")
+        settle()
+        assertEquals(2, links.pending.value.size)
+        assertTrue(viewModel.state.value.choice?.media is ResolvedMedia.Single)
+    }
+
+    @Test
+    fun textWithoutALinkIsToldApartFromAnUnsupportedOne() = runTest(dispatcher) {
+        val viewModel = viewModel(resolve = ::sampleVideo)
+        fun errorFor(text: String): String? {
+            viewModel.submit(text)
+            return viewModel.state.value.inputError
+        }
+        for (text in listOf("resep kopi susu", "Halo. Apa kabar?", "dan/atau")) {
+            assertEquals(text, "Tidak ada link di teks ini.", errorFor(text))
+        }
+        for (text in listOf("example.com", "lihat example.com/video ini", "https://example.com", "www.example.com")) {
+            assertEquals(text, DownloadError.UNSUPPORTED_LINK.message(), errorFor(text))
+        }
+    }
+
+    @Test
     fun unusableTextOpensTheFieldWithTheReason() = runTest(dispatcher) {
         val viewModel = viewModel(resolve = ::sampleVideo)
         viewModel.paste("https://example.com/video")
@@ -193,20 +221,33 @@ class HomeViewModelTest {
     }
 
     @Test
-    fun repeatedLinkLeavesAnotherPickerOpen() = runTest(dispatcher) {
-        val viewModel = viewModel { if (it.platform == Platform.INSTAGRAM) album(it) else sampleVideo(it) }
+    fun newLinkTakesThePlaceOfAnOpenPicker() = runTest(dispatcher) {
+        val viewModel = viewModel { if (it.platform == Platform.INSTAGRAM) album(it) else drama(it) }
         viewModel.submit(ALBUM)
         settle()
-        viewModel.toggleItem(1)
-        val open = viewModel.state.value.choice
-        assertNotNull(open)
-        viewModel.submit("https://youtu.be/abc")
-        settle()
+        assertTrue(viewModel.state.value.choice?.media is ResolvedMedia.Gallery)
 
-        viewModel.submit("https://youtu.be/abc")
+        viewModel.submit(DRAMA)
+        assertNull(viewModel.state.value.choice)
         settle()
-        assertEquals(open, viewModel.state.value.choice)
-        assertEquals(REPEATED, viewModel.state.value.pendingMessage)
+        assertTrue(viewModel.state.value.choice?.media is ResolvedMedia.Series)
+        assertEquals("the album still waits", 2, links.pending.value.size)
+
+        // Both wait now, so this only switches between them.
+        viewModel.submit(ALBUM)
+        settle()
+        assertTrue(viewModel.state.value.choice?.media is ResolvedMedia.Gallery)
+        assertNull(viewModel.state.value.pendingMessage)
+        assertEquals(2, links.pending.value.size)
+    }
+
+    @Test
+    fun textWithoutALinkLeavesThePickerOpen() = runTest(dispatcher) {
+        val viewModel = viewModel(resolve = ::album)
+        viewModel.submit(ALBUM)
+        settle()
+        viewModel.submit("resep kopi")
+        assertNotNull(viewModel.state.value.choice)
     }
 
     @Test

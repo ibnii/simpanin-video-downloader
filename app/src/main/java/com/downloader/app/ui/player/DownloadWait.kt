@@ -62,25 +62,39 @@ import androidx.compose.ui.unit.dp
 import com.downloader.app.core.DownloadRecord
 import com.downloader.app.core.DownloadStatus
 import com.downloader.app.core.MediaKind
+import com.downloader.app.core.WaitReason
 import com.downloader.app.ui.common.MediaThumbnail
 import com.downloader.app.ui.common.fillWithWater
+import com.downloader.app.ui.common.label
 import com.downloader.app.ui.common.rememberLoop
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 internal enum class WaitStage(val text: String) {
-    QUEUED("Menunggu giliran"),
+    QUEUED(WaitReason.TURN.label()),
+    NEEDS_WIFI(WaitReason.WIFI.label()),
+    NEEDS_INTERNET(WaitReason.INTERNET.label()),
     PREPARING("Menyiapkan video"),
     DOWNLOADING("Mengunduh"),
-    FINISHING("Hampir selesai, merapikan video"),
+    FINISHING("Hampir selesai, merapikan video");
+
+    val needsNetwork: Boolean get() = this == NEEDS_WIFI || this == NEEDS_INTERNET
+    val isWaiting: Boolean get() = this == QUEUED || needsNetwork
 }
 
-/** Null when nothing is being downloaded. [isRequested] covers the moment before there is a record. */
-internal fun waitStage(record: DownloadRecord?, isRequested: Boolean): WaitStage? {
+/**
+ * Null when nothing is being downloaded. [isRequested] covers the moment before there is a record.
+ * [network] is what holds up the whole queue.
+ */
+internal fun waitStage(record: DownloadRecord?, isRequested: Boolean, network: WaitReason = WaitReason.TURN): WaitStage? {
     val progress = record?.progress ?: 0
     return when {
-        record?.status == DownloadStatus.QUEUED -> WaitStage.QUEUED
+        record?.status == DownloadStatus.QUEUED -> when (network.of(record.spec.platform)) {
+            WaitReason.TURN -> WaitStage.QUEUED
+            WaitReason.WIFI -> WaitStage.NEEDS_WIFI
+            WaitReason.INTERNET -> WaitStage.NEEDS_INTERNET
+        }
         record?.status == DownloadStatus.RUNNING && progress >= 99 -> WaitStage.FINISHING
         record?.status == DownloadStatus.RUNNING && progress > 0 -> WaitStage.DOWNLOADING
         record?.status == DownloadStatus.RUNNING || isRequested -> WaitStage.PREPARING
@@ -109,7 +123,7 @@ internal fun DownloadWait(
     val filled = remember { Animatable(0f) }
     LaunchedEffect(stage, progress, isVisible) {
         when {
-            stage == WaitStage.QUEUED -> Unit
+            stage.isWaiting -> Unit
             // Reports nothing, yet often takes longer than the download, so its share is filled by the clock.
             stage == WaitStage.PREPARING -> if (isVisible) {
                 filled.animateTo(maxOf(filled.value, PREPARING_SHARE), tween(PREPARING_MS, easing = LinearOutSlowInEasing))
@@ -120,7 +134,7 @@ internal fun DownloadWait(
         }
     }
     val percent by remember { derivedStateOf { (filled.value * 100).roundToInt() } }
-    val isMoving = stage != WaitStage.QUEUED
+    val isMoving = !stage.isWaiting
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         // A phone on its side has no height for the poster above the text.
         val isBeside = maxHeight < 480.dp && maxWidth > maxHeight
@@ -153,8 +167,9 @@ internal fun DownloadWait(
                 style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"),
             )
             val bar = Modifier.fillMaxWidth().padding(top = 8.dp)
-            if (isMoving || !isVisible) LinearProgressIndicator({ filled.value }, bar, drawStopIndicator = {}) else LinearProgressIndicator(bar)
-            Hints(previous, isVisible, Modifier.padding(top = 20.dp))
+            // Without a network nothing happens, so nothing moves either.
+            if (isMoving || stage.needsNetwork || !isVisible) LinearProgressIndicator({ filled.value }, bar, drawStopIndicator = {}) else LinearProgressIndicator(bar)
+            Hints(stage, previous, isVisible, Modifier.padding(top = 20.dp))
             Box(Modifier.padding(top = 8.dp).heightIn(min = 48.dp)) {
                 if (onCancel != null) TextButton(onCancel) { Text("Batalkan") }
             }
@@ -180,16 +195,9 @@ internal fun DownloadWait(
 }
 
 @Composable
-private fun Hints(previous: Int?, isVisible: Boolean, modifier: Modifier) {
-    val hints = remember(previous) {
-        listOfNotNull(
-            "Episode ini langsung diputar begitu selesai.",
-            "Ketuk posternya sambil menunggu.",
-            previous?.let { "Geser ke bawah untuk ulangi Episode $it." },
-            "Boleh ditinggal, unduhannya tetap berjalan.",
-        )
-    }
-    var index by remember { mutableIntStateOf(0) }
+private fun Hints(stage: WaitStage, previous: Int?, isVisible: Boolean, modifier: Modifier) {
+    val hints = waitHints(stage, previous)
+    var index by remember(hints) { mutableIntStateOf(0) }
     LaunchedEffect(hints, isVisible) {
         while (isVisible) {
             delay(HINT_MS)
@@ -203,6 +211,29 @@ private fun Hints(previous: Int?, isVisible: Boolean, modifier: Modifier) {
             color = Color.White.copy(alpha = 0.7f),
             style = MaterialTheme.typography.bodyMedium,
             textAlign = TextAlign.Center,
+        )
+    }
+}
+
+/** What is worth knowing meanwhile, most useful first. */
+internal fun waitHints(stage: WaitStage, previous: Int?): List<String> {
+    val back = previous?.let { "Geser ke bawah untuk ulangi Episode $it." }
+    return when (stage) {
+        WaitStage.NEEDS_WIFI -> listOfNotNull(
+            "Unduhan mulai sendiri begitu HP tersambung ke Wi-Fi.",
+            "Mau pakai data seluler? Matikan \"Hanya lewat Wi-Fi\" di Pengaturan.",
+            back,
+        )
+        WaitStage.NEEDS_INTERNET -> listOfNotNull(
+            "Unduhan mulai sendiri begitu internet tersambung lagi.",
+            "Periksa Wi-Fi atau data seluler di HP ini.",
+            back,
+        )
+        else -> listOfNotNull(
+            "Episode ini langsung diputar begitu selesai.",
+            "Ketuk posternya sambil menunggu.",
+            back,
+            "Boleh ditinggal, unduhannya tetap berjalan.",
         )
     }
 }

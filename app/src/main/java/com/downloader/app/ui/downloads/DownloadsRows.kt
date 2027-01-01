@@ -1,6 +1,9 @@
 package com.downloader.app.ui.downloads
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,7 +18,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Info
@@ -26,6 +31,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -33,6 +39,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -43,6 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -55,12 +63,17 @@ import com.downloader.app.core.DownloadError
 import com.downloader.app.core.DownloadRecord
 import com.downloader.app.core.DownloadStatus
 import com.downloader.app.core.DramaWatch
+import com.downloader.app.core.MediaKind
 import com.downloader.app.core.Platform
 import com.downloader.app.core.StoredMedia
+import com.downloader.app.core.WaitReason
 import com.downloader.app.ui.common.ChoiceChip
+import com.downloader.app.ui.common.ConfirmDialog
+import com.downloader.app.ui.common.LocalNetworkWait
 import com.downloader.app.ui.common.MediaThumbnail
 import com.downloader.app.ui.common.SectionTitle
 import com.downloader.app.ui.common.formatSize
+import com.downloader.app.ui.common.label
 import com.downloader.app.ui.common.message
 
 @Composable
@@ -202,17 +215,13 @@ internal fun DownloadGroupRow(
             )
             Box {
                 IconButton(onClick = { menuExpanded = true }) {
-                    Icon(Icons.Default.MoreVert, contentDescription = "Menu drama")
+                    Icon(Icons.Default.MoreVert, contentDescription = "Menu ${group.title}")
                 }
                 DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
-                    DropdownMenuItem(
-                        text = { Text("Hapus semua") },
-                        leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null) },
-                        onClick = {
-                            menuExpanded = false
-                            onDeleteAll()
-                        },
-                    )
+                    DeleteMenuItem("Hapus semua", losesFiles = group.doneCount > 0) {
+                        menuExpanded = false
+                        onDeleteAll()
+                    }
                 }
             }
         }
@@ -238,6 +247,61 @@ internal fun DownloadGroupRow(
     }
 }
 
+/** Red when files are lost with it. */
+@Composable
+internal fun DeleteMenuItem(text: String, losesFiles: Boolean = true, onClick: () -> Unit) {
+    val red = MaterialTheme.colorScheme.error
+    DropdownMenuItem(
+        text = { Text(text) },
+        onClick = onClick,
+        leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null) },
+        colors = if (losesFiles) MenuDefaults.itemColors(textColor = red, leadingIconColor = red) else MenuDefaults.itemColors(),
+    )
+}
+
+@Composable
+internal fun SelectMenuItem(onClick: () -> Unit) {
+    DropdownMenuItem(
+        text = { Text("Pilih") },
+        onClick = onClick,
+        leadingIcon = { Icon(Icons.Default.Check, contentDescription = null) },
+    )
+}
+
+/**
+ * Opens an item, or selects it while [isSelected] is not null. Holding it down also selects it, if there is an [onSelect].
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun Modifier.openOrSelect(
+    openLabel: String,
+    isSelected: Boolean?,
+    isEnabled: Boolean,
+    onSelect: (() -> Unit)?,
+    onOpen: () -> Unit,
+): Modifier = when {
+    isSelected != null && onSelect != null ->
+        background(if (isSelected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+            .toggleable(isSelected, enabled = isEnabled, role = Role.Checkbox, onValueChange = { onSelect() })
+    onSelect != null -> combinedClickable(
+        role = Role.Button,
+        onClickLabel = openLabel,
+        onLongClickLabel = "Pilih",
+        onLongClick = onSelect.takeIf { isEnabled },
+        onClick = onOpen,
+    )
+    else -> clickable(role = Role.Button, onClickLabel = openLabel, onClick = onOpen)
+}
+
+/** Takes the place of the menu button, so nothing moves when selecting starts. */
+@Composable
+internal fun SelectionMark(isSelected: Boolean, isEnabled: Boolean) {
+    Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+        // The row around it is what can be pressed.
+        Checkbox(isSelected, onCheckedChange = null, enabled = isEnabled)
+    }
+}
+
 @Composable
 internal fun DownloadRecordRow(
     record: DownloadRecord,
@@ -253,10 +317,14 @@ internal fun DownloadRecordRow(
     onReport: () -> Unit,
     modifier: Modifier = Modifier,
     showDay: Boolean = false,
+    /** Null while nothing is being selected. */
+    isSelected: Boolean? = null,
+    onSelect: (() -> Unit)? = null,
 ) {
     val media = record.media
     val canOpen = record.status == DownloadStatus.DONE && media != null && !isMoving
-    val thumbnailModel: Any? = media?.uri ?: record.spec.thumbnailUrl
+    val cover = record.spec.thumbnailUrl
+    val thumbnailModel: Any? = if (record.spec.kind == MediaKind.AUDIO) cover else media?.uri ?: cover
     val startPadding = if (isEpisode) 24.dp else 16.dp
 
     Row(
@@ -264,8 +332,8 @@ internal fun DownloadRecordRow(
             .fillMaxWidth()
             .then(
                 // A disabled button would make TalkBack call a running download unavailable.
-                if (canOpen) {
-                    Modifier.clickable(onClickLabel = "Buka file", role = Role.Button) { onOpen(media) }
+                if (canOpen || isSelected != null) {
+                    Modifier.openOrSelect("Buka file", isSelected, canOpen, onSelect) { if (media != null) onOpen(media) }
                 } else {
                     Modifier.semantics(mergeDescendants = true) {}
                 },
@@ -290,7 +358,7 @@ internal fun DownloadRecordRow(
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                text = recordSubtitle(record, isMoving, showDay),
+                text = recordSubtitle(record, isMoving, showDay, LocalNetworkWait.current),
                 style = MaterialTheme.typography.bodySmall,
                 color = if (record.status == DownloadStatus.FAILED) {
                     MaterialTheme.colorScheme.error
@@ -312,6 +380,10 @@ internal fun DownloadRecordRow(
             }
         }
         Spacer(Modifier.width(4.dp))
+        if (isSelected != null) {
+            SelectionMark(isSelected, canOpen)
+            return@Row
+        }
         RecordActions(
             record = record,
             isMoving = isMoving,
@@ -322,6 +394,7 @@ internal fun DownloadRecordRow(
             onRequestDelete = onRequestDelete,
             onDeleteFromHistory = onDeleteFromHistory,
             onReport = onReport,
+            onSelect = onSelect,
         )
     }
 }
@@ -337,26 +410,28 @@ internal fun RecordActions(
     onRequestDelete: () -> Unit,
     onDeleteFromHistory: () -> Unit,
     onReport: () -> Unit,
-    menuLabel: String = "Menu lainnya",
+    /** Tells screen readers which of the many buttons this is. */
+    name: String = record.spec.title,
+    onSelect: (() -> Unit)? = null,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
 
     when (record.status) {
         DownloadStatus.QUEUED, DownloadStatus.RUNNING -> {
             IconButton(onClick = onCancel) {
-                Icon(Icons.Default.Close, contentDescription = "Batalkan")
+                Icon(Icons.Default.Close, contentDescription = "Batalkan $name")
             }
         }
         DownloadStatus.FAILED, DownloadStatus.CANCELED -> {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (record.canRetry()) {
                     IconButton(onClick = onRetry) {
-                        Icon(Icons.Default.Refresh, contentDescription = "Coba lagi")
+                        Icon(Icons.Default.Refresh, contentDescription = "Coba lagi $name")
                     }
                 }
                 Box {
                     IconButton(onClick = { menuExpanded = true }) {
-                        Icon(Icons.Default.MoreVert, contentDescription = menuLabel)
+                        Icon(Icons.Default.MoreVert, contentDescription = "Menu $name")
                     }
                     DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
                         if (record.status == DownloadStatus.FAILED) {
@@ -391,7 +466,7 @@ internal fun RecordActions(
                             strokeWidth = 2.dp,
                         )
                     } else {
-                        Icon(Icons.Default.MoreVert, contentDescription = menuLabel)
+                        Icon(Icons.Default.MoreVert, contentDescription = "Menu $name")
                     }
                 }
                 DropdownMenu(
@@ -408,6 +483,12 @@ internal fun RecordActions(
                             },
                         )
                         return@DropdownMenu
+                    }
+                    if (onSelect != null) {
+                        SelectMenuItem {
+                            menuExpanded = false
+                            onSelect()
+                        }
                     }
                     DropdownMenuItem(
                         text = { Text("Bagikan") },
@@ -434,29 +515,26 @@ internal fun RecordActions(
                             onMove(!media.inGallery)
                         },
                     )
-                    DropdownMenuItem(
-                        text = { Text("Hapus") },
-                        leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null) },
-                        onClick = {
-                            menuExpanded = false
-                            onRequestDelete()
-                        },
-                    )
+                    DeleteMenuItem("Hapus") {
+                        menuExpanded = false
+                        onRequestDelete()
+                    }
                 }
             }
         }
     }
 }
 
-private fun recordSubtitle(record: DownloadRecord, isMoving: Boolean, showDay: Boolean): String {
+private fun recordSubtitle(record: DownloadRecord, isMoving: Boolean, showDay: Boolean, wait: WaitReason): String {
     val day = if (showDay && !isMoving && record.status == DownloadStatus.DONE) " · ${dayLabel(record.createdAt)}" else ""
-    return "${record.spec.platform.label} · ${recordDetail(record, isMoving)}$day"
+    return "${record.spec.platform.label} · ${recordDetail(record, isMoving, wait)}$day"
 }
 
-internal fun recordDetail(record: DownloadRecord, isMoving: Boolean): String {
+/** [wait] is what queued downloads that need a network wait for. */
+internal fun recordDetail(record: DownloadRecord, isMoving: Boolean, wait: WaitReason): String {
     if (isMoving) return "Memindahkan"
     return when (record.status) {
-        DownloadStatus.QUEUED -> "Menunggu"
+        DownloadStatus.QUEUED -> wait.of(record.spec.platform).label()
         DownloadStatus.RUNNING -> {
             val progress = record.progress
             if (progress != null) "Mengunduh $progress%" else "Mengunduh"
@@ -484,6 +562,7 @@ internal fun DeleteConfirmDialog(
     val title: String
     val body: String
     val confirmLabel: String
+    var losesFiles = true
 
     when (confirmation) {
         is DeleteConfirmation.Single -> {
@@ -494,6 +573,8 @@ internal fun DeleteConfirmDialog(
         is DeleteConfirmation.Group -> {
             val total = confirmation.allIds.size
             val done = confirmation.doneCount
+            val size = if (confirmation.sizeBytes > 0) " (${formatSize(confirmation.sizeBytes)})" else ""
+            losesFiles = done > 0
             title = when (confirmation.scope) {
                 DeleteScope.ALL -> "Hapus semua?"
                 DeleteScope.WATCHED -> "Hapus yang sudah ditonton?"
@@ -503,13 +584,23 @@ internal fun DeleteConfirmDialog(
                 done > 0 && done < total ->
                     "$total episode \"${confirmation.title}\" akan dihapus dari riwayat, termasuk $done file di HP yang ikut terhapus."
                 done > 0 ->
-                    "$done file \"${confirmation.title}\" akan dihapus dari riwayat dan file di HP ikut terhapus."
+                    "$done file \"${confirmation.title}\"$size akan dihapus dari riwayat dan file di HP ikut terhapus."
                 else ->
                     "$total unduhan \"${confirmation.title}\" akan dihapus dari riwayat."
             }
             confirmLabel = if (confirmation.scope == DeleteScope.ALL) "Hapus semua" else "Hapus"
         }
+        is DeleteConfirmation.Files -> {
+            title = "Hapus ${confirmation.ids.size} file?"
+            body = listOfNotNull(
+                "${confirmation.ids.size} file (${formatSize(confirmation.sizeBytes)}) akan dihapus dari HP dan dari riwayat.",
+                "Termasuk semua episode dari ${confirmation.dramas} drama yang dipilih.".takeIf { confirmation.dramas > 0 },
+                "${confirmation.moving} episode yang sedang dipindahkan tidak ikut dihapus.".takeIf { confirmation.moving > 0 },
+            ).joinToString(" ")
+            confirmLabel = "Hapus"
+        }
         is DeleteConfirmation.Section -> {
+            losesFiles = false
             val state = if (confirmation.section == DownloadSection.CANCELED) "dibatalkan" else "gagal"
             title = "Bersihkan yang $state?"
             body = "${confirmation.ids.size} unduhan yang $state akan dihapus dari riwayat. File yang sudah selesai tetap ada."
@@ -517,6 +608,10 @@ internal fun DeleteConfirmDialog(
         }
     }
 
+    if (losesFiles) {
+        ConfirmDialog(title, body, confirmLabel, onConfirm, onDismiss)
+        return
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },

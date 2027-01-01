@@ -1,5 +1,10 @@
 package com.downloader.app.core
 
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
 /** Ends the selector of an episode that should be saved without its subtitles. */
 const val NO_SUBTITLES = ":nosub"
 
@@ -42,12 +47,19 @@ object DownloadSpecs {
             )
         }
 
+    /** All statuses of one kind would read the same without the time. */
+    fun statusTitle(item: StatusItem, zone: ZoneId = ZoneId.systemDefault()): String {
+        val kind = if (item.kind == MediaKind.VIDEO) "Status video" else "Status foto"
+        if (item.modifiedAt <= 0) return kind
+        return "$kind · ${Instant.ofEpochMilli(item.modifiedAt).atZone(zone).format(STATUS_TIME)}"
+    }
+
     fun status(item: StatusItem, toGallery: Boolean) = DownloadSpec(
         platform = Platform.WHATSAPP,
         sourceUrl = item.uri,
         selector = item.name,
         kind = item.kind,
-        title = "Status ${if (item.kind == MediaKind.VIDEO) "video" else "foto"}",
+        title = statusTitle(item),
         folder = null,
         fileName = item.name.substringBeforeLast('.'),
         thumbnailUrl = null,
@@ -64,4 +76,5 @@ object DownloadSpecs {
         "${title.take(MAX_TITLE)} - ${number.toString().padStart(digits, '0')}"
 
     private const val MAX_TITLE = 60
+    private val STATUS_TIME = DateTimeFormatter.ofPattern("d MMM HH.mm", Locale.forLanguageTag("id"))
 }

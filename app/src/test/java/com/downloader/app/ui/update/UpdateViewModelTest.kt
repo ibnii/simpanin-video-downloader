@@ -204,6 +204,49 @@ class UpdateViewModelTest {
     }
 
     @Test
+    fun anUpdateAcceptedDuringACheckIsDownloadedAfterIt() = runTest(dispatcher) {
+        var time = 0L
+        var downloads = 0
+        val viewModel = UpdateViewModel(
+            "1.1.0", { release("1.2.0") }, { _, _ -> File("simpanin.apk").also { downloads++ } }, elapsedMs = { time },
+        )
+        viewModel.checkOnEntry()
+        advanceUntilIdle()
+        viewModel.onLeave()
+        time += 2 * 60 * 60_000
+        viewModel.checkOnEntry()
+        assertTrue(viewModel.state.value.isChecking)
+        viewModel.dismissOffer()
+        viewModel.download()
+        assertFalse(viewModel.state.value.isDownloading)
+        advanceUntilIdle()
+
+        assertEquals(1, downloads)
+        assertTrue(viewModel.state.value.openInstaller)
+        assertFalse("it was accepted already", viewModel.state.value.isOffered)
+
+        viewModel.onInstallerOpened()
+        viewModel.check()
+        advanceUntilIdle()
+        assertFalse("asked for once", viewModel.state.value.openInstaller)
+    }
+
+    @Test
+    fun anAcceptedUpdateThatIsGoneIsNotDownloaded() = runTest(dispatcher) {
+        var published = "1.2.0"
+        val viewModel = UpdateViewModel("1.1.0", { release(published) }, { _, _ -> error("unused") })
+        viewModel.check()
+        advanceUntilIdle()
+        published = "1.1.0"
+        viewModel.check()
+        viewModel.download()
+        advanceUntilIdle()
+
+        assertEquals(UpdateStatus.UP_TO_DATE, viewModel.state.value.status)
+        assertFalse(viewModel.state.value.isDownloading)
+    }
+
+    @Test
     fun theReasonForNotDownloadingSurvivesTheCheckOfThePage() = runTest(dispatcher) {
         var hasWifi = false
         val viewModel = UpdateViewModel("1.1.0", { release("1.2.0") }, { _, _ -> error("unused") }, mayDownload = { hasWifi }, elapsedMs = { 0 })

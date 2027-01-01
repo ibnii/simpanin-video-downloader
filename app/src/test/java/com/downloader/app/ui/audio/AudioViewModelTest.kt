@@ -20,6 +20,8 @@ import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.time.Duration
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.job
@@ -46,6 +48,12 @@ class AudioViewModelTest {
     private var tracks = emptyMap<String, AudioTrack>()
     private lateinit var container: AppContainer
     private lateinit var player: ExoPlayer
+    private val scope = MainScope()
+    private lateinit var positions: AudioPositions
+    private lateinit var sleep: SleepTimer
+
+    /** What [positions] saved, by download id. */
+    private val kept = mutableMapOf<Long, Long>()
 
     @Before
     fun setUp() {
@@ -56,11 +64,15 @@ class AudioViewModelTest {
         container = AppContainer(app)
         runBlocking { container.scope.coroutineContext.job.children.toList().joinAll() }
         player = ExoPlayer.Builder(app).build()
-        player.addListener(AudioSkipper(player, unplayable, { it.movedTo(tracks) }, told::add))
+        positions = AudioPositions(player, scope) { id, position, _ -> kept[id] = position }
+        sleep = SleepTimer(MutableStateFlow(null), scope, setVolume = {}, pause = {})
+        player.addListener(AudioSkipper(player, unplayable, { it.movedTo(tracks) }, positions::of, sleep::onTrackEnd) { told += it })
+        player.addListener(positions)
     }
 
     @After
     fun tearDown() {
+        scope.cancel()
         store.clear()
         player.release()
         runBlocking {
@@ -87,10 +99,10 @@ class AudioViewModelTest {
         throw AssertionError("Never happened: $what")
     }
 
-    /** A minute of silence, which needs no decoder. */
-    private fun silence(): ByteArray {
+    /** Silence needs no decoder. */
+    private fun silence(minutes: Int = 1): ByteArray {
         val rate = 4_000
-        val size = 60 * rate
+        val size = minutes * 60 * rate
         return ByteBuffer.allocate(44 + size).order(ByteOrder.LITTLE_ENDIAN)
             .put("RIFF".toByteArray()).putInt(36 + size).put("WAVEfmt ".toByteArray()).putInt(16)
             .putShort(1).putShort(1).putInt(rate).putInt(rate).putShort(1).putShort(8)
@@ -149,6 +161,91 @@ class AudioViewModelTest {
         waitUntil("the new download joins the queue") { playerTitles() == listOf("Dua", "Satu") }
         assertEquals("Satu", player.currentMediaItem?.mediaMetadata?.title)
         assertTrue("it did not start over", player.currentPosition >= 20_000)
+    }
+
+    @Test
+    fun `audio that was left in the middle is opened there`() {
+        val record = download("Satu")
+        runBlocking { container.playback.setPosition(record.id, 20_000, 60_000) }
+
+        create(record.uri)
+
+        assertTrue(player.currentPosition >= 20_000)
+    }
+
+    @Test
+    fun `long audio is remembered by its own id when another one starts`() {
+        val long = download("Panjang", silence(minutes = 20))
+        val short = download("Pendek")
+        positions.load(emptyMap())
+        val viewModel = create(long.uri)
+        waitUntil("the file is read") { player.duration > 0 }
+        viewModel.seekTo(600_000)
+
+        viewModel.previousTrack()
+        waitUntil("the other audio is open") { viewModel.ready.track.id == short.id.toString() && player.duration > 0 }
+
+        assertEquals(setOf(long.id), kept.keys)
+        assertTrue("kept at ${kept[long.id]}", kept.getValue(long.id) in 600_000L..700_000L)
+        viewModel.next()
+        assertTrue("it goes on", player.currentPosition >= 600_000)
+    }
+
+    @Test
+    fun `tapping the open audio in the queue leaves it where it is`() {
+        val long = download("Panjang", silence(minutes = 20))
+        positions.load(emptyMap())
+        val viewModel = create(long.uri)
+        waitUntil("the file is read") { player.duration > 0 }
+        viewModel.seekTo(600_000)
+        player.pause()
+
+        viewModel.jumpTo(viewModel.ready.index)
+
+        assertTrue(player.playWhenReady)
+        assertTrue(player.currentPosition >= 600_000)
+        assertTrue("kept at ${kept[long.id]}", kept.getValue(long.id) >= 600_000)
+    }
+
+    @Test
+    fun `skipping a broken file goes to where the next one was left`() {
+        val long = download("Panjang", silence(minutes = 20))
+        val broken = download("Rusak", "bukan audio".toByteArray())
+        positions.load(mapOf(long.id to 600_000L))
+
+        create(broken.uri)
+
+        waitUntil("the next audio is loaded") { player.currentMediaItem?.mediaId == long.id.toString() && player.duration > 0 }
+        assertTrue(player.currentPosition >= 600_000)
+        assertFalse("nothing was forgotten", kept[long.id] == 0L)
+        assertTrue(player.playWhenReady)
+    }
+
+    @Test
+    fun `a timer for this audio also stops when it breaks off`() {
+        val next = download("Utuh")
+        val broken = download("Rusak", "bukan audio".toByteArray())
+        sleep.set(Sleep.AfterTrack)
+
+        create(broken.uri)
+
+        waitUntil("the next audio is loaded") { player.currentMediaItem?.mediaId == next.id.toString() && player.duration > 0 }
+        assertFalse(player.playWhenReady)
+        assertFalse("the timer is done", sleep.stopsAfterTrack)
+    }
+
+    @Test
+    fun `what comes next follows the player and not the list`() {
+        val first = download("Satu")
+        download("Dua")
+        val viewModel = create(first.uri)
+        assertEquals("nothing follows the last one", null, viewModel.ready.upNext)
+
+        player.repeatMode = Player.REPEAT_MODE_ALL
+        waitUntil("the queue starts over") { viewModel.ready.upNext?.title == "Dua" }
+
+        player.repeatMode = Player.REPEAT_MODE_ONE
+        waitUntil("only this one plays") { viewModel.ready.upNext == null }
     }
 
     @Test

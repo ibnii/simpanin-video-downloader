@@ -13,11 +13,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -26,6 +27,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import com.downloader.app.core.MediaKind
@@ -39,26 +44,26 @@ import com.downloader.app.ui.common.VideoBadge
 internal fun StatusGrid(
     items: List<StatusItem>,
     selectedUris: Set<String>,
-    savedUris: Set<String>,
+    saveStateOf: (StatusItem) -> SaveState,
     isSelectionMode: Boolean,
     onItemClick: (StatusItem) -> Unit,
     onItemLongClick: (StatusItem) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    // With a selection the save button sits below the grid and clears the tab bar itself.
-    val covered = if (selectedUris.isEmpty()) LocalBottomBarSpace.current else 0.dp
     LazyVerticalGrid(
-        columns = GridCells.Fixed(3),
+        columns = GridCells.Adaptive(100.dp),
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 8.dp + covered),
+        contentPadding = PaddingValues(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 8.dp + LocalBottomBarSpace.current),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        items(items, key = { it.uri }) { item ->
+        itemsIndexed(items, key = { _, item -> item.uri }) { index, item ->
+            val saveState = saveStateOf(item)
             StatusGridTile(
                 item = item,
+                label = statusLabel(item, index + 1, saveState),
                 isSelected = item.uri in selectedUris,
-                isSaved = item.uri in savedUris,
+                saveState = saveState,
                 isSelectionMode = isSelectionMode,
                 onClick = { onItemClick(item) },
                 onLongClick = { onItemLongClick(item) },
@@ -71,14 +76,13 @@ internal fun StatusGrid(
 @Composable
 private fun StatusGridTile(
     item: StatusItem,
+    label: String,
     isSelected: Boolean,
-    isSaved: Boolean,
+    saveState: SaveState,
     isSelectionMode: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
-    val kindLabel = if (item.kind == MediaKind.VIDEO) "Status video" else "Status foto"
-    val label = if (isSaved) "$kindLabel, sudah disimpan" else kindLabel
     val interactionModifier = if (isSelectionMode) {
         Modifier.toggleable(
             value = isSelected,
@@ -105,7 +109,11 @@ private fun StatusGridTile(
             .aspectRatio(9f / 14f)
             .clip(MaterialTheme.shapes.small)
             .then(borderModifier)
-            .then(interactionModifier),
+            .then(interactionModifier)
+            .semantics {
+                contentDescription = label
+                if (isSelectionMode) stateDescription = if (isSelected) "Terpilih" else "Tidak terpilih"
+            },
     ) {
         MediaThumbnail(
             model = item.uri.toUri(),
@@ -114,7 +122,6 @@ private fun StatusGridTile(
                 .fillMaxSize()
                 .padding(if (isSelectionMode && isSelected) 4.dp else 0.dp)
                 .clip(MaterialTheme.shapes.small),
-            contentDescription = label,
         )
         if (item.kind == MediaKind.VIDEO) {
             VideoBadge(
@@ -123,8 +130,9 @@ private fun StatusGridTile(
                     .padding(6.dp),
             )
         }
-        if (isSaved) {
-            SavedBadge(
+        if (saveState != SaveState.NONE) {
+            SaveBadge(
+                isSaved = saveState == SaveState.SAVED,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(6.dp),
@@ -143,11 +151,15 @@ private fun StatusGridTile(
 
 /** Dark like the video badge, so it does not look like a selected [SelectionBadge]. */
 @Composable
-private fun SavedBadge(modifier: Modifier = Modifier) {
+private fun SaveBadge(isSaved: Boolean, modifier: Modifier = Modifier) {
     Box(
         modifier.size(24.dp).background(Color.Black.copy(alpha = 0.62f), CircleShape),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(Icons.Default.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+        if (isSaved) {
+            Icon(Icons.Default.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+        } else {
+            CircularProgressIndicator(Modifier.size(14.dp).clearAndSetSemantics {}, color = Color.White, strokeWidth = 2.dp)
+        }
     }
 }

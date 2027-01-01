@@ -2,6 +2,7 @@ package com.downloader.app.ui.playlist
 
 import com.downloader.app.core.DownloadRecord
 import com.downloader.app.core.DownloadStatus
+import com.downloader.app.core.MediaKind
 import com.downloader.app.core.PlaylistVideo
 
 /** YouTube turns away addresses that ask for too much at once. */
@@ -31,7 +32,11 @@ object PlaylistSelection {
 /** Addresses of videos that Simpanin already has or is fetching. */
 data class PlaylistProgress(val saved: Set<String> = emptySet(), val queued: Set<String> = emptySet())
 
-fun playlistProgress(records: List<DownloadRecord>): PlaylistProgress {
+/** By kind, because having the audio of a video does not mean having the video. */
+fun playlistProgress(records: List<DownloadRecord>): Map<MediaKind, PlaylistProgress> =
+    records.groupBy { it.spec.kind }.mapValues { (_, own) -> progressOf(own) }
+
+private fun progressOf(records: List<DownloadRecord>): PlaylistProgress {
     fun urls(vararg statuses: DownloadStatus) =
         records.filter { it.status in statuses }.mapTo(mutableSetOf()) { it.spec.sourceUrl }
     val saved = urls(DownloadStatus.DONE)

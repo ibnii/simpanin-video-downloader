@@ -4,9 +4,11 @@ import com.downloader.app.core.DownloadRecord
 import com.downloader.app.core.DownloadStatus
 import com.downloader.app.core.MediaKind
 import com.downloader.app.core.Platform
+import com.downloader.app.core.WatchHistory
 import com.downloader.app.core.dramaKey
 import com.downloader.app.ui.common.formatSize
 import com.downloader.app.ui.downloads.extractEpisodeNumber
+import com.downloader.app.ui.player.episodeToContinue
 
 /** Something finished that is kept on this phone. */
 sealed interface CollectionEntry {
@@ -24,16 +26,22 @@ sealed interface CollectionEntry {
     /** Lost together with the app, at least in part. */
     val isPrivate: Boolean
 
+    /** All the files it stands for. */
+    val records: List<DownloadRecord>
+
     data class File(val record: DownloadRecord) : CollectionEntry {
         override val key = "file:${record.id}"
         override val title = record.spec.title
         override val platform = record.spec.platform
         override val kind = record.spec.kind
         override val frame = record.media?.uri
-        override val thumbnail = frame
+
+        /** Audio has no picture in its file, only the cover from where it was downloaded. */
+        override val thumbnail = record.spec.thumbnailUrl.takeIf { kind == MediaKind.AUDIO } ?: frame
         override val sizeBytes = record.media?.sizeBytes ?: 0L
         override val newestAt = record.createdAt
         override val isPrivate = record.media?.inGallery == false
+        override val records get() = listOf(record)
     }
 
     /** [episodes] is in episode order and never empty. */
@@ -49,6 +57,7 @@ sealed interface CollectionEntry {
         override val sizeBytes = episodes.sumOf { it.media?.sizeBytes ?: 0L }
         override val newestAt = episodes.maxOf(DownloadRecord::createdAt)
         override val isPrivate = episodes.any { it.media?.inGallery == false }
+        override val records get() = episodes
     }
 }
 
@@ -80,10 +89,43 @@ fun buildCollection(records: List<DownloadRecord>): List<PlatformCollection> {
     }
 }
 
-/** Entries whose title or platform contains [query], newest first. */
-fun searchCollection(collections: List<PlatformCollection>, query: String): List<CollectionEntry> {
-    val words = query.trim()
-    return collections.flatMap { it.entries }
-        .filter { it.title.contains(words, ignoreCase = true) || it.platform.label.contains(words, ignoreCase = true) }
+/** Whether [text] contains every word of [query], in any order. */
+internal fun matchesWords(text: String, query: String): Boolean =
+    query.split(' ').all { text.contains(it, ignoreCase = true) }
+
+/** Entries whose title and platform together contain every word of [query], newest first. */
+fun searchCollection(collections: List<PlatformCollection>, query: String): List<CollectionEntry> =
+    collections.flatMap { it.entries }
+        .filter { matchesWords("${it.title} ${it.platform.label}", query) }
         .sortedByDescending { it.newestAt }
+
+enum class CollectionSort(val label: String) { NEWEST("Terbaru"), OLDEST("Terlama"), LARGEST("Terbesar"), NAME("Nama") }
+
+/** Entries that are equal in this order keep the one they had. */
+fun List<CollectionEntry>.inOrder(sort: CollectionSort): List<CollectionEntry> = when (sort) {
+    CollectionSort.NEWEST -> sortedByDescending { it.newestAt }
+    CollectionSort.OLDEST -> sortedBy { it.newestAt }
+    CollectionSort.LARGEST -> sortedByDescending { it.sizeBytes }
+    CollectionSort.NAME -> sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
 }
+
+/** A drama the user is in the middle of, and the [episode] its page would continue with. */
+data class ContinueEntry(val drama: CollectionEntry.Drama, val episode: DownloadRecord)
+
+/** Dramas that were opened before and have something left to watch on this phone, last opened first. */
+fun dramasToContinue(collections: List<PlatformCollection>, history: WatchHistory): List<ContinueEntry> =
+    collections.flatMap { it.entries }.filterIsInstance<CollectionEntry.Drama>()
+        .mapNotNull { drama ->
+            val seen = history.of(drama.platform, drama.folder)
+            val last = seen.last ?: return@mapNotNull null
+            val numbers = drama.episodes.mapNotNull { extractEpisodeNumber(it.spec) }
+            val isLeft = numbers.any { it > last || it == last && it !in seen.watched }
+            if (isLeft) episodeToContinue(drama.episodes, last)?.let { ContinueEntry(drama, it) } else null
+        }
+        .sortedWith(
+            compareByDescending<ContinueEntry> { history.openedAt(it.drama.platform, it.drama.folder) }
+                .thenByDescending { it.drama.newestAt },
+        )
+        .take(MAX_CONTINUE)
+
+private const val MAX_CONTINUE = 10

@@ -195,6 +195,22 @@ class LinkQueueTest {
     }
 
     @Test
+    fun aVideoThatIsAlreadyHereIsNotDownloadedWithoutAsking() = runTest {
+        val queue = LinkQueue(
+            this, settings,
+            resolve = ::sampleVideo,
+            enqueue = { specs -> specs.map { enqueued += it; enqueued.size.toLong() } },
+            replace = { _, _ -> error("unused") },
+            isKnown = { spec -> spec.platform == Platform.YOUTUBE },
+        )
+        queue.add(youtube)
+        queue.add(tiktok)
+        advanceUntilIdle()
+        assertEquals(youtube, queue.pending.value.single().link)
+        assertEquals(Platform.TIKTOK, enqueued.single().platform)
+    }
+
+    @Test
     fun aVideoThatMayNotFitIsNotDownloadedWithoutAsking() = runTest {
         var free = 2_000_000_000L
         val queue = LinkQueue(

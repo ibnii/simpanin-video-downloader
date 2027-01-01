@@ -50,6 +50,8 @@ class UpdateViewModel(
     val state: StateFlow<UpdateUiState> = _state.asStateFlow()
 
     private var downloadJob: Job? = null
+    /** The user asked for the update while it was being checked again. */
+    private var isDownloadWanted = false
     private var hasEntered = false
     private var leftAt: Long? = null
 
@@ -92,7 +94,7 @@ class UpdateViewModel(
                         error = if (isRefused) WIFI_ONLY else null,
                         downloaded = current.downloaded.takeIf { release == current.release },
                         // Without a file for this phone there is nothing to accept.
-                        isOffered = available && release.apk != null && (isEntry || current.isOffered),
+                        isOffered = available && release.apk != null && !isDownloadWanted && (isEntry || current.isOffered),
                     )
                 }
             } catch (e: CancellationException) {
@@ -107,13 +109,21 @@ class UpdateViewModel(
             } finally {
                 _state.update { it.copy(isChecking = false) }
             }
+            if (isDownloadWanted) {
+                isDownloadWanted = false
+                download()
+            }
         }
     }
 
     fun download() {
         val current = _state.value
         val release = current.release ?: return
-        if (current.isDownloading || current.isChecking || current.status != UpdateStatus.AVAILABLE) return
+        if (current.isDownloading || current.status != UpdateStatus.AVAILABLE) return
+        if (current.isChecking) {
+            isDownloadWanted = true
+            return
+        }
         if (current.downloaded != null) {
             _state.update { it.copy(openInstaller = true) }
             return

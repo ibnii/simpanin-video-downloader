@@ -6,6 +6,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -28,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -35,6 +37,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -51,10 +56,14 @@ import com.downloader.app.core.Platform
 import com.downloader.app.core.StoredMedia
 import com.downloader.app.core.WatchHistory
 import com.downloader.app.ui.audio.AudioActivity
+import com.downloader.app.ui.common.ConfirmDialog
 import com.downloader.app.ui.common.EmptyState
 import com.downloader.app.ui.common.LocalBottomBarSpace
+import com.downloader.app.ui.common.LocalMessages
 import com.downloader.app.ui.common.ScreenTitle
 import com.downloader.app.ui.common.SearchField
+import com.downloader.app.ui.common.message
+import com.downloader.app.ui.folder.privateFilesHint
 import com.downloader.app.ui.player.PlayerActivity
 import com.downloader.app.ui.report.ReportDialog
 import com.downloader.app.ui.report.reportSubject
@@ -82,23 +91,79 @@ fun rememberDownloadsViewModel(container: AppContainer, showMessage: (String) ->
         },
     )
     val currentShowMessage by rememberUpdatedState(showMessage)
+    val messages by rememberUpdatedState(LocalMessages.current)
 
-    LaunchedEffect(viewModel, context) {
+    fun show(text: String, actionLabel: String, onAction: () -> Unit) =
+        messages?.show(text, actionLabel, onAction) ?: currentShowMessage(text)
+
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val gate = remember { OpenGate(SystemClock::elapsedRealtime) }
+    LifecycleResumeEffect(gate) {
+        gate.reset()
+        onPauseOrDispose {}
+    }
+
+    LaunchedEffect(viewModel, context, lifecycle) {
         viewModel.events.collect { event ->
             when (event) {
                 is DownloadsEvent.Message -> currentShowMessage(event.text)
-                is DownloadsEvent.Open -> when (event.media.meta.kind) {
-                    MediaKind.VIDEO -> PlayerActivity.open(context, event.media)
-                    MediaKind.AUDIO -> AudioActivity.open(context, event.media)
-                    MediaKind.IMAGE -> openInOtherApp(context, event.media.uri, event.media.mimeType, currentShowMessage)
+                is DownloadsEvent.Open -> if (gate.tryPass(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))) {
+                    when (event.media.meta.kind) {
+                        MediaKind.VIDEO -> PlayerActivity.open(context, event.media)
+                        MediaKind.AUDIO -> AudioActivity.open(context, event.media)
+                        MediaKind.IMAGE -> openInOtherApp(context, event.media.uri, event.media.mimeType, currentShowMessage)
+                    }
                 }
                 is DownloadsEvent.Share -> shareMediaIntent(
                     context, event.media.uri, event.media.mimeType, event.media.meta.fileName, currentShowMessage,
                 )
+                is DownloadsEvent.ShareAll -> shareAllIntent(context, event.media, currentShowMessage)
+                is DownloadsEvent.Canceled -> show("Unduhan dibatalkan", "Unduh lagi") { viewModel.retry(listOf(event.id)) }
+                is DownloadsEvent.Moved -> {
+                    val text = movedMessage(event, privateFilesHint(container.loadedSettings.value?.downloadFolder))
+                    if (event.toGallery && event.failed == 0) {
+                        currentShowMessage(text)
+                    } else {
+                        show(text, "Urungkan") { viewModel.moveAll(event.ids, !event.toGallery) }
+                    }
+                }
             }
         }
     }
     return viewModel
+}
+
+/**
+ * Lets only one of several quick presses open a file. After a file is opened this screen stays in front for a moment,
+ * and a press in that time would open a second player.
+ */
+internal class OpenGate(private val now: () -> Long) {
+    private var passedAt: Long? = null
+
+    fun tryPass(isResumed: Boolean): Boolean {
+        val last = passedAt
+        if (!isResumed || last != null && now() - last < OPENING_MS) return false
+        passedAt = now()
+        return true
+    }
+
+    /** The user is back from what was opened. */
+    fun reset() {
+        passedAt = null
+    }
+}
+
+private const val OPENING_MS = 1_000L
+
+/** [privateHint] tells where files outside the gallery are and what that means. */
+internal fun movedMessage(event: DownloadsEvent.Moved, privateHint: String): String {
+    val count = event.ids.size
+    val moved = when {
+        event.toGallery -> "$count file dipindahkan ke galeri"
+        count == 1 && event.failed == 0 -> "Dikeluarkan dari galeri. $privateHint"
+        else -> "$count file dikeluarkan dari galeri. $privateHint"
+    }
+    return if (event.failed == 0) moved else "$moved. ${event.failed} file gagal dipindahkan. ${event.error?.message().orEmpty()}".trim()
 }
 
 @Composable
@@ -172,6 +237,7 @@ internal fun DownloadsContent(
     history: WatchHistory = WatchHistory(),
 ) {
     var openEpisodeId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var cancelKey by rememberSaveable { mutableStateOf<String?>(null) }
 
     Column(modifier = modifier.fillMaxSize()) {
         ScreenTitle("Riwayat") {
@@ -247,7 +313,7 @@ internal fun DownloadsContent(
                             watch = history.of(item.platform, item.title),
                             onToggleExpand = { onToggleGroup(item.groupKey) },
                             onOpenEpisode = { openEpisodeId = it },
-                            onCancelAll = { onCancel(item.activeIds) },
+                            onCancelAll = { cancelKey = item.groupKey },
                             onRetry = onRetry,
                             onDeleteAll = { onRequestDeleteGroup(item) },
                             modifier = rowModifier,
@@ -310,6 +376,26 @@ internal fun DownloadsContent(
         )
     }
 
+    val canceled = state.feed.items.firstNotNullOfOrNull { item ->
+        (item as? DownloadListItem.Group)?.takeIf { it.groupKey == cancelKey && it.isActive }
+    }
+    // They may all finish while the question is open, and it must not come back with the next download.
+    LaunchedEffect(canceled == null) { if (canceled == null) cancelKey = null }
+    if (canceled != null) {
+        ConfirmDialog(
+            title = "Batalkan semua?",
+            body = "${canceled.activeCount} unduhan \"${canceled.title}\" yang belum selesai akan dibatalkan, dan bagian yang sudah " +
+                "terunduh hilang. Episode yang sudah selesai tetap ada.",
+            confirmLabel = "Batalkan semua",
+            onConfirm = {
+                cancelKey = null
+                onCancel(canceled.activeIds)
+            },
+            onDismiss = { cancelKey = null },
+            dismissLabel = "Kembali",
+        )
+    }
+
     state.confirmDelete?.let { confirmation ->
         DeleteConfirmDialog(
             confirmation = confirmation,
@@ -367,6 +453,31 @@ internal fun shareMediaIntent(
         showMessage("Tidak ada aplikasi untuk membagikan file ini")
     }
 }
+
+/** [media] is not empty. */
+private fun shareAllIntent(context: Context, media: List<StoredMedia>, showMessage: (String) -> Unit) {
+    val uris = media.map { Uri.parse(it.uri) }
+    val intent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+        type = commonMimeType(media.map { it.mimeType })
+        putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
+        // The permission to read covers only what is in here.
+        clipData = ClipData.newRawUri("${uris.size} file", uris.first()).apply {
+            uris.drop(1).forEach { addItem(ClipData.Item(it)) }
+        }
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    try {
+        context.startActivity(Intent.createChooser(intent, "Bagikan").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+    } catch (_: ActivityNotFoundException) {
+        showMessage("Tidak ada aplikasi untuk membagikan file ini")
+    }
+}
+
+/** The narrowest type that holds for all of [types], for example a wildcard for videos and photos together. */
+internal fun commonMimeType(types: List<String>): String =
+    types.distinct().singleOrNull()
+        ?: types.map { it.substringBefore('/') }.distinct().singleOrNull()?.let { "$it/*" }
+        ?: "*/*"
 
 @Preview(showBackground = true)
 @Composable

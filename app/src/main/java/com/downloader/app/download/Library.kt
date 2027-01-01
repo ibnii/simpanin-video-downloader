@@ -1,8 +1,11 @@
 package com.downloader.app.download
 
+import com.downloader.app.core.DownloadStatus
+import com.downloader.app.core.DownloadSpec
 import com.downloader.app.core.DownloadRecord
 import com.downloader.app.core.DownloadRepository
 import com.downloader.app.core.MediaStorage
+import com.downloader.app.core.Platform
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -77,5 +80,38 @@ class Library(
 
     private companion object {
         const val PARALLEL_LOOKS = 4
+    }
+}
+
+/** Saved or on its way from the same link, in any quality. */
+internal fun DownloadRecord.isSameFileAs(other: DownloadSpec): Boolean {
+    val isHere = when (status) {
+        DownloadStatus.DONE -> media != null
+        DownloadStatus.QUEUED, DownloadStatus.RUNNING -> true
+        DownloadStatus.FAILED, DownloadStatus.CANCELED -> false
+    }
+    return isHere && spec.platform == other.platform && spec.kind == other.kind &&
+        sameSource(other.platform, spec.sourceUrl, other.sourceUrl)
+}
+
+/** Whether the links [a] and [b] lead to the same post. Instagram has several addresses for one. */
+internal fun sameSource(platform: Platform, a: String, b: String): Boolean {
+    if (a == b) return true
+    if (platform != Platform.INSTAGRAM) return false
+    val code = instagramCode(a)
+    return code != null && code == instagramCode(b)
+}
+
+private val INSTAGRAM_POSTS = setOf("p", "reel", "reels", "tv")
+
+/** Null for anything but a post, such as a story, or a share link, whose code is another one than that of the post. */
+private fun instagramCode(url: String): String? {
+    val path = url.substringBefore('?').substringBefore('#').substringAfter("://").split('/').drop(1).filter { it.isNotEmpty() }
+    return when {
+        path.firstOrNull() in setOf("share", "stories") -> null
+        // The name comes first here, and it can be one of these words too.
+        path.size >= 3 && path[1] in INSTAGRAM_POSTS -> path[2]
+        path.size >= 2 && path[0] in INSTAGRAM_POSTS -> path[1]
+        else -> null
     }
 }

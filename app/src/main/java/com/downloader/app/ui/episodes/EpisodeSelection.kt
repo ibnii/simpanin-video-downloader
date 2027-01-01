@@ -91,6 +91,15 @@ object EpisodeSelection {
         return episodes.drop(lastTaken + 1).filter(Episode::isDownloadable).take(count).mapTo(mutableSetOf(), Episode::videoId)
     }
 
+    /**
+     * [selectedIds] and the [count] episodes that follow the last one selected or [taken]. Gaps left behind are filled
+     * once nothing remains after it.
+     */
+    fun addNext(episodes: List<Episode>, selectedIds: Set<String>, taken: Set<String>, count: Int): Set<String> {
+        val known = taken + selectedIds
+        return selectedIds + next(episodes, known, count).ifEmpty { missing(episodes, known).take(count).toSet() }
+    }
+
     fun missing(episodes: List<Episode>, taken: Set<String>): Set<String> =
         episodes.filter { it.isDownloadable && it.videoId !in taken }.mapTo(mutableSetOf(), Episode::videoId)
 }

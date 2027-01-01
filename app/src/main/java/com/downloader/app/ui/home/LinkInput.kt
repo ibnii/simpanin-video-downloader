@@ -47,40 +47,51 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.downloader.app.R
 import com.downloader.app.ui.common.ActionButton
 import com.downloader.app.ui.common.LocalAppColors
 import com.downloader.app.ui.common.LocalBottomBarSpace
 
-/** The main action, right above the tabs. */
+/** The main action, right above the tabs. [isCompact] makes it a small button that leaves the rest of its row free. */
 @Composable
-internal fun PasteDock(onPaste: () -> Unit, modifier: Modifier = Modifier) {
+internal fun PasteDock(onPaste: () -> Unit, isCompact: Boolean, modifier: Modifier = Modifier) {
+    // Without tabs below it there is no space to keep clear, but it should not touch the edge.
+    val bottom = LocalBottomBarSpace.current.coerceAtLeast(16.dp)
+    if (isCompact) {
+        PasteButton(onPaste, minHeight = 48.dp, elevation = 6.dp, modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = bottom))
+        return
+    }
     val background = MaterialTheme.colorScheme.background
-    val colors = LocalAppColors.current
     Box(
         modifier
             .fillMaxWidth()
             .background(Brush.verticalGradient(0f to background.copy(alpha = 0f), 0.3f to background))
-            .padding(top = 24.dp, bottom = LocalBottomBarSpace.current)
+            .padding(top = 24.dp, bottom = bottom)
             .padding(horizontal = 16.dp),
+    ) { PasteButton(onPaste, minHeight = 64.dp, elevation = 0.dp, Modifier.fillMaxWidth()) }
+}
+
+@Composable
+private fun PasteButton(onPaste: () -> Unit, minHeight: Dp, elevation: Dp, modifier: Modifier) {
+    val colors = LocalAppColors.current
+    Surface(
+        onClick = onPaste,
+        modifier = modifier,
+        shape = RoundedCornerShape(20.dp),
+        color = colors.action,
+        contentColor = colors.onAction,
+        shadowElevation = elevation,
     ) {
-        Surface(
-            onClick = onPaste,
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            color = colors.action,
-            contentColor = colors.onAction,
+        Row(
+            Modifier.heightIn(min = minHeight).padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
         ) {
-            Row(
-                Modifier.heightIn(min = 64.dp).padding(horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
-            ) {
-                // Large text needs the room more than the picture does.
-                if (LocalDensity.current.fontScale <= 1.5f) Icon(painterResource(R.drawable.ic_paste), contentDescription = null)
-                Text("Tempel link", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-            }
+            // Large text needs the room more than the picture does.
+            if (LocalDensity.current.fontScale <= 1.5f) Icon(painterResource(R.drawable.ic_paste), contentDescription = null)
+            Text("Tempel link", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
         }
     }
 }

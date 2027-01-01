@@ -1,8 +1,10 @@
 package com.downloader.app.ui.settings
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +21,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.verticalScroll
@@ -26,11 +29,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -40,6 +44,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -48,6 +53,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -79,15 +86,19 @@ import com.downloader.app.core.WatchHistory
 import com.downloader.app.core.dramaKey
 import com.downloader.app.ui.collection.CollectionEntry
 import com.downloader.app.ui.collection.buildCollection
-import com.downloader.app.ui.common.ActionButton
 import com.downloader.app.ui.common.BackTitle
+import com.downloader.app.ui.common.BottomActions
+import com.downloader.app.ui.common.ConfirmDialog
+import com.downloader.app.ui.common.DestructiveButton
 import com.downloader.app.ui.common.DownloaderTheme
 import com.downloader.app.ui.common.EmptyState
 import com.downloader.app.ui.common.LocalBottomBarSpace
 import com.downloader.app.ui.common.MediaThumbnail
+import com.downloader.app.ui.common.SelectionBar
 import com.downloader.app.ui.common.TitledSheet
 import com.downloader.app.ui.common.formatSize
 import com.downloader.app.ui.common.label
+import com.downloader.app.ui.downloads.rememberDownloadsViewModel
 
 @Composable
 internal fun StorageScreen(
@@ -111,6 +122,9 @@ internal fun StorageScreen(
     )
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val currentShowMessage by rememberUpdatedState(showMessage)
+    val files = rememberDownloadsViewModel(container, showMessage)
+    // Keys of the chosen entries, or null while nothing is being selected.
+    var selected by rememberSaveable { mutableStateOf<Set<String>?>(null) }
 
     LaunchedEffect(viewModel) { viewModel.messages.collect { currentShowMessage(it) } }
     // Other apps fill and free the phone as well.
@@ -118,26 +132,29 @@ internal fun StorageScreen(
         viewModel.refreshFreeSpace()
         onPauseOrDispose {}
     }
-    BackHandler(onBack = onBack)
-    StorageContent(state, onBack, viewModel::ask, modifier)
-    state.confirmation?.let { ConfirmDialog(it, viewModel::confirm, viewModel::dismiss) }
-}
-
-@Composable
-private fun ConfirmDialog(deletion: StorageDeletion, onConfirm: () -> Unit, onDismiss: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(deletion.question) },
-        text = { Text(deletion.explanation, Modifier.verticalScroll(rememberScrollState())) },
-        confirmButton = { TextButton(onConfirm) { Text("Hapus") } },
-        dismissButton = { TextButton(onDismiss) { Text("Batal") } },
-    )
+    BackHandler { if (selected != null) selected = null else onBack() }
+    StorageContent(state, selected, { selected = it }, onBack, files::openMedia, viewModel::ask, modifier)
+    state.confirmation?.let { deletion ->
+        ConfirmDialog(
+            title = deletion.question,
+            body = deletion.explanation,
+            confirmLabel = "Hapus",
+            onConfirm = {
+                viewModel.confirm()
+                selected = null
+            },
+            onDismiss = viewModel::dismiss,
+        )
+    }
 }
 
 @Composable
 private fun StorageContent(
     state: StorageUiState,
+    selected: Set<String>?,
+    onSelectedChange: (Set<String>?) -> Unit,
     onBack: () -> Unit,
+    onOpen: (StoredMedia) -> Unit,
     onAsk: (StorageDeletion) -> Unit,
     modifier: Modifier = Modifier,
     initiallyExpanded: Set<Platform> = emptySet(),
@@ -146,9 +163,45 @@ private fun StorageContent(
     var choosingKey by rememberSaveable { mutableStateOf<String?>(null) }
     val overview = state.overview
     val canDelete = state.deleting == null
+    val visible = remember(overview, expanded) { overview?.visibleEntries(expanded).orEmpty() }
+    // Files may disappear while they are selected.
+    val chosen = visible.filter { selected != null && it.entry.key in selected }
+    val total = chosen.total()
+    val canDeleteChosen = canDelete && total.count > 0
+    val askChosen = { onAsk(chosen.deleteSelected()) }
+    // In landscape, a bar at the bottom as well would leave no room for the list with large fonts.
+    val isLow = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() } < LOW_SCREEN
 
     Column(modifier.fillMaxSize()) {
-        BackTitle("Penyimpanan", onBack)
+        if (selected != null) {
+            SelectionBar(
+                count = chosen.size,
+                onClose = { onSelectedChange(null) },
+                onSelectAll = { onSelectedChange(visible.mapTo(mutableSetOf()) { it.entry.key }) }.takeIf { chosen.size < visible.size },
+            ) {
+                if (isLow) DeleteIcon("Hapus ${total.summaryOfFiles()}", askChosen, canDeleteChosen)
+            }
+            if (isLow && total.count > 0) {
+                Text(
+                    total.summaryOfFiles(),
+                    Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+        } else {
+            BackTitle("Penyimpanan", onBack) {
+                if (overview != null && overview.platforms.isNotEmpty()) {
+                    TextButton(
+                        onClick = {
+                            // Otherwise there would be nothing to choose from.
+                            if (visible.isEmpty()) expanded = overview.platforms.mapTo(mutableSetOf()) { it.platform }
+                            onSelectedChange(emptySet())
+                        },
+                        enabled = canDelete,
+                    ) { Text("Pilih") }
+                }
+            }
+        }
         // Above the list, because deleting may have been started from far down in it.
         state.deleting?.let { DeletingBar(it) }
         when {
@@ -170,19 +223,42 @@ private fun StorageContent(
             ) {
                 item("total") { TotalCard(overview, state.freeBytes) }
                 item("watched") {
-                    WatchedCard(overview.watched, canDelete, { onAsk(overview.deleteWatched()) }, Modifier.padding(top = 12.dp))
+                    WatchedCard(overview.watched, canDelete && selected == null, { onAsk(overview.deleteWatched()) }, Modifier.padding(top = 12.dp))
                 }
                 overview.platforms.forEach { platform ->
                     platformItems(
                         platform = platform,
                         isExpanded = platform.platform in expanded,
                         canDelete = canDelete,
+                        selected = selected,
                         onToggle = {
-                            expanded = if (platform.platform in expanded) expanded - platform.platform else expanded + platform.platform
+                            if (platform.platform in expanded) {
+                                expanded = expanded - platform.platform
+                                // Nothing may be deleted that is not in view.
+                                if (selected != null) onSelectedChange(selected - platform.entries.mapTo(mutableSetOf()) { it.entry.key })
+                            } else {
+                                expanded = expanded + platform.platform
+                            }
                         },
+                        onSelect = { item ->
+                            val key = item.entry.key
+                            val now = selected.orEmpty()
+                            onSelectedChange(if (key in now) now - key else now + key)
+                        },
+                        onOpen = { item -> item.opens?.let(onOpen) },
                         onDelete = { if (it.watched.count > 0) choosingKey = it.entry.key else onAsk(it.deleteAll()) },
                     )
                 }
+            }
+        }
+        if (selected != null && !isLow) {
+            BottomActions {
+                DestructiveButton(
+                    if (total.count > 0) "Hapus ${total.summaryOfFiles()}" else "Pilih file yang akan dihapus",
+                    askChosen,
+                    Modifier.fillMaxWidth(),
+                    enabled = canDeleteChosen,
+                )
             }
         }
     }
@@ -242,19 +318,21 @@ private fun ShareBar(shares: List<StorageShare>, modifier: Modifier = Modifier) 
     }
 }
 
-/** Chosen so that neighbors in the order of [Platform] also differ for people who are color blind. */
 private val Platform.chartColor: Color
-    @Composable get() {
-        val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-        return when (this) {
-            Platform.YOUTUBE -> if (isDark) Color(0xFF338CED) else Color(0xFF257DE0)
-            Platform.TIKTOK -> if (isDark) Color(0xFFE76624) else Color(0xFFF47230)
-            Platform.PINEDRAMA -> if (isDark) Color(0xFF00A888) else Color(0xFF00B894)
-            Platform.FREEREELS -> if (isDark) Color(0xFFD28E05) else Color(0xFFF2A600)
-            Platform.INSTAGRAM -> if (isDark) Color(0xFFE24D8B) else Color(0xFFEE7FAC)
-            Platform.WHATSAPP -> if (isDark) Color(0xFF0AAC23) else Color(0xFF008A17)
-        }
-    }
+    @Composable get() = chartColor(isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f)
+
+/**
+ * Chosen so that neighbors in the order of [Platform] also differ for people who are color blind. The light ones stand out
+ * from the card with a contrast of at least 3.
+ */
+internal fun Platform.chartColor(isDark: Boolean): Color = when (this) {
+    Platform.YOUTUBE -> if (isDark) Color(0xFF338CED) else Color(0xFF257DE0)
+    Platform.TIKTOK -> if (isDark) Color(0xFFE76624) else Color(0xFFE0561A)
+    Platform.PINEDRAMA -> if (isDark) Color(0xFF00A888) else Color(0xFF009A80)
+    Platform.FREEREELS -> if (isDark) Color(0xFFD28E05) else Color(0xFFA86C00)
+    Platform.INSTAGRAM -> if (isDark) Color(0xFFE24D8B) else Color(0xFFE2528C)
+    Platform.WHATSAPP -> if (isDark) Color(0xFF0AAC23) else Color(0xFF008A17)
+}
 
 @Composable
 private fun WatchedCard(watched: StorageBatch, canDelete: Boolean, onDelete: () -> Unit, modifier: Modifier = Modifier) {
@@ -276,7 +354,7 @@ private fun WatchedCard(watched: StorageBatch, canDelete: Boolean, onDelete: () 
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 if (watched.count > 0) {
-                    ActionButton(
+                    DestructiveButton(
                         "Hapus ${watched.count} episode", onDelete, Modifier.fillMaxWidth().padding(top = 8.dp), enabled = canDelete,
                     )
                 }
@@ -290,7 +368,10 @@ private fun LazyListScope.platformItems(
     platform: PlatformStorage,
     isExpanded: Boolean,
     canDelete: Boolean,
+    selected: Set<String>?,
     onToggle: () -> Unit,
+    onSelect: (StorageEntry) -> Unit,
+    onOpen: (StorageEntry) -> Unit,
     onDelete: (StorageEntry) -> Unit,
 ) {
     item("platform:${platform.platform.name}", contentType = "platform") {
@@ -302,7 +383,14 @@ private fun LazyListScope.platformItems(
     itemsIndexed(platform.entries, key = { _, it -> it.entry.key }, contentType = { _, _ -> "entry" }) { index, entry ->
         CardPart(isFirst = false, isLast = index == platform.entries.lastIndex) {
             HorizontalDivider()
-            EntryRow(entry, canDelete) { onDelete(entry) }
+            EntryRow(
+                item = entry,
+                isSelected = selected?.contains(entry.entry.key),
+                canDelete = canDelete,
+                onSelect = { onSelect(entry) },
+                onOpen = { onOpen(entry) },
+                onDelete = { onDelete(entry) },
+            )
         }
     }
 }
@@ -361,16 +449,36 @@ private fun PlatformHeader(platform: PlatformStorage, isExpanded: Boolean, onTog
     }
 }
 
+/** [isSelected] is null while nothing is being selected. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun EntryRow(item: StorageEntry, canDelete: Boolean, onDelete: () -> Unit) {
+private fun EntryRow(
+    item: StorageEntry,
+    isSelected: Boolean?,
+    canDelete: Boolean,
+    onSelect: () -> Unit,
+    onOpen: () -> Unit,
+    onDelete: () -> Unit,
+) {
     val entry = item.entry
+    val interaction = if (isSelected != null) {
+        Modifier.toggleable(isSelected, role = Role.Checkbox, onValueChange = { onSelect() })
+    } else {
+        Modifier.combinedClickable(
+            role = Role.Button,
+            onClickLabel = if (entry.kind == MediaKind.IMAGE) "Buka" else "Putar",
+            onLongClickLabel = "Pilih".takeIf { canDelete },
+            onLongClick = onSelect.takeIf { canDelete },
+            onClick = onOpen,
+        )
+    }
     Row(
-        Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+        interaction.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        MediaThumbnail(entry.thumbnail, entry.kind, Modifier.size(56.dp).clip(MaterialTheme.shapes.small), fallback = entry.frame)
+        MediaThumbnail(item.picture, entry.kind, Modifier.size(56.dp).clip(MaterialTheme.shapes.small), fallback = entry.frame)
         Column(
-            Modifier.weight(1f).semantics(mergeDescendants = true) {}.padding(horizontal = 12.dp),
+            Modifier.weight(1f).padding(horizontal = 12.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text(entry.title, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -388,8 +496,21 @@ private fun EntryRow(item: StorageEntry, canDelete: Boolean, onDelete: () -> Uni
                 )
             }
         }
-        IconButton(onDelete, enabled = canDelete) { Icon(Icons.Default.Delete, contentDescription = "Hapus ${entry.title}") }
+        if (isSelected != null) {
+            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { Checkbox(isSelected, onCheckedChange = null) }
+        } else {
+            DeleteIcon("Hapus ${entry.title}", onDelete, canDelete)
+        }
     }
+}
+
+@Composable
+private fun DeleteIcon(label: String, onClick: () -> Unit, enabled: Boolean) {
+    IconButton(
+        onClick,
+        enabled = enabled,
+        colors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.error),
+    ) { Icon(Icons.Default.Delete, contentDescription = label) }
 }
 
 @Composable
@@ -399,14 +520,17 @@ private fun DramaChoice(item: StorageEntry, onAsk: (StorageDeletion) -> Unit, on
             onAsk(deletion)
             close()
         }
-        LinkRow("Hanya yang sudah ditonton", item.watched.summary(), { choose(item.deleteWatched()) })
-        LinkRow("Semua episode", item.all.summary(), { choose(item.deleteAll()) })
+        LinkRow("Hanya yang sudah ditonton", item.watched.summary(), { choose(item.deleteWatched()) }, isDestructive = true)
+        LinkRow("Semua episode", item.all.summary(), { choose(item.deleteAll()) }, isDestructive = true)
     }
 }
 
 private fun StorageBatch.summary() = "$count episode · ${formatSize(sizeBytes)}"
 
+private fun StorageBatch.summaryOfFiles() = "$count file · ${formatSize(sizeBytes)}"
+
 private const val SMALLEST_SHARE = 0.01f
+private val LOW_SCREEN = 480.dp
 
 private fun previewRecord(id: Long, platform: Platform, title: String, sizeBytes: Long, folder: String? = null) = DownloadRecord(
     id = id,
@@ -429,8 +553,12 @@ private fun previewState(): StorageUiState {
 }
 
 @Composable
-private fun PreviewStorage(mode: ThemeMode, state: StorageUiState = previewState()) = DownloaderTheme(mode) {
-    Surface { StorageContent(state, {}, {}, initiallyExpanded = setOf(Platform.PINEDRAMA)) }
+private fun PreviewStorage(
+    mode: ThemeMode,
+    state: StorageUiState = previewState(),
+    selected: Set<String>? = null,
+) = DownloaderTheme(mode) {
+    Surface { StorageContent(state, selected, {}, {}, {}, {}, initiallyExpanded = setOf(Platform.PINEDRAMA, Platform.TIKTOK)) }
 }
 
 @Preview(widthDp = 360, heightDp = 720)
@@ -442,6 +570,12 @@ private fun LightPreview() = PreviewStorage(ThemeMode.LIGHT)
 @Preview(widthDp = 360, heightDp = 720)
 @Composable
 private fun DarkPreview() = PreviewStorage(ThemeMode.DARK, previewState().copy(deleting = DeleteProgress(3, 12)))
+
+@Preview(widthDp = 360, heightDp = 720)
+@Preview(widthDp = 320, heightDp = 720, fontScale = 2f)
+@Preview(widthDp = 720, heightDp = 360, fontScale = 2f)
+@Composable
+private fun SelectingPreview() = PreviewStorage(ThemeMode.LIGHT, selected = setOf("file:21"))
 
 @Preview(widthDp = 360, heightDp = 720)
 @Composable

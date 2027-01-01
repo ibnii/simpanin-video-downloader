@@ -30,10 +30,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -55,6 +57,8 @@ import com.downloader.app.core.hasEpisodes
 import com.downloader.app.core.hasQuality
 import com.downloader.app.ui.common.DownloaderTheme
 import com.downloader.app.ui.common.LocalBottomBarSpace
+import com.downloader.app.ui.common.LocalMessages
+import com.downloader.app.ui.common.SAVE_FAILED
 import com.downloader.app.ui.common.ScreenTitle
 import com.downloader.app.ui.common.SectionTitle
 import com.downloader.app.ui.common.TitledSheet
@@ -97,6 +101,12 @@ fun SettingsScreen(
         viewModel.onMessageConsumed()
         showMessage(message)
     }
+    val messages = LocalMessages.current
+    LaunchedEffect(state.pendingUndo) {
+        val change = state.pendingUndo ?: return@LaunchedEffect
+        viewModel.onUndoConsumed()
+        if (messages != null) messages.show(change.text, "Urungkan", change.undo) else showMessage(change.text)
+    }
 
     val updates = rememberUpdateViewModel(container)
     val updateState by updates.state.collectAsStateWithLifecycle()
@@ -123,7 +133,17 @@ fun SettingsScreen(
     }
     if (page == SettingsPage.SUBTITLES) {
         val back = { onPageChange(SettingsPage.FREEREELS.takeIf { cameFromFreeReels }) }
-        state.settings?.let { SubtitleScreen(it.subtitleStyle, viewModel::setSubtitleStyle, back, modifier) }
+        state.settings?.let {
+            SubtitleScreen(
+                saved = it.subtitleStyle,
+                restored = state.restoredSubtitles,
+                onChange = viewModel::setSubtitleStyle,
+                onRestore = viewModel::restoreSubtitleStyle,
+                onRestoredShown = viewModel::onRestoredSubtitlesShown,
+                onBack = back,
+                modifier = modifier,
+            )
+        }
         return
     }
     if (page == SettingsPage.STORAGE) {
@@ -158,7 +178,9 @@ fun SettingsScreen(
 
     val folder = rememberFolderInfo(state.settings)
     var folderOpen by rememberSaveable { mutableStateOf(false) }
-    if (folderOpen && folder != null) FolderSheet(container, folder, showMessage, { folderOpen = false })
+    state.settings?.let { settings ->
+        if (folderOpen && folder != null) FolderSheet(container, folder, settings, { folderOpen = false })
+    }
     SettingsContent(
         state = state,
         folder = folder,
@@ -174,6 +196,7 @@ fun SettingsScreen(
         onPreferredHeightChange = viewModel::setPreferredHeight,
         onUseHeightEverywhere = viewModel::setPreferredHeightEverywhere,
         onEpisodesAheadChange = viewModel::setEpisodesAhead,
+        onGalleryOpened = viewModel::onGalleryOpened,
         onSaveToGalleryChange = viewModel::setSaveToGallery,
         onWifiOnlyChange = viewModel::setWifiOnly,
         onThemeChange = viewModel::setTheme,
@@ -196,6 +219,7 @@ private fun SettingsContent(
     onPreferredHeightChange: (Platform, Int) -> Unit,
     onUseHeightEverywhere: (Int) -> Unit,
     onEpisodesAheadChange: (Int) -> Unit,
+    onGalleryOpened: () -> Unit,
     onSaveToGalleryChange: (Platform, Boolean) -> Unit,
     onWifiOnlyChange: (Boolean) -> Unit,
     onThemeChange: (ThemeMode) -> Unit,
@@ -216,15 +240,18 @@ private fun SettingsContent(
         SettingsGroup("Kualitas video") {
             SwitchRow(
                 label = "Tanya setiap kali unduh",
-                detail = if (settings.askQuality) "Pilihan resolusi muncul setelah link dibaca" else "Link langsung diunduh dengan kualitas di bawah",
+                detail = if (settings.askQuality) "Pilihan kualitas muncul setelah link dibaca" else "Link langsung diunduh dengan kualitas di bawah",
                 checked = settings.askQuality,
                 onCheckedChange = onAskQualityChange,
             )
-            if (!settings.askQuality) {
-                Platform.entries.filter { it.hasQuality && !it.hasEpisodes }.forEach { platform ->
-                    HorizontalDivider()
-                    LinkRow(platform.label, "${settings.preferredHeight(platform)}p", { qualityOf = platform }) { PlatformLogo(platform, 40.dp) }
-                }
+            videoQualityPlatforms(settings.askQuality).forEach { platform ->
+                HorizontalDivider()
+                val height = "${settings.preferredHeight(platform)}p"
+                LinkRow(
+                    platform.label,
+                    if (settings.askQuality) "$height · Untuk postingan berisi beberapa video" else height,
+                    { qualityOf = platform },
+                ) { PlatformLogo(platform, 40.dp) }
             }
         }
         // Episodes are picked by number, so their quality is never asked and has to be set here.
@@ -239,7 +266,7 @@ private fun SettingsContent(
             ) { PlatformLogo(freeReels, 40.dp) }
             HorizontalDivider()
             LinkRow(
-                "Unduh otomatis saat menonton", episodesAheadSummary(settings.episodesAhead), { sheet = SettingsSheet.EPISODES_AHEAD },
+                "Unduh otomatis saat menonton", episodesAheadSummary(settings.episodesAhead, settings.wifiOnly), { sheet = SettingsSheet.EPISODES_AHEAD },
             )
         }
         Text(
@@ -253,11 +280,14 @@ private fun SettingsContent(
             HorizontalDivider()
             LinkRow("Penyimpanan", "Ukuran unduhan, dan hapus yang sudah ditonton", { onOpenPage(SettingsPage.STORAGE) })
             HorizontalDivider()
-            LinkRow("Simpan ke galeri", gallerySummary(settings.galleryPlatforms), { sheet = SettingsSheet.GALLERY })
+            LinkRow("Simpan ke galeri", gallerySummary(settings.galleryPlatforms), {
+                onGalleryOpened()
+                sheet = SettingsSheet.GALLERY
+            })
             HorizontalDivider()
             SwitchRow(
                 label = "Hanya lewat Wi-Fi",
-                detail = "Unduhan dan pembaruan menunggu Wi-Fi. Membaca link tetap bisa lewat data seluler.",
+                detail = "Unduhan dan pembaruan menunggu Wi-Fi. Membaca link tetap bisa lewat data seluler. Hotspot bisa dihitung sebagai data seluler.",
                 checked = settings.wifiOnly,
                 onCheckedChange = onWifiOnlyChange,
             )
@@ -286,8 +316,8 @@ private fun SettingsContent(
     }
     val close = { sheet = null }
     when (sheet) {
-        SettingsSheet.EPISODES_AHEAD -> EpisodesAheadSheet(settings.episodesAhead, onEpisodesAheadChange, close)
-        SettingsSheet.GALLERY -> GallerySheet(settings, onSaveToGalleryChange, close)
+        SettingsSheet.EPISODES_AHEAD -> EpisodesAheadSheet(settings.episodesAhead, settings.wifiOnly, onEpisodesAheadChange, close)
+        SettingsSheet.GALLERY -> GallerySheet(settings, state.isGalleryUnsaved, onSaveToGalleryChange, close)
         SettingsSheet.THEME -> OptionSheet(
             title = "Tema",
             options = ThemeMode.entries,
@@ -319,9 +349,19 @@ internal fun SettingsCard(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-private fun RowText(label: String, detail: String, modifier: Modifier = Modifier, highlighted: Boolean = false) {
+private fun RowText(
+    label: String,
+    detail: String,
+    modifier: Modifier = Modifier,
+    highlighted: Boolean = false,
+    isDestructive: Boolean = false,
+) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(label, style = MaterialTheme.typography.bodyLarge)
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyLarge,
+            color = if (isDestructive) MaterialTheme.colorScheme.error else Color.Unspecified,
+        )
         Text(
             detail,
             style = MaterialTheme.typography.bodyMedium,
@@ -336,6 +376,7 @@ internal fun LinkRow(
     detail: String,
     onClick: () -> Unit,
     highlighted: Boolean = false,
+    isDestructive: Boolean = false,
     leading: @Composable () -> Unit = {},
 ) {
     Row(
@@ -348,7 +389,7 @@ internal fun LinkRow(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         leading()
-        RowText(label, detail, Modifier.weight(1f), highlighted)
+        RowText(label, detail, Modifier.weight(1f), highlighted, isDestructive)
         Icon(
             Icons.AutoMirrored.Filled.KeyboardArrowRight,
             contentDescription = null,
@@ -385,7 +426,7 @@ private fun SwitchRow(
 }
 
 @Composable
-private fun EpisodesAheadSheet(count: Int, onChange: (Int) -> Unit, onDismiss: () -> Unit) {
+private fun EpisodesAheadSheet(count: Int, wifiOnly: Boolean, onChange: (Int) -> Unit, onDismiss: () -> Unit) {
     OptionSheet(
         title = "Unduh otomatis saat menonton",
         options = EPISODES_AHEAD,
@@ -397,7 +438,8 @@ private fun EpisodesAheadSheet(count: Int, onChange: (Int) -> Unit, onDismiss: (
     ) {
         Text(
             "Contoh dengan 3 episode: saat Anda menonton Episode 5 dan yang tersimpan baru sampai Episode 6, " +
-                "Episode 7 sampai 9 diunduh di latar belakang. Berlaku untuk PineDrama dan FreeReels.",
+                "Episode 7 sampai 9 diunduh di latar belakang. Berlaku untuk PineDrama dan FreeReels." +
+                if (wifiOnly) "" else "\n\nData seluler ikut terpakai saat tidak ada Wi-Fi, karena \"Hanya lewat Wi-Fi\" mati.",
             Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -407,11 +449,23 @@ private fun EpisodesAheadSheet(count: Int, onChange: (Int) -> Unit, onDismiss: (
 
 private val EPISODES_AHEAD = listOf(0, 3, 5, 10)
 
-private fun episodesAheadSummary(count: Int): String =
-    if (count == 0) "Mati" else "Jika sisa kurang dari $count episode, tambah $count lagi"
+internal fun episodesAheadSummary(count: Int, wifiOnly: Boolean): String = when {
+    count == 0 -> "Mati"
+    wifiOnly -> "Jika sisa kurang dari $count episode, tambah $count lagi"
+    else -> "Jika sisa kurang dari $count episode, tambah $count lagi. Bisa memakai data seluler."
+}
+
+/** With [askQuality] only Instagram is left, because posts with several videos never ask. */
+internal fun videoQualityPlatforms(askQuality: Boolean): List<Platform> =
+    if (askQuality) listOf(Platform.INSTAGRAM) else Platform.entries.filter { it.hasQuality && !it.hasEpisodes }
 
 @Composable
-private fun GallerySheet(settings: AppSettings, onChange: (Platform, Boolean) -> Unit, onDismiss: () -> Unit) {
+private fun GallerySheet(
+    settings: AppSettings,
+    isUnsaved: Boolean,
+    onChange: (Platform, Boolean) -> Unit,
+    onDismiss: () -> Unit,
+) {
     TitledSheet("Simpan ke galeri", onDismiss) {
         Text(
             "Jika dimatikan: ${privateFilesHint(settings.downloadFolder).replaceFirstChar(Char::lowercase)}. Berlaku untuk unduhan berikutnya.",
@@ -419,6 +473,14 @@ private fun GallerySheet(settings: AppSettings, onChange: (Platform, Boolean) ->
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        if (isUnsaved) {
+            Text(
+                SAVE_FAILED,
+                Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
         Platform.entries.forEach { platform ->
             SwitchRow(platform.label, platform in settings.galleryPlatforms, { onChange(platform, it) }) { PlatformLogo(platform, 40.dp) }
         }
@@ -435,6 +497,8 @@ internal fun QualitySettingSheet(
 ) {
     val height = settings.preferredHeight(platform)
     val isEverywhere = Platform.entries.all { !it.hasQuality || settings.preferredHeight(it) == height }
+    // Applied once the panel is gone, because it covers the message that offers to undo it.
+    var useEverywhere by remember { mutableStateOf(false) }
     OptionSheet(
         title = "Kualitas video ${platform.label}",
         options = VIDEO_HEIGHTS,
@@ -442,16 +506,23 @@ internal fun QualitySettingSheet(
         label = { "${it}p" },
         detail = ::qualityDetail,
         onSelect = onChange,
-        onDismiss = onDismiss,
+        onDismiss = {
+            onDismiss()
+            // A swipe while the panel closes by itself would bring this here twice.
+            if (useEverywhere) {
+                useEverywhere = false
+                onUseEverywhere(height)
+            }
+        },
     ) { close ->
         HorizontalDivider(Modifier.padding(vertical = 8.dp))
         TextButton(
             onClick = {
-                onUseEverywhere(height)
+                useEverywhere = true
                 close()
             },
             modifier = Modifier.padding(horizontal = 4.dp).heightIn(min = 48.dp),
-            enabled = !isEverywhere,
+            enabled = !isEverywhere && !useEverywhere,
         ) {
             Text(if (isEverywhere) "Semua platform sudah ${height}p" else "Pakai ${height}p untuk semua platform")
         }
@@ -531,11 +602,8 @@ private fun EngineSection(version: String?, isUpdating: Boolean, onUpdate: () ->
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 RowText(
-                    label = "Pembaca link",
-                    detail = listOfNotNull(
-                        version?.let { "Versi $it." },
-                        "Dicek otomatis tiap 2 hari. Perbarui jika link gagal dibaca.",
-                    ).joinToString(" "),
+                    label = if (version == null) "Membaca versi" else "Versi $version",
+                    detail = "Bagian yang membaca link. Dicek otomatis tiap 2 hari. Perbarui jika link gagal dibaca.",
                     modifier = Modifier.weight(1f),
                 )
                 // Stays in place while it works, so a screen reader keeps its position.
@@ -590,6 +658,7 @@ private fun PreviewSettings(mode: ThemeMode) = DownloaderTheme(mode) {
             onPreferredHeightChange = { _, _ -> },
             onUseHeightEverywhere = {},
             onEpisodesAheadChange = {},
+            onGalleryOpened = {},
             onSaveToGalleryChange = { _, _ -> },
             onWifiOnlyChange = {},
             onThemeChange = {},

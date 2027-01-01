@@ -10,9 +10,11 @@ import com.downloader.app.core.DownloadSpec
 import com.downloader.app.core.DownloadSpecs
 import com.downloader.app.core.DownloadStatus
 import com.downloader.app.core.MediaKind
+import com.downloader.app.core.MediaMeta
 import com.downloader.app.core.Platform
 import com.downloader.app.core.SettingsRepository
 import com.downloader.app.core.StatusItem
+import com.downloader.app.core.StoredMedia
 import com.downloader.app.core.SubtitleStyle
 import com.downloader.app.core.ThemeMode
 import com.downloader.app.core.WhatsAppAccount
@@ -156,7 +158,7 @@ class StatusViewModelTest {
     }
 
     @Test
-    fun savePreviewEnqueuesSingleItemAndClosesPreview() = runTest(dispatcher) {
+    fun savePreviewEnqueuesSingleItemAndMarksItInTheOpenPreview() = runTest(dispatcher) {
         val source = FakeWhatsAppStatusSource(
             installed = setOf(WhatsAppAccount.PERSONAL),
             access = setOf(WhatsAppAccount.PERSONAL),
@@ -175,8 +177,83 @@ class StatusViewModelTest {
 
         assertEquals(1, enqueuer.enqueued.size)
         assertTrue(enqueuer.enqueued.single().toGallery)
+        assertEquals(photo1, viewModel.state.value.previewItem)
+        assertEquals(SaveState.SAVING, viewModel.state.value.saveState(photo1))
+        assertNull(viewModel.state.value.message)
+    }
+
+    @Test
+    fun swipingThePreviewChangesWhatIsSaved() = runTest(dispatcher) {
+        val enqueuer = FakeEnqueuer()
+        val viewModel = loadedViewModel(enqueuer)
+
+        viewModel.onItemClick(photo1)
+        viewModel.onPreviewChange(video1)
+        viewModel.savePreview()
+        advanceUntilIdle()
+        assertEquals(listOf(video1.uri), enqueuer.enqueued.map { it.sourceUrl })
+
+        viewModel.closePreview()
+        viewModel.onPreviewChange(photo2)
         assertNull(viewModel.state.value.previewItem)
-        assertEquals("Menyimpan 1 status", viewModel.state.value.message)
+    }
+
+    @Test
+    fun failedSaveShowsInThePreviewUntilItIsSwiped() = runTest(dispatcher) {
+        val viewModel = loadedViewModel(FakeEnqueuer(error = DownloadException(DownloadError.STORAGE_FULL, "full")))
+
+        viewModel.onItemClick(photo1)
+        viewModel.savePreview()
+        advanceUntilIdle()
+        assertEquals(DownloadError.STORAGE_FULL.message(), viewModel.state.value.previewError)
+        assertNull(viewModel.state.value.message)
+        assertTrue(viewModel.state.value.savedUris.isEmpty())
+
+        viewModel.onPreviewChange(video1)
+        assertNull(viewModel.state.value.previewError)
+    }
+
+    @Test
+    fun previewStaysOnItsStatusWhenTheListChangesAndClosesWhenItIsGone() = runTest(dispatcher) {
+        val source = FakeWhatsAppStatusSource(
+            installed = setOf(WhatsAppAccount.PERSONAL),
+            access = setOf(WhatsAppAccount.PERSONAL),
+            items = mapOf(WhatsAppAccount.PERSONAL to listOf(video1)),
+        )
+        val viewModel = StatusViewModel(source, FakeSettingsRepository(), FakeEnqueuer(), downloads, dispatcher)
+        viewModel.refresh()
+        advanceUntilIdle()
+        viewModel.onItemClick(video1)
+
+        source.items = mapOf(WhatsAppAccount.PERSONAL to listOf(photo1, video1))
+        viewModel.refresh()
+        advanceUntilIdle()
+        assertEquals(video1, viewModel.state.value.previewItem)
+
+        source.items = mapOf(WhatsAppAccount.PERSONAL to listOf(photo1))
+        viewModel.refresh()
+        advanceUntilIdle()
+        assertNull(viewModel.state.value.previewItem)
+    }
+
+    @Test
+    fun switchingAccountIsNotLoadedUntilItsStatusesAreRead() = runTest(dispatcher) {
+        val source = FakeWhatsAppStatusSource(
+            installed = setOf(WhatsAppAccount.PERSONAL, WhatsAppAccount.BUSINESS),
+            access = setOf(WhatsAppAccount.PERSONAL, WhatsAppAccount.BUSINESS),
+            items = mapOf(WhatsAppAccount.BUSINESS to listOf(video1)),
+        )
+        val viewModel = StatusViewModel(source, FakeSettingsRepository(), FakeEnqueuer(), downloads, dispatcher)
+        viewModel.refresh()
+        advanceUntilIdle()
+        assertTrue(viewModel.state.value.hasLoaded)
+
+        viewModel.selectAccount(WhatsAppAccount.BUSINESS)
+        assertFalse(viewModel.state.value.hasLoaded)
+
+        advanceUntilIdle()
+        assertTrue(viewModel.state.value.hasLoaded)
+        assertTrue(viewModel.state.value.hasAccess)
     }
 
     @Test
@@ -246,16 +323,21 @@ class StatusViewModelTest {
     }
 
     @Test
-    fun savedStatusUris_countsOnlyWhatsAppDownloadsThatAreDoneOrOnTheirWay() {
+    fun statusUris_countOnlyWhatsAppAndKeepSavedApartFromOnTheirWay() {
         val records = DownloadStatus.entries.map { status ->
             record(photo1.copy(uri = "content://s/$status"), status)
         }
         val other = record(photo2, DownloadStatus.DONE).let { it.copy(spec = it.spec.copy(platform = Platform.INSTAGRAM)) }
 
         assertEquals(
-            setOf("content://s/DONE", "content://s/QUEUED", "content://s/RUNNING"),
+            setOf("content://s/DONE"),
             savedStatusUris(records + other),
         )
+        assertEquals(
+            setOf("content://s/QUEUED", "content://s/RUNNING"),
+            savingStatusUris(records + other),
+        )
+        assertTrue(savedStatusUris(listOf(record(photo1, DownloadStatus.DONE).copy(media = null))).isEmpty())
     }
 
     @Test
@@ -265,11 +347,58 @@ class StatusViewModelTest {
 
         downloads.value = listOf(record(photo1, DownloadStatus.QUEUED))
         advanceUntilIdle()
-        assertEquals(setOf(photo1.uri), viewModel.state.value.savedUris)
+        assertEquals(SaveState.SAVING, viewModel.state.value.saveState(photo1))
 
+        downloads.value = listOf(record(photo1, DownloadStatus.DONE))
+        advanceUntilIdle()
+        assertEquals(SaveState.SAVED, viewModel.state.value.saveState(photo1))
+        assertTrue(viewModel.state.value.savingUris.isEmpty())
+
+        // Not started here, so its failure is not told here either.
         downloads.value = listOf(record(photo1, DownloadStatus.FAILED))
         advanceUntilIdle()
-        assertTrue(viewModel.state.value.savedUris.isEmpty())
+        assertEquals(SaveState.NONE, viewModel.state.value.saveState(photo1))
+        assertNull(viewModel.state.value.message)
+    }
+
+    @Test
+    fun downloadThatFailsLaterShowsItsReasonInTheOpenPreview() = runTest(dispatcher) {
+        val viewModel = loadedViewModel()
+        viewModel.onItemClick(photo1)
+        viewModel.savePreview()
+        advanceUntilIdle()
+        downloads.value = listOf(record(photo1, DownloadStatus.RUNNING))
+        advanceUntilIdle()
+        assertNull(viewModel.state.value.previewError)
+
+        downloads.value = listOf(record(photo1, DownloadStatus.FAILED).copy(error = DownloadError.STORAGE_FULL))
+        advanceUntilIdle()
+
+        assertEquals(DownloadError.STORAGE_FULL.message(), viewModel.state.value.previewError)
+        assertEquals(SaveState.NONE, viewModel.state.value.saveState(photo1))
+        assertNull(viewModel.state.value.message)
+    }
+
+    @Test
+    fun downloadThatFailsLaterShowsMessageOnceOutsideThePreview() = runTest(dispatcher) {
+        val viewModel = loadedViewModel()
+        viewModel.onItemLongClick(photo1)
+        viewModel.saveSelected()
+        advanceUntilIdle()
+        viewModel.consumeMessage()
+
+        val failed = record(photo1, DownloadStatus.FAILED).copy(error = DownloadError.NOT_FOUND)
+        downloads.value = listOf(failed)
+        advanceUntilIdle()
+        assertEquals(
+            "${failed.spec.title} gagal disimpan. ${DownloadError.NOT_FOUND.message()}",
+            viewModel.state.value.message,
+        )
+
+        viewModel.consumeMessage()
+        downloads.value = listOf(failed, record(video1, DownloadStatus.DONE).copy(id = 9L))
+        advanceUntilIdle()
+        assertNull(viewModel.state.value.message)
     }
 
     @Test
@@ -281,7 +410,12 @@ class StatusViewModelTest {
         viewModel.selectAll()
         assertEquals(setOf(video1.uri, photo2.uri), viewModel.state.value.selectedUris)
 
+        assertFalse(viewModel.state.value.canSelectMore)
+
         viewModel.onItemClick(photo1)
+        viewModel.onItemClick(video1)
+        assertTrue(viewModel.state.value.canSelectMore)
+        viewModel.selectAll()
         viewModel.saveSelected()
         advanceUntilIdle()
         assertEquals(listOf(photo1.uri, video1.uri, photo2.uri), enqueuer.enqueued.map { it.sourceUrl })
@@ -364,13 +498,17 @@ class StatusViewModelTest {
         return viewModel
     }
 
+    private val savedFile = StoredMedia(
+        "content://saved/1", true, 1000L, "image/jpeg", MediaMeta(Platform.WHATSAPP, MediaKind.IMAGE, null, "1", "jpg"),
+    )
+
     private fun record(item: StatusItem, status: DownloadStatus) = DownloadRecord(
         id = 1L,
         spec = DownloadSpecs.status(item, toGallery = true),
         status = status,
         progress = null,
         error = null,
-        media = null,
+        media = if (status == DownloadStatus.DONE) savedFile else null,
         createdAt = 0L,
     )
 
@@ -402,9 +540,14 @@ class StatusViewModelTest {
 
     private class FakeEnqueuer(private val error: Throwable? = null) : StatusEnqueuer {
         val enqueued = mutableListOf<DownloadSpec>()
-        override suspend fun enqueue(specs: List<DownloadSpec>) {
+
+        /** Counts ids from 1. */
+        override suspend fun enqueue(specs: List<DownloadSpec>): List<Long> {
             error?.let { throw it }
-            enqueued.addAll(specs)
+            return specs.map {
+                enqueued += it
+                enqueued.size.toLong()
+            }
         }
     }
 }

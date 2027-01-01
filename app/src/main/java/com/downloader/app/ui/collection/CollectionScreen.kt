@@ -2,13 +2,16 @@ package com.downloader.app.ui.collection
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,13 +28,15 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.items
+import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
@@ -41,9 +46,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -74,24 +81,36 @@ import com.downloader.app.ui.common.LocalBottomBarSpace
 import com.downloader.app.ui.common.MediaThumbnail
 import com.downloader.app.ui.common.ScreenTitle
 import com.downloader.app.ui.common.SearchField
+import com.downloader.app.ui.common.SectionTitle
 import com.downloader.app.ui.common.VideoBadge
 import com.downloader.app.ui.common.formatSize
 import com.downloader.app.ui.common.label
 import com.downloader.app.ui.downloads.DeleteConfirmDialog
+import com.downloader.app.ui.downloads.DeleteMenuItem
 import com.downloader.app.ui.downloads.DeleteScope
 import com.downloader.app.ui.downloads.DownloadRecordRow
 import com.downloader.app.ui.downloads.DownloadsViewModel
 import com.downloader.app.ui.downloads.RecordActions
+import com.downloader.app.ui.downloads.SelectMenuItem
+import com.downloader.app.ui.downloads.SelectionMark
+import com.downloader.app.ui.downloads.dayLabel
+import com.downloader.app.ui.downloads.episodeLabel
+import com.downloader.app.ui.downloads.openOrSelect
 import com.downloader.app.ui.downloads.rememberDownloadsViewModel
 
-/** Finished downloads by platform. Shares its view model, and so its file actions, with Riwayat. */
+/**
+ * Finished downloads by platform. Starts on the page of the drama with the key [openDrama], if it is there. While files
+ * are being selected [onFocusChange] holds true. Shares its view model, and so its file actions, with Riwayat.
+ */
 @Composable
 fun CollectionScreen(
     container: AppContainer,
     platform: Platform?,
+    openDrama: String?,
     onPlatformChange: (Platform?) -> Unit,
     onOpenHome: () -> Unit,
     onOpenLink: (String) -> Unit,
+    onFocusChange: (Boolean) -> Unit,
     showMessage: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -110,7 +129,9 @@ fun CollectionScreen(
         actions = actions,
         onPlatformChange = onPlatformChange,
         onOpenHome = onOpenHome,
+        onFocusChange = onFocusChange,
         modifier = modifier,
+        openDrama = openDrama,
         watch = watch,
         ratios = viewModel.ratios,
     )
@@ -122,12 +143,15 @@ fun CollectionScreen(
 internal class CollectionActions(
     val open: (StoredMedia) -> Unit,
     val share: (StoredMedia) -> Unit,
+    val shareAll: (List<StoredMedia>) -> Unit,
     val move: (Long, Boolean) -> Unit,
     val moveAll: (List<Long>, Boolean) -> Unit,
     val delete: (DownloadRecord) -> Unit,
     val deleteDrama: (CollectionEntry.Drama) -> Unit,
     val deleteWatched: (CollectionEntry.Drama, List<DownloadRecord>) -> Unit,
     val deleteChosen: (CollectionEntry.Drama, List<DownloadRecord>) -> Unit,
+    /** With how many whole dramas are among them, and how many episodes stay because they are being moved. */
+    val deleteFiles: (files: List<DownloadRecord>, dramas: Int, moving: Int) -> Unit,
     /** Reads a link again to choose more from it. */
     val openLink: (String) -> Unit,
 )
@@ -135,12 +159,14 @@ internal class CollectionActions(
 private fun DownloadsViewModel.collectionActions(onOpenLink: (String) -> Unit) = CollectionActions(
     open = ::openMedia,
     share = ::shareMedia,
+    shareAll = ::shareAll,
     move = ::move,
     moveAll = ::moveAll,
     delete = ::requestDeleteRecord,
     deleteDrama = { requestDeleteEpisodes(it.title, it.episodes) },
     deleteWatched = { drama, watched -> requestDeleteEpisodes(drama.title, watched, DeleteScope.WATCHED) },
     deleteChosen = { drama, chosen -> requestDeleteEpisodes(drama.title, chosen, DeleteScope.CHOSEN) },
+    deleteFiles = ::requestDeleteFiles,
     openLink = onOpenLink,
 )
 
@@ -162,11 +188,14 @@ internal fun CollectionContent(
     actions: CollectionActions,
     onPlatformChange: (Platform?) -> Unit,
     onOpenHome: () -> Unit,
+    onFocusChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    openDrama: String? = null,
     watch: WatchState = WatchState(),
     ratios: PictureRatios = remember { PictureRatios() },
 ) {
-    var dramaKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var dramaKey by rememberSaveable { mutableStateOf(openDrama) }
+    var sort by rememberSaveable { mutableStateOf(CollectionSort.NEWEST) }
     var query by rememberSaveable { mutableStateOf<String?>(null) }
     // Keeps the scroll position and filter of a screen while a drama opened from it is showing.
     val levels = rememberSaveableStateHolder()
@@ -203,11 +232,14 @@ internal fun CollectionContent(
     val belowStatusBar = modifier.statusBarsPadding()
     levels.SaveableStateProvider(drama?.key ?: open?.platform?.name ?: OVERVIEW) {
         when {
-            drama != null -> DramaContent(drama, watch, movingIds, actions, back, modifier)
-            open != null -> PlatformContent(open, ratios, movingIds, actions, openEntry, back, belowStatusBar)
+            drama != null -> DramaContent(drama, watch, movingIds, actions, back, onFocusChange, modifier)
+            open != null -> PlatformContent(
+                open, ratios, movingIds, sort, actions, { sort = it }, openEntry, back, onFocusChange, belowStatusBar,
+            )
             else -> OverviewContent(
                 collections = collections,
                 query = query,
+                history = watch.history,
                 ratios = ratios,
                 movingIds = movingIds,
                 actions = actions,
@@ -215,6 +247,7 @@ internal fun CollectionContent(
                 onOpenPlatform = onPlatformChange,
                 onOpenEntry = openEntry,
                 onOpenHome = onOpenHome,
+                onFocusChange = onFocusChange,
                 modifier = belowStatusBar,
             )
         }
@@ -225,6 +258,7 @@ internal fun CollectionContent(
 private fun OverviewContent(
     collections: List<PlatformCollection>,
     query: String?,
+    history: WatchHistory,
     ratios: PictureRatios,
     movingIds: Set<Long>,
     actions: CollectionActions,
@@ -232,17 +266,20 @@ private fun OverviewContent(
     onOpenPlatform: (Platform) -> Unit,
     onOpenEntry: (CollectionEntry) -> Unit,
     onOpenHome: () -> Unit,
+    onFocusChange: (Boolean) -> Unit,
     modifier: Modifier,
 ) {
     val shelves = rememberLazyListState()
+    val found = remember(collections, query) { if (query.isNullOrBlank()) emptyList() else searchCollection(collections, query) }
+    val selection = rememberEntrySelection(found, movingIds, onFocusChange)
     Column(modifier.fillMaxSize()) {
-        ScreenTitle("Koleksi") {
-            if (collections.isNotEmpty()) {
-                IconButton({ onSearch(if (query == null) "" else null) }) {
-                    Icon(
-                        if (query == null) Icons.Default.Search else Icons.Default.Close,
-                        contentDescription = if (query == null) "Cari di koleksi" else "Tutup pencarian",
-                    )
+        if (selection.isOn) {
+            EntrySelectionBar(selection)
+        } else {
+            ScreenTitle("Koleksi") {
+                if (found.isNotEmpty()) TextButton(selection::start) { Text("Pilih") }
+                if (collections.isNotEmpty()) {
+                    SearchButton(isOpen = query != null, "Cari di koleksi") { onSearch(if (query == null) "" else null) }
                 }
             }
         }
@@ -257,41 +294,122 @@ private fun OverviewContent(
             )
             return@Column
         }
-        if (query != null) SearchField(query, onSearch)
+        if (query != null) KeptSearchField(query, isShown = !selection.isOn, onSearch)
         if (query.isNullOrBlank()) {
+            val toContinue = remember(collections, history) { dramasToContinue(collections, history) }
             LazyColumn(state = shelves, contentPadding = PaddingValues(bottom = 16.dp + LocalBottomBarSpace.current)) {
+                item(key = "continue", contentType = "continue") {
+                    // Holds its place while it is empty. A shelf that is added later would stay hidden above the first one.
+                    if (toContinue.isEmpty()) Spacer(Modifier.height(1.dp)) else ContinueShelf(toContinue, actions.open)
+                }
                 items(collections, key = { it.platform.name }) {
                     PlatformShelf(it, ratios, onOpenAll = { onOpenPlatform(it.platform) }, onOpenEntry = onOpenEntry)
                 }
             }
         } else {
-            SearchResults(searchCollection(collections, query), movingIds, actions, onOpenEntry, Modifier.weight(1f))
+            SearchResults(found, selection, movingIds, actions, onOpenEntry, Modifier.weight(1f))
+            if (selection.isOn) EntrySelectionActions(selection, actions)
         }
     }
 }
 
 @Composable
+private fun SearchButton(isOpen: Boolean, label: String, onClick: () -> Unit) {
+    IconButton(onClick) {
+        Icon(
+            if (isOpen) Icons.Default.Close else Icons.Default.Search,
+            contentDescription = if (isOpen) "Tutup pencarian" else label,
+        )
+    }
+}
+
+/**
+ * Makes room while files are being selected. Its state is kept meanwhile: a new field would take the focus and bring the
+ * keyboard back.
+ */
+@Composable
+private fun KeptSearchField(query: String, isShown: Boolean, onSearch: (String) -> Unit) {
+    val kept = rememberSaveableStateHolder()
+    if (isShown) kept.SaveableStateProvider("search") { SearchField(query, onSearch) }
+}
+
+/** Dramas the user is in the middle of. Pressing one plays it right away. */
+@Composable
+private fun ContinueShelf(entries: List<ContinueEntry>, onPlay: (StoredMedia) -> Unit) {
+    Column(Modifier.padding(bottom = 16.dp)) {
+        SectionTitle("Lanjutkan menonton")
+        // The drama watched last moves to the front, and the row has to go back there with it.
+        val row = key(entries.first().drama.key) { rememberLazyListState() }
+        LazyRow(
+            state = row,
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            items(entries, key = { it.drama.key }) { (drama, episode) ->
+                Column(
+                    Modifier
+                        .width(SHELF_HEIGHT * DRAMA_RATIO)
+                        .clip(MaterialTheme.shapes.small)
+                        .clickable(role = Role.Button, onClickLabel = "Lanjutkan") { episode.media?.let(onPlay) },
+                ) {
+                    MediaThumbnail(
+                        drama.thumbnail,
+                        drama.kind,
+                        Modifier.fillMaxWidth().height(SHELF_HEIGHT).clip(MaterialTheme.shapes.small),
+                        fallback = drama.frame,
+                    )
+                    Text(
+                        drama.title,
+                        Modifier.padding(top = 6.dp),
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        episodeLabel(episode.spec),
+                        Modifier.padding(bottom = 4.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NothingFound(body: String, modifier: Modifier) =
+    EmptyState(icon = R.drawable.ic_collection, title = "Tidak ditemukan", body = body, modifier = modifier.fillMaxWidth())
+
+@Composable
 private fun SearchResults(
     entries: List<CollectionEntry>,
+    selection: EntrySelection,
     movingIds: Set<Long>,
     actions: CollectionActions,
     onOpenEntry: (CollectionEntry) -> Unit,
     modifier: Modifier,
 ) {
     if (entries.isEmpty()) {
-        EmptyState(
-            icon = R.drawable.ic_collection,
-            title = "Tidak ditemukan",
-            body = "Tidak ada judul atau platform yang cocok. Coba kata lain.",
-            modifier = modifier.fillMaxWidth(),
-        )
+        NothingFound("Tidak ada judul atau platform yang cocok. Coba kata lain.", modifier)
         return
     }
     LazyColumn(modifier, contentPadding = PaddingValues(bottom = 16.dp + LocalBottomBarSpace.current)) {
         items(entries, key = { it.key }, contentType = { it::class }) { entry ->
             when (entry) {
-                is CollectionEntry.Drama -> DramaRow(entry, { onOpenEntry(entry) }) { actions.deleteDrama(entry) }
-                is CollectionEntry.File -> FileRow(entry.record, movingIds, actions)
+                is CollectionEntry.Drama -> DramaRow(
+                    drama = entry,
+                    isSelected = selection.isSelected(entry),
+                    canSelect = selection.canSelect(entry),
+                    onSelect = { selection.toggle(entry) },
+                    onOpen = { onOpenEntry(entry) },
+                    onDelete = { actions.deleteDrama(entry) },
+                )
+                is CollectionEntry.File -> FileRow(
+                    entry.record, movingIds, actions, selection.isSelected(entry), onSelect = { selection.toggle(entry) },
+                )
             }
         }
     }
@@ -361,22 +479,53 @@ private fun PlatformContent(
     collection: PlatformCollection,
     ratios: PictureRatios,
     movingIds: Set<Long>,
+    sort: CollectionSort,
     actions: CollectionActions,
+    onSort: (CollectionSort) -> Unit,
     onOpenEntry: (CollectionEntry) -> Unit,
     onBack: () -> Unit,
+    onFocusChange: (Boolean) -> Unit,
     modifier: Modifier,
 ) {
     var chosenKind by rememberSaveable { mutableStateOf<MediaKind?>(null) }
     val kind = chosenKind?.takeIf { it in collection.kinds }
+    var query by rememberSaveable { mutableStateOf<String?>(null) }
+    val entries = remember(collection, kind, query, sort) {
+        collection.entries
+            .filter { (kind == null || it.kind == kind) && matchesWords(it.title, query.orEmpty()) }
+            .inOrder(sort)
+    }
+    val grid = rememberLazyStaggeredGridState()
+    BackHandler(query != null) { query = null }
+    val selection = rememberEntrySelection(entries, movingIds, onFocusChange)
     Column(modifier.fillMaxSize()) {
-        BackTitle(collection.platform.label, onBack)
-        Text(
-            collection.summary(),
-            Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        if (collection.kinds.size > 1) {
+        if (selection.isOn) {
+            EntrySelectionBar(selection)
+        } else {
+            BackTitle(collection.platform.label, onBack) {
+                if (entries.isNotEmpty()) TextButton(selection::start) { Text("Pilih") }
+                SearchButton(isOpen = query != null, "Cari di ${collection.platform.label}") { query = if (query == null) "" else null }
+            }
+            // The button moves below the summary when large text needs the room.
+            FlowRow(
+                Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    collection.summary(),
+                    Modifier.align(Alignment.CenterVertically),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                SortMenu(sort) {
+                    onSort(it)
+                    // Otherwise the grid follows the entry that was at the top to its new place.
+                    grid.requestScrollToItem(0)
+                }
+            }
+        }
+        query?.let { text -> KeptSearchField(text, isShown = !selection.isOn) { query = it } }
+        if (collection.kinds.size > 1 && !selection.isOn) {
             Row(
                 Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -385,19 +534,60 @@ private fun PlatformContent(
                 collection.kinds.forEach { ChoiceChip(it.label(), selected = kind == it, onClick = { chosenKind = it }) }
             }
         }
+        if (entries.isEmpty()) {
+            NothingFound("Tidak ada judul yang cocok. Coba kata lain.", Modifier.weight(1f))
+            return@Column
+        }
         LazyVerticalStaggeredGrid(
             columns = StaggeredGridCells.Adaptive(150.dp),
+            modifier = Modifier.weight(1f),
+            state = grid,
             contentPadding = PaddingValues(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 16.dp + LocalBottomBarSpace.current),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalItemSpacing = 12.dp,
         ) {
-            items(collection.entries.filter { kind == null || it.kind == kind }, key = { it.key }) { entry ->
-                EntryTile(entry, ratios, onClick = { onOpenEntry(entry) }) {
+            items(entries, key = { it.key }) { entry ->
+                val select = { selection.toggle(entry) }
+                EntryTile(
+                    entry = entry,
+                    ratios = ratios,
+                    isSelected = selection.isSelected(entry),
+                    canSelect = selection.canSelect(entry),
+                    onSelect = select,
+                    onClick = { onOpenEntry(entry) },
+                ) {
                     when (entry) {
-                        is CollectionEntry.Drama -> DramaMenu { actions.deleteDrama(entry) }
-                        is CollectionEntry.File -> FileActions(entry.record, entry.record.id in movingIds, actions)
+                        is CollectionEntry.Drama -> DramaMenu(entry.title, select.takeIf { selection.canSelect(entry) }) {
+                            actions.deleteDrama(entry)
+                        }
+                        is CollectionEntry.File ->
+                            FileActions(entry.record, entry.record.id in movingIds, actions, onSelect = select)
                     }
                 }
+            }
+        }
+        if (selection.isOn) EntrySelectionActions(selection, actions)
+    }
+}
+
+@Composable
+private fun SortMenu(sort: CollectionSort, onSort: (CollectionSort) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        TextButton({ expanded = true }) {
+            Text("Urutkan: ${sort.label}")
+            Icon(Icons.Default.KeyboardArrowDown, contentDescription = null, Modifier.padding(start = 4.dp).size(20.dp))
+        }
+        DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+            CollectionSort.entries.forEach { choice ->
+                DropdownMenuItem(
+                    text = { Text(choice.label) },
+                    trailingIcon = { if (choice == sort) Icon(Icons.Default.Check, contentDescription = "Dipilih") },
+                    onClick = {
+                        expanded = false
+                        onSort(choice)
+                    },
+                )
             }
         }
     }
@@ -407,25 +597,31 @@ private fun PlatformContent(
 private fun EntryTile(
     entry: CollectionEntry,
     ratios: PictureRatios,
+    /** Null while nothing is being selected. */
+    isSelected: Boolean?,
+    canSelect: Boolean,
+    onSelect: () -> Unit,
     onClick: () -> Unit,
     menu: @Composable () -> Unit,
 ) {
+    val shape = MaterialTheme.shapes.small
     Column(
         Modifier
-            .clip(MaterialTheme.shapes.small)
-            .clickable(role = Role.Button, onClickLabel = entry.openLabel, onClick = onClick),
+            .clip(shape)
+            .then(if (isSelected == true) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, shape) else Modifier)
+            .openOrSelect(entry.openLabel, isSelected, canSelect, onSelect, onClick),
     ) {
         EntryPicture(entry, ratios, Modifier.fillMaxWidth().aspectRatio(entry.aspectRatio(ratios)))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
+            Column(Modifier.weight(1f).padding(start = if (isSelected == true) 8.dp else 0.dp).padding(vertical = 6.dp)) {
                 Text(entry.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(
-                    formatSize(entry.sizeBytes),
+                    "${formatSize(entry.sizeBytes)} · ${dayLabel(entry.newestAt)}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            menu()
+            if (isSelected == null) menu() else SelectionMark(isSelected, canSelect)
         }
     }
 }
@@ -473,17 +669,25 @@ private val CollectionEntry.openLabel: String
 
 /** Width over height. Until the picture of a file has loaded this is the usual shape on its platform. */
 private fun CollectionEntry.aspectRatio(known: PictureRatios): Float = when {
-    this is CollectionEntry.Drama -> 3f / 4f
+    this is CollectionEntry.Drama -> DRAMA_RATIO
     kind == MediaKind.AUDIO -> 1f
     else -> (known.of(key).value ?: if (platform == Platform.YOUTUBE) WIDEST else TALLEST).coerceIn(TALLEST, WIDEST)
 }
 
 @Composable
-private fun DramaRow(drama: CollectionEntry.Drama, onOpen: () -> Unit, onDelete: () -> Unit) {
+private fun DramaRow(
+    drama: CollectionEntry.Drama,
+    /** Null while nothing is being selected. */
+    isSelected: Boolean?,
+    canSelect: Boolean,
+    onSelect: () -> Unit,
+    onOpen: () -> Unit,
+    onDelete: () -> Unit,
+) {
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable(role = Role.Button, onClickLabel = drama.openLabel, onClick = onOpen)
+            .openOrSelect(drama.openLabel, isSelected, canSelect, onSelect, onOpen)
             .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -491,31 +695,37 @@ private fun DramaRow(drama: CollectionEntry.Drama, onOpen: () -> Unit, onDelete:
         Column(Modifier.weight(1f).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(drama.title, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(
-                "${drama.platform.label} · ${drama.detail()}",
+                "${drama.platform.label} · ${drama.detail()} · ${dayLabel(drama.newestAt)}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        DramaMenu(onDelete)
+        if (isSelected == null) {
+            DramaMenu(drama.title, onSelect.takeIf { canSelect }, onDelete)
+        } else {
+            SelectionMark(isSelected, canSelect)
+        }
     }
 }
 
 internal fun CollectionEntry.Drama.detail() = "${episodes.size} episode · ${formatSize(sizeBytes)}"
 
 @Composable
-private fun DramaMenu(onDelete: () -> Unit) {
+private fun DramaMenu(title: String, onSelect: (() -> Unit)?, onDelete: () -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     Box {
-        IconButton({ expanded = true }) { Icon(Icons.Default.MoreVert, contentDescription = "Menu drama") }
+        IconButton({ expanded = true }) { Icon(Icons.Default.MoreVert, contentDescription = "Menu $title") }
         DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
-            DropdownMenuItem(
-                text = { Text("Hapus semua episode") },
-                leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null) },
-                onClick = {
+            if (onSelect != null) {
+                SelectMenuItem {
                     expanded = false
-                    onDelete()
-                },
-            )
+                    onSelect()
+                }
+            }
+            DeleteMenuItem("Hapus semua episode") {
+                expanded = false
+                onDelete()
+            }
         }
     }
 }
@@ -525,7 +735,8 @@ internal fun FileActions(
     record: DownloadRecord,
     isMoving: Boolean,
     actions: CollectionActions,
-    menuLabel: String = "Menu lainnya",
+    name: String = record.spec.title,
+    onSelect: (() -> Unit)? = null,
 ) {
     RecordActions(
         record = record,
@@ -537,12 +748,19 @@ internal fun FileActions(
         onRequestDelete = { actions.delete(record) },
         onDeleteFromHistory = {},
         onReport = {},
-        menuLabel = menuLabel,
+        name = name,
+        onSelect = onSelect,
     )
 }
 
 @Composable
-private fun FileRow(record: DownloadRecord, movingIds: Set<Long>, actions: CollectionActions) {
+private fun FileRow(
+    record: DownloadRecord,
+    movingIds: Set<Long>,
+    actions: CollectionActions,
+    isSelected: Boolean?,
+    onSelect: () -> Unit,
+) {
     DownloadRecordRow(
         record = record,
         isEpisode = false,
@@ -555,10 +773,14 @@ private fun FileRow(record: DownloadRecord, movingIds: Set<Long>, actions: Colle
         onRequestDelete = { actions.delete(record) },
         onDeleteFromHistory = {},
         onReport = {},
+        showDay = true,
+        isSelected = isSelected,
+        onSelect = onSelect,
     )
 }
 
 private const val OVERVIEW = "overview"
+private const val DRAMA_RATIO = 3f / 4f
 private const val TALLEST = 9f / 16f
 private const val WIDEST = 16f / 9f
 private val SHELF_HEIGHT = 168.dp

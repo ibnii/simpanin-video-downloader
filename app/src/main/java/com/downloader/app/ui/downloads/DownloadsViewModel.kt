@@ -19,6 +19,7 @@ import com.downloader.app.ui.common.message
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -44,7 +45,15 @@ sealed interface DeleteConfirmation {
         val allIds: List<Long>,
         val doneCount: Int,
         val scope: DeleteScope = DeleteScope.ALL,
+        /** 0 when it is not known. */
+        val sizeBytes: Long = 0,
     ) : DeleteConfirmation
+
+    /**
+     * Files chosen in Koleksi. [dramas] is how many dramas go with all their episodes, and [moving] how many episodes
+     * of chosen dramas stay because they are being moved.
+     */
+    data class Files(val ids: List<Long>, val sizeBytes: Long, val dramas: Int, val moving: Int) : DeleteConfirmation
 
     /** Every failed or canceled record of a section. None of them has a file. */
     data class Section(val section: DownloadSection, val ids: List<Long>) : DeleteConfirmation
@@ -69,10 +78,22 @@ sealed interface DownloadsEvent {
     data class Message(val text: String) : DownloadsEvent
     data class Open(val media: StoredMedia) : DownloadsEvent
     data class Share(val media: StoredMedia) : DownloadsEvent
+    data class ShareAll(val media: List<StoredMedia>) : DownloadsEvent
+
+    /** One download was canceled, and can be started again. */
+    data class Canceled(val id: Long) : DownloadsEvent
+
+    /** [ids] were moved into the gallery, or out of it. [failed] others were not, the first one because of [error]. */
+    data class Moved(
+        val ids: List<Long>,
+        val toGallery: Boolean,
+        val failed: Int = 0,
+        val error: DownloadError? = null,
+    ) : DownloadsEvent
 }
 
 class DownloadsViewModel(
-    repository: DownloadRepository,
+    private val repository: DownloadRepository,
     /** Like the repository, but without the downloads whose file is gone. */
     present: Flow<List<DownloadRecord>>,
     /** Like the repository, but finished downloads whose file is gone have no media. */
@@ -101,6 +122,8 @@ class DownloadsViewModel(
 
     /** Kept here so that Koleksi has the right shapes at once when it is opened again. */
     val ratios = PictureRatios()
+
+    private var opening: Job? = null
 
     private val _events = Channel<DownloadsEvent>(Channel.BUFFERED)
     val events: Flow<DownloadsEvent> = _events.receiveAsFlow()
@@ -179,7 +202,12 @@ class DownloadsViewModel(
 
     fun cancel(ids: List<Long>) {
         if (ids.isEmpty()) return
-        launchSafely { onCancel(ids) }
+        launchSafely {
+            onCancel(ids)
+            val id = ids.singleOrNull() ?: return@launchSafely
+            // It may have finished just before.
+            if (repository.get(id)?.status == DownloadStatus.CANCELED) _events.trySend(DownloadsEvent.Canceled(id))
+        }
     }
 
     fun retry(ids: List<Long>) {
@@ -216,6 +244,17 @@ class DownloadsViewModel(
             allIds = episodes.map { it.id },
             doneCount = episodes.size,
             scope = scope,
+            sizeBytes = episodes.sumOf { it.media?.sizeBytes ?: 0L },
+        )
+    }
+
+    fun requestDeleteFiles(records: List<DownloadRecord>, dramas: Int, moving: Int) {
+        if (records.isEmpty()) return
+        _deleteConfirmation.value = DeleteConfirmation.Files(
+            ids = records.map { it.id },
+            sizeBytes = records.sumOf { it.media?.sizeBytes ?: 0L },
+            dramas = dramas,
+            moving = moving,
         )
     }
 
@@ -233,6 +272,7 @@ class DownloadsViewModel(
             when (target) {
                 is DeleteConfirmation.Single -> deleteAll(listOf(target.id))
                 is DeleteConfirmation.Group -> deleteAll(target.allIds)
+                is DeleteConfirmation.Files -> deleteAll(target.ids)
                 is DeleteConfirmation.Section -> deleteAll(target.ids)
             }
         }
@@ -257,6 +297,8 @@ class DownloadsViewModel(
         appScope.launch {
             try {
                 withContext(Dispatchers.IO) { onMove(id, toGallery) }
+                // Leaving the gallery has a consequence, and the file can no longer be seen where it was.
+                if (!toGallery) _events.trySend(DownloadsEvent.Moved(listOf(id), toGallery = false))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: DownloadException) {
@@ -272,13 +314,16 @@ class DownloadsViewModel(
     /** One at a time, because each move copies a whole file. */
     fun moveAll(ids: List<Long>, toGallery: Boolean) {
         val own = ids.filter(::tryStartMoving)
+        if (own.isEmpty()) return
         val waiting = own.toMutableSet()
         appScope.launch {
             val errors = mutableListOf<DownloadError>()
+            val moved = mutableListOf<Long>()
             try {
                 for (id in own) {
                     try {
                         withContext(Dispatchers.IO) { onMove(id, toGallery) }
+                        moved += id
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: DownloadException) {
@@ -293,35 +338,55 @@ class DownloadsViewModel(
                 // The others may be moving again by now, because the user changed their mind.
                 _movingIds.update { it - waiting }
             }
-            if (errors.isNotEmpty()) {
-                _events.trySend(DownloadsEvent.Message("${errors.size} file gagal dipindahkan. ${errors.first().message()}"))
-            }
-        }
-    }
-
-    fun openMedia(media: StoredMedia) = verifyAndEmit(media) { DownloadsEvent.Open(it) }
-
-    fun shareMedia(media: StoredMedia) = verifyAndEmit(media) { DownloadsEvent.Share(it) }
-
-    private fun verifyAndEmit(media: StoredMedia, event: (StoredMedia) -> DownloadsEvent) {
-        viewModelScope.launch {
-            try {
-                val exists = withContext(Dispatchers.IO) { storage.exists(media) }
-                if (exists) {
-                    _events.send(event(media))
+            _events.trySend(
+                if (moved.isEmpty()) {
+                    DownloadsEvent.Message("${errors.size} file gagal dipindahkan. ${errors.first().message()}")
                 } else {
-                    onFileMissing()
-                    _events.send(DownloadsEvent.Message("File sudah tidak ada di HP ini"))
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: DownloadException) {
-                _events.send(DownloadsEvent.Message(e.error.message()))
-            } catch (_: Exception) {
-                _events.send(DownloadsEvent.Message(DownloadError.UNKNOWN.message()))
-            }
+                    DownloadsEvent.Moved(moved, toGallery, errors.size, errors.firstOrNull())
+                },
+            )
         }
     }
+
+    /** A second press while the first one is still being checked would open another player on top. */
+    fun openMedia(media: StoredMedia) {
+        if (opening?.isActive == true) return
+        opening = verifyAndEmit(media) { DownloadsEvent.Open(it) }
+    }
+
+    fun shareMedia(media: StoredMedia) {
+        verifyAndEmit(media) { DownloadsEvent.Share(it) }
+    }
+
+    /** Leaves out the files that are gone. */
+    fun shareAll(media: List<StoredMedia>) {
+        if (media.size > MAX_SHARED) {
+            _events.trySend(DownloadsEvent.Message("Paling banyak $MAX_SHARED file sekali bagikan. Kurangi pilihannya."))
+            return
+        }
+        if (media.isEmpty()) return
+        launchReporting {
+            val present = withContext(Dispatchers.IO) { media.filter { storage.exists(it) } }
+            val missing = media.size - present.size
+            if (missing > 0) {
+                onFileMissing()
+                _events.send(DownloadsEvent.Message("$missing file sudah tidak ada di HP ini, jadi tidak ikut dibagikan"))
+            }
+            if (present.isNotEmpty()) _events.send(DownloadsEvent.ShareAll(present))
+        }
+    }
+
+    private fun verifyAndEmit(media: StoredMedia, event: (StoredMedia) -> DownloadsEvent) = launchReporting {
+        val exists = withContext(Dispatchers.IO) { storage.exists(media) }
+        if (exists) {
+            _events.send(event(media))
+        } else {
+            onFileMissing()
+            _events.send(DownloadsEvent.Message("File sudah tidak ada di HP ini"))
+        }
+    }
+
+    private fun launchReporting(block: suspend () -> Unit): Job = viewModelScope.launch { runCatchingDownloadError(block) }
 
     private fun tryStartMoving(id: Long): Boolean {
         var added = false
@@ -359,3 +424,6 @@ class DownloadsViewModel(
 }
 
 private const val FINISHED_LIMIT = 3
+
+/** Android passes the addresses to the other app in one message of limited size, and refuses to send a larger one. */
+internal const val MAX_SHARED = 100

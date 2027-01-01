@@ -68,6 +68,8 @@ class LinkQueue(
     private val enqueue: suspend (List<DownloadSpec>) -> List<Long>,
     private val replace: suspend (Long, DownloadSpec) -> Long,
     private val freeBytes: suspend () -> Long = { Long.MAX_VALUE },
+    /** Whether the same thing is on this phone or on its way. */
+    private val isKnown: suspend (DownloadSpec) -> Boolean = { false },
 ) {
     private val _pending = MutableStateFlow<List<PendingLink>>(emptyList())
 
@@ -161,7 +163,8 @@ class LinkQueue(
                 val option = media.options.preferred(preferredHeight)
                     ?: throw DownloadException(DownloadError.UNKNOWN, "No format for ${media.sourceUrl}")
                 // Without room for the usual quality, only the user knows whether to take a lower one or to clean up.
-                if (current.askQuality || !hasRoomFor(option.sizeBytes, freeBytes())) {
+                // Whether it has to be there twice is up to the user as well.
+                if (current.askQuality || !hasRoomFor(option.sizeBytes, freeBytes()) || isKnown(spec(media, option, null))) {
                     setState(id, LinkState.Choosing(media))
                     return
                 }
@@ -172,7 +175,12 @@ class LinkQueue(
                 remove(id)
             }
             is ResolvedMedia.Gallery if media.items.size == 1 -> {
-                val _ = enqueue(DownloadSpecs.gallery(media, media.items, toGallery(media.platform)))
+                val specs = DownloadSpecs.gallery(media, media.items, toGallery(media.platform))
+                if (isKnown(specs.single())) {
+                    setState(id, LinkState.Choosing(media))
+                    return
+                }
+                val _ = enqueue(specs)
                 remove(id)
             }
             else -> setState(id, LinkState.Choosing(media))

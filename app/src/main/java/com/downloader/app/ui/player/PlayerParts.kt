@@ -1,5 +1,6 @@
 package com.downloader.app.ui.player
 
+import android.os.SystemClock
 import android.view.SurfaceView
 import android.view.TextureView
 import android.view.accessibility.AccessibilityManager
@@ -22,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -41,6 +43,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -66,6 +69,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
@@ -263,19 +267,58 @@ internal fun VideoMenu(
     playback: Playback,
     onOpenInOtherApp: () -> Unit,
     onSubtitlesChange: (Boolean) -> Unit,
-    onOpenChange: (Boolean) -> Unit = {},
+    sleepTimer: SleepTimer?,
+    onSleepTimerChange: (SleepTimer?) -> Unit,
+    onOpenGuide: () -> Unit,
+    isDrama: Boolean,
+    onOpenChange: (Boolean) -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
+    // Takes the place of the menu instead of opening beside it.
+    var choosesTimer by remember { mutableStateOf(false) }
     ReportOpen(menuOpen, onOpenChange)
     Box {
-        IconButton({ menuOpen = true }) { Icon(Icons.Default.MoreVert, contentDescription = "Menu video", tint = Color.White) }
+        IconButton({
+            choosesTimer = false
+            menuOpen = true
+        }) { Icon(Icons.Default.MoreVert, contentDescription = "Menu video", tint = Color.White) }
         DropdownMenu(menuOpen, onDismissRequest = { menuOpen = false }) {
+            if (choosesTimer) {
+                SleepOptions(sleepTimer, isDrama) {
+                    menuOpen = false
+                    onSleepTimerChange(it)
+                }
+                return@DropdownMenu
+            }
             if (playback.hasSubtitles) {
                 DropdownMenuItem(
                     text = { Text(if (playback.subtitlesOn) "Sembunyikan subtitle" else "Tampilkan subtitle") },
                     onClick = {
                         menuOpen = false
                         onSubtitlesChange(!playback.subtitlesOn)
+                    },
+                )
+            }
+            DropdownMenuItem(
+                text = {
+                    Column {
+                        Text("Timer tidur")
+                        Text(
+                            sleepStatus(sleepTimer),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                },
+                onClick = { choosesTimer = true },
+            )
+            // TalkBack has its own gestures, and a page without a video has none.
+            if (!playback.failed && !isTouchExplorationOn()) {
+                DropdownMenuItem(
+                    text = { Text("Cara memakai") },
+                    onClick = {
+                        menuOpen = false
+                        onOpenGuide()
                     },
                 )
             }
@@ -289,6 +332,43 @@ internal fun VideoMenu(
         }
     }
 }
+
+/** Counts down while it is shown. */
+@Composable
+private fun sleepStatus(timer: SleepTimer?): String {
+    var now by remember(timer) { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(timer) {
+        while (timer is SleepTimer.InMinutes) {
+            delay(1_000)
+            now = SystemClock.elapsedRealtime()
+        }
+    }
+    return timer.status(now)
+}
+
+/** A video that is not part of a drama stops at its end anyway. */
+@Composable
+private fun SleepOptions(timer: SleepTimer?, isDrama: Boolean, onSelect: (SleepTimer?) -> Unit) {
+    SleepOption("Mati", isSelected = timer == null) { onSelect(null) }
+    SleepTimer.MINUTES.forEach { minutes ->
+        SleepOption("$minutes menit", isSelected = (timer as? SleepTimer.InMinutes)?.minutes == minutes) {
+            onSelect(SleepTimer.inMinutes(minutes, SystemClock.elapsedRealtime()))
+        }
+    }
+    if (isDrama) SleepOption(AFTER_EPISODE, isSelected = timer == SleepTimer.AfterEpisode) { onSelect(SleepTimer.AfterEpisode) }
+}
+
+@Composable
+private fun SleepOption(label: String, isSelected: Boolean, onClick: () -> Unit) = DropdownMenuItem(
+    text = { Text(label) },
+    onClick = onClick,
+    modifier = Modifier.semantics { selected = isSelected },
+    trailingIcon = if (isSelected) {
+        { Icon(Icons.Default.Check, contentDescription = null) }
+    } else {
+        null
+    },
+)
 
 @Composable
 internal fun SpeedButton(speed: Float, onOpenChange: (Boolean) -> Unit, onSelect: (Float) -> Unit) {
@@ -328,7 +408,7 @@ internal fun HideControls(isAllowed: Boolean, isPlaying: Boolean, uses: Int, onH
 }
 
 @Composable
-private fun isTouchExplorationOn(): Boolean {
+internal fun isTouchExplorationOn(): Boolean {
     val context = LocalContext.current
     val manager = remember(context) { context.getSystemService(AccessibilityManager::class.java) }
     var isOn by remember(manager) { mutableStateOf(manager.isTouchExplorationEnabled) }

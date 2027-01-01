@@ -70,7 +70,7 @@ private val StringSetSaver = listSaver<Set<String>, String>(
 @Composable
 fun PlaylistPicker(
     playlist: ResolvedMedia.Playlist,
-    progress: PlaylistProgress,
+    progress: Map<MediaKind, PlaylistProgress>,
     suggested: QualityOption,
     saveToGallery: Boolean,
     privateHint: String,
@@ -85,7 +85,8 @@ fun PlaylistPicker(
     var selector by rememberSaveable(playlist.sourceUrl) { mutableStateOf(suggested.selector) }
     var showQualities by rememberSaveable(playlist.sourceUrl) { mutableStateOf(false) }
     val quality = playlist.options.firstOrNull { it.selector == selector } ?: suggested
-    val missing = remember(videos, progress) { PlaylistSelection.missing(videos, progress) }
+    val known = progress[quality.kind] ?: PlaylistProgress()
+    val missing = remember(videos, known) { PlaylistSelection.missing(videos, known) }
     val isFull = selected.size >= MAX_SELECTED
 
     Column(modifier.fillMaxSize()) {
@@ -102,7 +103,7 @@ fun PlaylistPicker(
                 overflow = TextOverflow.Ellipsis,
             )
             if (selected.isNotEmpty()) {
-                TextButton({ selected = emptySet() }, Modifier.heightIn(min = 48.dp)) { Text("Kosongkan") }
+                TextButton({ selected = emptySet() }, Modifier.heightIn(min = 48.dp)) { Text("Batal memilih") }
             }
         }
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = 8.dp)) {
@@ -123,8 +124,8 @@ fun PlaylistPicker(
                     number = index + 1,
                     selected = isSelected,
                     enabled = video.isAvailable && (isSelected || !isFull),
-                    saved = video.url in progress.saved,
-                    queued = video.url in progress.queued,
+                    saved = video.url in known.saved,
+                    queued = video.url in known.queued,
                     onClick = { selected = PlaylistSelection.toggle(selected, video) },
                 )
             }
@@ -162,7 +163,7 @@ fun PlaylistPicker(
             onDismiss = { showQualities = false },
         ) {
             Text(
-                "Video tanpa resolusi ini diunduh dalam resolusi terdekat di bawahnya.",
+                "Video tanpa kualitas ini diunduh dalam kualitas terdekat di bawahnya.",
                 Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -267,7 +268,7 @@ private fun VideoRow(
             )
             when {
                 saved -> Mark("Sudah ada", rememberVectorPainter(Icons.Default.Check))
-                queued -> Mark("Diunduh", painterResource(R.drawable.ic_download))
+                queued -> Mark("Sedang diunduh", painterResource(R.drawable.ic_download))
                 !video.isAvailable -> Text(
                     "Tidak bisa diunduh: privat, dihapus, terbatas, atau siarannya belum selesai",
                     style = MaterialTheme.typography.bodySmall,
@@ -312,7 +313,7 @@ private fun PreviewPlaylist(mode: ThemeMode) {
                     options = listOf(option),
                     isCut = true,
                 ),
-                progress = PlaylistProgress(saved = setOf("video-0"), queued = setOf("video-1")),
+                progress = mapOf(MediaKind.VIDEO to PlaylistProgress(saved = setOf("video-0"), queued = setOf("video-1"))),
                 suggested = option,
                 saveToGallery = true,
                 privateHint = "Masuk ke Simpanin/Pribadi, tidak muncul di galeri",

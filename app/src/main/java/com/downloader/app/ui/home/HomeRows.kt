@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -23,9 +25,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -39,11 +47,14 @@ import com.downloader.app.core.DownloadStatus
 import com.downloader.app.core.MediaKind
 import com.downloader.app.core.Platform
 import com.downloader.app.core.ResolvedMedia
+import com.downloader.app.core.WaitReason
 import com.downloader.app.download.LinkState
 import com.downloader.app.download.PendingLink
 import com.downloader.app.ui.collection.CollectionEntry
+import com.downloader.app.ui.common.LocalNetworkWait
 import com.downloader.app.ui.common.MediaThumbnail
 import com.downloader.app.ui.common.canRetry
+import com.downloader.app.ui.common.label
 import com.downloader.app.ui.common.message
 import com.downloader.app.ui.downloads.DownloadListItem
 
@@ -148,7 +159,7 @@ internal fun PendingRow(
                     .takeIf { media.items.distinctBy { it.kind }.size > 1 }
                     ?: "${media.items.size} ${if (media.items.first().kind == MediaKind.VIDEO) "video" else "foto"}"
                 is ResolvedMedia.Playlist -> "${media.videos.size} video"
-                is ResolvedMedia.Single -> "Pilih resolusi dulu"
+                is ResolvedMedia.Single -> "Pilih kualitas dulu"
             }
             QueueRow(
                 title = media.title,
@@ -172,21 +183,28 @@ internal fun RunningRow(
     modifier: Modifier = Modifier,
 ) {
     val open = modifier.clickable(role = Role.Button, onClickLabel = "Buka Riwayat", onClick = onOpen)
+    val network = LocalNetworkWait.current
     when (item) {
         is DownloadListItem.Header -> Unit
         // A whole drama is only cancelled from Riwayat, where the button says so.
         is DownloadListItem.Group -> QueueRow(
             title = item.title,
-            subtitle = "${item.platform.label} · ${item.doneCount} dari ${item.totalCount} episode",
+            subtitle = listOfNotNull(
+                item.platform.label,
+                // Waiting for a turn is no news here, because another episode is usually running.
+                network.of(item.platform).takeIf { it != WaitReason.TURN }?.label(),
+                "${item.doneCount} dari ${item.totalCount} episode",
+            ).joinToString(" · "),
             picture = { MediaThumbnail(item.thumbnailModel, item.thumbnailKind, it) },
             modifier = open.padding(end = 12.dp),
             below = { Progress(item.progress) },
         )
         is DownloadListItem.Record -> {
             val record = item.record
+            val wait = network.of(record.spec.platform)
             val isQueued = record.status == DownloadStatus.QUEUED
             val state = when {
-                isQueued -> "Menunggu"
+                isQueued -> wait.label()
                 record.progress == null -> "Mengunduh"
                 else -> "${record.progress}%"
             }
@@ -236,25 +254,52 @@ internal fun FailedRow(
                 modifier = open,
                 subtitleLines = 4,
                 button = if (error.canRetry()) ({ SmallButton("Coba lagi", { onRetry(listOf(item.record.id)) }) }) else null,
-            ) { CloseButton("Hapus dari antrean") { onDelete(item.record.id) } }
+            ) { CloseButton("Hapus dari riwayat") { onDelete(item.record.id) } }
         }
     }
 }
 
 @Composable
 internal fun RecentTile(entry: CollectionEntry, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val isDrama = entry is CollectionEntry.Drama
+    val description = when (entry) {
+        is CollectionEntry.Drama -> "${entry.title}, drama, ${entry.episodes.size} episode"
+        is CollectionEntry.File -> "${entry.title}, ${entry.kind.label().lowercase()}"
+    }
+    val action = when {
+        isDrama -> "Buka drama"
+        entry.kind == MediaKind.IMAGE -> "Buka"
+        else -> "Putar"
+    }
     Column(
         modifier
             .clip(MaterialTheme.shapes.small)
-            .clickable(role = Role.Button, onClickLabel = "Buka di Koleksi", onClick = onClick),
+            .clickable(role = Role.Button, onClickLabel = action, onClick = onClick)
+            .semantics { contentDescription = description },
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        MediaThumbnail(
-            entry.thumbnail,
-            entry.kind,
-            Modifier.fillMaxWidth().height(104.dp).clip(MaterialTheme.shapes.small),
-            fallback = entry.frame,
-        )
+        val picture = Modifier.fillMaxWidth().height(104.dp).clip(MaterialTheme.shapes.small)
+        if (isDrama) {
+            Poster(entry, picture)
+        } else {
+            // An audio file has no picture inside, only the cover from where it was downloaded.
+            val cover = (entry as? CollectionEntry.File)?.takeIf { it.kind == MediaKind.AUDIO }?.record?.spec?.thumbnailUrl
+            MediaThumbnail(cover ?: entry.thumbnail, entry.kind, picture, fallback = entry.frame)
+        }
         Text(entry.title, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** The whole poster, title included, over a dark enlargement of itself. Before Android 12 that one stays sharp. */
+@Composable
+private fun Poster(entry: CollectionEntry, modifier: Modifier) {
+    var ratio by rememberSaveable(entry.key) { mutableFloatStateOf(3f / 4f) }
+    Box(modifier, contentAlignment = Alignment.Center) {
+        MediaThumbnail(entry.thumbnail, entry.kind, Modifier.fillMaxSize().blur(12.dp), fallback = entry.frame)
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)))
+        MediaThumbnail(
+            entry.thumbnail, entry.kind, Modifier.aspectRatio(ratio),
+            fallback = entry.frame, onAspectRatio = { ratio = it },
+        )
     }
 }

@@ -22,14 +22,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -57,11 +51,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -74,7 +66,11 @@ import com.downloader.app.ui.common.ActionButton
 import com.downloader.app.ui.common.BackTitle
 import com.downloader.app.ui.common.LocalBottomBarSpace
 import com.downloader.app.ui.common.MediaThumbnail
+import com.downloader.app.ui.common.SelectionBar
 import com.downloader.app.ui.common.formatSize
+import com.downloader.app.ui.downloads.DeleteMenuItem
+import com.downloader.app.ui.downloads.SelectMenuItem
+import com.downloader.app.ui.downloads.SelectionMark
 import com.downloader.app.ui.downloads.episodeLabel
 import com.downloader.app.ui.downloads.extractEpisodeNumber
 import com.downloader.app.ui.episodes.PosterHeader
@@ -96,6 +92,7 @@ internal fun DramaContent(
     movingIds: Set<Long>,
     actions: CollectionActions,
     onBack: () -> Unit,
+    onFocusChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val seen = watch.history.of(drama.platform, drama.folder)
@@ -113,7 +110,9 @@ internal fun DramaContent(
     }
     // From there on the bar covers the large play button.
     val isPastButtons by remember(list) { derivedStateOf { list.firstVisibleItemIndex > 0 } }
-    val menu = @Composable { DramaMenu(drama, items, movingIds, actions) }
+    // Selecting was started from the menu, and nothing is selected yet.
+    var isPicking by rememberSaveable { mutableStateOf(false) }
+    val menu = @Composable { DramaMenu(drama, items, movingIds, actions, onSelect = { isPicking = true }) }
     val next = remember(drama, last) { episodeToContinue(drama.episodes, last)?.let { NextEpisode(it, last) } }
     val play = { next?.record?.media?.let(actions.open); Unit }
     var cover by remember(drama.thumbnail) { mutableStateOf(drama.thumbnail) }
@@ -122,7 +121,7 @@ internal fun DramaContent(
     var selectedIds by rememberSaveable(stateSaver = IdsSaver) { mutableStateOf(emptySet()) }
     // Episodes can disappear or start moving while they are selected.
     val chosen = remember(drama, movingIds, selectedIds) { drama.episodes.filter { it.id in selectedIds && it.id !in movingIds } }
-    val isSelecting = chosen.isNotEmpty()
+    val isSelecting = isPicking || chosen.isNotEmpty()
     val order = remember(items, movingIds) {
         items.filterIsInstance<DramaItem.Episode>().map { it.record.id }.filter { it !in movingIds }
     }
@@ -134,137 +133,128 @@ internal fun DramaContent(
         beforeDrag = chosen.mapTo(mutableSetOf()) { it.id }
         dragFrom = id
         selectedIds = beforeDrag + id
+        isPicking = false
     }
-    BackHandler(isSelecting) { selectedIds = emptySet() }
+    fun stopSelecting() {
+        selectedIds = emptySet()
+        isPicking = false
+    }
+    FocusWhileSelecting(isSelecting, onFocusChange)
+    BackHandler(isSelecting) { stopSelecting() }
 
-    Box(modifier.fillMaxSize()) {
-        Column {
-            if (!hasPoster) BackTitle(drama.title, onBack, Modifier.statusBarsPadding(), menu)
-            LazyColumn(
-                state = list,
-                modifier = Modifier.dragToSelect(
-                    list,
-                    ids = rowIds,
-                    topEdge = 128.dp,
-                    bottomEdge = LocalBottomBarSpace.current + 128.dp,
-                    onStart = { id -> startSelecting(id); true },
-                    onReach = { id ->
-                        val reached = selectAcross(order, beforeDrag, dragFrom, id)
-                        if (reached != selectedIds) {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            selectedIds = reached
+    Column(modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxWidth().weight(1f)) {
+            Column {
+                if (!hasPoster) BackTitle(drama.title, onBack, Modifier.statusBarsPadding(), menu)
+                LazyColumn(
+                    state = list,
+                    modifier = Modifier.dragToSelect(
+                        list,
+                        ids = rowIds,
+                        topEdge = 128.dp,
+                        // The tabs at the bottom make way as soon as an episode is held.
+                        bottomEdge = 128.dp,
+                        onStart = { id -> startSelecting(id); true },
+                        onReach = { id ->
+                            val reached = selectAcross(order, beforeDrag, dragFrom, id)
+                            if (reached != selectedIds) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                selectedIds = reached
+                            }
+                        },
+                    ),
+                    contentPadding = PaddingValues(bottom = LocalBottomBarSpace.current + 16.dp),
+                ) {
+                    item(key = HEADER, contentType = HEADER) {
+                        if (hasPoster) {
+                            PosterHeader(
+                                title = drama.title,
+                                cover = cover,
+                                summary = drama.placeSummary(),
+                                onClose = onBack,
+                                coverWidth = 112.dp,
+                                lightStatusBarIcons = !isPastPoster && !isSelecting,
+                                textAlignment = Alignment.CenterVertically,
+                                onCoverMissing = { cover = drama.frame },
+                                action = menu,
+                            )
+                        } else {
+                            Text(
+                                drama.placeSummary(),
+                                Modifier.padding(horizontal = 16.dp),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
-                    },
-                ),
-                contentPadding = PaddingValues(bottom = LocalBottomBarSpace.current + if (isSelecting) 88.dp else 16.dp),
-            ) {
-                item(key = HEADER, contentType = HEADER) {
-                    if (hasPoster) {
-                        PosterHeader(
-                            title = drama.title,
-                            cover = cover,
-                            summary = drama.placeSummary(),
-                            onClose = onBack,
-                            coverWidth = 112.dp,
-                            lightStatusBarIcons = !isPastPoster && !isSelecting,
-                            textAlignment = Alignment.CenterVertically,
-                            onCoverMissing = { cover = drama.frame },
-                            action = menu,
-                        )
-                    } else {
-                        Text(
-                            drama.placeSummary(),
-                            Modifier.padding(horizontal = 16.dp),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
                     }
-                }
-                item(key = "actions", contentType = "actions") {
-                    // How many episodes there are is only known after reading the link again.
-                    val canAdd = drama.episodes.any { extractEpisodeNumber(it.spec) != null }
-                    DramaButtons(next, play, onAdd = { actions.openLink(drama.link) }.takeIf { canAdd })
-                }
-                items(items, key = { it.key }, contentType = { it::class }) { item ->
-                    when (item) {
-                        is DramaItem.Episode -> EpisodeRow(
-                            item = item,
-                            // What is left of a watched episode is only its ending, unless it is being watched again.
-                            progress = watch.progress[item.record.id]
-                                ?.takeIf { item.isCurrent && !(item.isWatched && it.isNearEnd) },
-                            showPlace = isMixed,
-                            isMoving = item.record.id in movingIds,
-                            isSelected = (item.record.id in selectedIds).takeIf { isSelecting },
-                            onSelect = { on ->
-                                if (isSelecting) {
-                                    selectedIds = if (on) selectedIds + item.record.id else selectedIds - item.record.id
-                                } else {
-                                    startSelecting(item.record.id)
-                                }
-                            },
-                            actions = actions,
-                        )
-                        is DramaItem.Missing -> LinkRow(item.label(), "Unduh") { actions.openLink(drama.link) }
+                    item(key = "actions", contentType = "actions") {
+                        // How many episodes there are is only known after reading the link again.
+                        val canAdd = drama.episodes.any { extractEpisodeNumber(it.spec) != null }
+                        DramaButtons(next, play, onAdd = { actions.openLink(drama.link) }.takeIf { canAdd })
+                    }
+                    items(items, key = { it.key }, contentType = { it::class }) { item ->
+                        when (item) {
+                            is DramaItem.Episode -> EpisodeRow(
+                                item = item,
+                                // What is left of a watched episode is only its ending, unless it is being watched again.
+                                progress = watch.progress[item.record.id]
+                                    ?.takeIf { item.isCurrent && !(item.isWatched && it.isNearEnd) },
+                                showPlace = isMixed,
+                                isMoving = item.record.id in movingIds,
+                                isSelected = (item.record.id in selectedIds).takeIf { isSelecting },
+                                onSelect = { on ->
+                                    if (isSelecting) {
+                                        selectedIds = if (on) selectedIds + item.record.id else selectedIds - item.record.id
+                                        isPicking = false
+                                    } else {
+                                        startSelecting(item.record.id)
+                                    }
+                                },
+                                actions = actions,
+                            )
+                            is DramaItem.Missing -> LinkRow(item.label(), "Unduh") { actions.openLink(drama.link) }
+                        }
                     }
                 }
             }
-        }
-        if (hasPoster) {
-            AnimatedVisibility(isPastPoster, enter = fadeIn(), exit = fadeOut()) {
-                Surface {
-                    Column {
-                        BackTitle(drama.title, onBack, Modifier.statusBarsPadding()) {
-                            if (next != null && isPastButtons) {
-                                IconButton(play) { Icon(Icons.Default.PlayArrow, contentDescription = next.label) }
+            if (hasPoster) {
+                // The one for columns would be taken otherwise.
+                androidx.compose.animation.AnimatedVisibility(isPastPoster, enter = fadeIn(), exit = fadeOut()) {
+                    Surface {
+                        Column {
+                            BackTitle(drama.title, onBack, Modifier.statusBarsPadding()) {
+                                if (next != null && isPastButtons) {
+                                    IconButton(play) { Icon(Icons.Default.PlayArrow, contentDescription = next.label) }
+                                }
+                                menu()
                             }
-                            menu()
+                            HorizontalDivider()
                         }
-                        HorizontalDivider()
                     }
                 }
+            }
+            if (isSelecting) {
+                SelectionBar(
+                    count = chosen.size,
+                    onClose = ::stopSelecting,
+                    modifier = Modifier.statusBarsPadding(),
+                    onSelectAll = {
+                        selectedIds = order.toSet()
+                        isPicking = false
+                    }.takeIf { chosen.size < order.size },
+                )
             }
         }
         if (isSelecting) {
-            SelectionBar(
-                count = chosen.size,
-                onSelectAll = { selectedIds = order.toSet() }.takeIf { chosen.size < order.size },
-                onClose = { selectedIds = emptySet() },
+            ChosenActions(
+                files = chosen,
+                onShare = { actions.shareAll(chosen.mapNotNull { it.media }) },
+                onMove = { ids, toGallery ->
+                    actions.moveAll(ids, toGallery)
+                    stopSelecting()
+                },
+                onDelete = { actions.deleteChosen(drama, chosen) },
             )
-            Button(
-                { actions.deleteChosen(drama, chosen) },
-                Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(horizontal = 16.dp)
-                    .padding(bottom = LocalBottomBarSpace.current + 12.dp)
-                    .heightIn(min = 52.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.error,
-                    contentColor = MaterialTheme.colorScheme.onError,
-                ),
-                elevation = ButtonDefaults.elevatedButtonElevation(),
-            ) {
-                Icon(Icons.Default.Delete, contentDescription = null, Modifier.padding(end = 8.dp).size(20.dp))
-                Text("Hapus ${chosen.size} episode · ${formatSize(chosen.sumOf { it.media?.sizeBytes ?: 0L })}")
-            }
-        }
-    }
-}
-
-/** Takes the place of the title while episodes are being selected. */
-@Composable
-private fun SelectionBar(count: Int, onSelectAll: (() -> Unit)?, onClose: () -> Unit) {
-    Surface {
-        Column {
-            Row(Modifier.fillMaxWidth().statusBarsPadding().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClose) { Icon(Icons.Default.Close, contentDescription = "Batal memilih") }
-                Text(
-                    "$count dipilih",
-                    Modifier.weight(1f).padding(horizontal = 4.dp).semantics { liveRegion = LiveRegionMode.Polite },
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                if (onSelectAll != null) TextButton(onSelectAll) { Text("Pilih semua") }
-            }
-            HorizontalDivider()
         }
     }
 }
@@ -351,7 +341,10 @@ private fun EpisodeRow(
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (item.isWatched && !isMoving) {
-                    Icon(Icons.Default.Check, null, Modifier.padding(end = 4.dp).size(14.dp), tint = scheme.onSurfaceVariant)
+                    Icon(
+                        painterResource(R.drawable.ic_watched), null, Modifier.padding(end = 4.dp).size(16.dp),
+                        tint = scheme.onSurfaceVariant,
+                    )
                 }
                 Text(detail, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
             }
@@ -365,11 +358,9 @@ private fun EpisodeRow(
             }
         }
         if (isSelected == null) {
-            FileActions(record, isMoving, actions, menuLabel = "Menu ${episodeLabel(record.spec)}")
+            FileActions(record, isMoving, actions, name = episodeLabel(record.spec))
         } else {
-            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                Checkbox(isSelected, onCheckedChange = null, enabled = !isMoving)
-            }
+            SelectionMark(isSelected, isEnabled = !isMoving)
         }
     }
 }
@@ -392,39 +383,47 @@ private fun LinkRow(text: String, actionLabel: String, onAction: () -> Unit) {
 }
 
 @Composable
-private fun DramaMenu(drama: CollectionEntry.Drama, items: List<DramaItem>, movingIds: Set<Long>, actions: CollectionActions) {
+private fun DramaMenu(
+    drama: CollectionEntry.Drama,
+    items: List<DramaItem>,
+    movingIds: Set<Long>,
+    actions: CollectionActions,
+    onSelect: () -> Unit,
+) {
     val watched = items.filterIsInstance<DramaItem.Episode>().filter { it.isWatched }.map { it.record }
     val private = drama.episodes.filter { it.media?.inGallery == false }.map { it.id }
     var expanded by remember { mutableStateOf(false) }
 
-    @Composable
-    fun Choice(text: String, icon: @Composable () -> Unit, enabled: Boolean = true, onClick: () -> Unit) = DropdownMenuItem(
-        text = { Text(text) },
-        leadingIcon = icon,
-        enabled = enabled,
-        onClick = {
-            expanded = false
-            onClick()
-        },
-    )
     Box {
         IconButton({ expanded = true }) {
-            Icon(Icons.Default.MoreVert, contentDescription = "Menu drama", tint = LocalContentColor.current)
+            Icon(Icons.Default.MoreVert, contentDescription = "Menu ${drama.title}", tint = LocalContentColor.current)
         }
         DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+            SelectMenuItem {
+                expanded = false
+                onSelect()
+            }
             if (private.isNotEmpty()) {
-                Choice(
-                    "Pindahkan semua ke galeri",
-                    { Icon(painterResource(R.drawable.ic_photo), contentDescription = null) },
+                DropdownMenuItem(
+                    text = { Text("Pindahkan semua ke galeri") },
+                    leadingIcon = { Icon(painterResource(R.drawable.ic_photo), contentDescription = null) },
                     enabled = private.none { it in movingIds },
-                ) { actions.moveAll(private, true) }
+                    onClick = {
+                        expanded = false
+                        actions.moveAll(private, true)
+                    },
+                )
             }
             if (watched.isNotEmpty()) {
-                Choice("Hapus yang sudah ditonton", { Icon(Icons.Default.Delete, contentDescription = null) }) {
+                DeleteMenuItem("Hapus yang sudah ditonton") {
+                    expanded = false
                     actions.deleteWatched(drama, watched)
                 }
             }
-            Choice("Hapus semua episode", { Icon(Icons.Default.Delete, contentDescription = null) }) { actions.deleteDrama(drama) }
+            DeleteMenuItem("Hapus semua episode") {
+                expanded = false
+                actions.deleteDrama(drama)
+            }
         }
     }
 }

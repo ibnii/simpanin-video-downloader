@@ -2,6 +2,7 @@ package com.downloader.app.ui.common
 
 import com.downloader.app.core.DownloadError
 import com.downloader.app.core.MediaKind
+import com.downloader.app.core.WaitReason
 import java.util.Locale
 
 /** What went wrong and what the user can do about it. */
@@ -17,6 +18,13 @@ fun DownloadError.message(): String = when (this) {
     DownloadError.NO_INTERNET -> "Koneksi terputus. Periksa internet, lalu coba lagi."
     DownloadError.STORAGE_FULL -> "Penyimpanan HP penuh. Kosongkan ruang, lalu coba lagi."
     DownloadError.UNKNOWN -> "Terjadi kesalahan. Coba lagi, atau perbarui mesin unduh lewat Pengaturan, Pembaruan."
+}
+
+/** What a queued download waits for. */
+fun WaitReason.label(): String = when (this) {
+    WaitReason.TURN -> "Menunggu giliran"
+    WaitReason.WIFI -> "Menunggu Wi-Fi"
+    WaitReason.INTERNET -> "Menunggu internet"
 }
 
 const val SAVE_FAILED = "Perubahan belum tersimpan. Periksa ruang kosong di HP, lalu coba lagi."

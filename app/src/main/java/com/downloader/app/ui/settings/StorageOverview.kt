@@ -1,7 +1,9 @@
 package com.downloader.app.ui.settings
 
 import com.downloader.app.core.DownloadRecord
+import com.downloader.app.core.MediaKind
 import com.downloader.app.core.Platform
+import com.downloader.app.core.StoredMedia
 import com.downloader.app.core.WatchHistory
 import com.downloader.app.core.hasEpisodes
 import com.downloader.app.ui.collection.CollectionEntry
@@ -14,8 +16,20 @@ internal data class StorageBatch(val ids: List<Long> = emptyList(), val sizeByte
     val count: Int get() = ids.size
 }
 
-/** [watched] is the part of [all] that the user has seen. Always empty for a single file. */
-internal data class StorageEntry(val entry: CollectionEntry, val all: StorageBatch, val watched: StorageBatch)
+/**
+ * [watched] is the part of [all] that the user has seen. Always empty for a single file. [opens] is the file itself, or the
+ * episode a drama was left at.
+ */
+internal data class StorageEntry(
+    val entry: CollectionEntry,
+    val all: StorageBatch,
+    val watched: StorageBatch,
+    val opens: StoredMedia?,
+) {
+    /** An audio file has no picture of its own, only the cover from where it was downloaded. */
+    val picture: Any?
+        get() = if (entry is CollectionEntry.File && entry.kind == MediaKind.AUDIO) entry.record.spec.thumbnailUrl else entry.thumbnail
+}
 
 /** [entries] is biggest first and never empty. */
 internal data class PlatformStorage(val platform: Platform, val entries: List<StorageEntry>) {
@@ -59,8 +73,13 @@ internal fun storageOverview(collections: List<PlatformCollection>, history: Wat
 )
 
 private fun CollectionEntry.toStorage(history: WatchHistory): StorageEntry = when (this) {
-    is CollectionEntry.File -> StorageEntry(this, listOf(record).toBatch(), StorageBatch())
-    is CollectionEntry.Drama -> StorageEntry(this, episodes.toBatch(), watchedEpisodes(history).toBatch())
+    is CollectionEntry.File -> StorageEntry(this, listOf(record).toBatch(), StorageBatch(), record.media)
+    is CollectionEntry.Drama -> StorageEntry(this, episodes.toBatch(), watchedEpisodes(history).toBatch(), leftAt(history).media)
+}
+
+private fun CollectionEntry.Drama.leftAt(history: WatchHistory): DownloadRecord {
+    val last = history.of(platform, folder).last
+    return episodes.find { record -> extractEpisodeNumber(record.spec)?.let { it == last } == true } ?: episodes.first()
 }
 
 private fun CollectionEntry.Drama.watchedEpisodes(history: WatchHistory): List<DownloadRecord> {
@@ -71,7 +90,7 @@ private fun CollectionEntry.Drama.watchedEpisodes(history: WatchHistory): List<D
 
 private fun List<DownloadRecord>.toBatch() = StorageBatch(map { it.id }, sumOf { it.media?.sizeBytes ?: 0L })
 
-internal enum class StorageScope { FILE, DRAMA, WATCHED_IN_DRAMA, ALL_WATCHED }
+internal enum class StorageScope { FILE, DRAMA, WATCHED_IN_DRAMA, ALL_WATCHED, SELECTED }
 
 /** What the user is asked to confirm. [batch] is exactly what is deleted, whatever changes in the meantime. */
 internal data class StorageDeletion(val scope: StorageScope, val title: String, val batch: StorageBatch) {
@@ -81,6 +100,7 @@ internal data class StorageDeletion(val scope: StorageScope, val title: String, 
             StorageScope.DRAMA -> "Hapus semua episode?"
             StorageScope.WATCHED_IN_DRAMA -> "Hapus yang sudah ditonton?"
             StorageScope.ALL_WATCHED -> "Hapus semua yang sudah ditonton?"
+            StorageScope.SELECTED -> "Hapus yang dipilih?"
         }
 
     val explanation: String
@@ -91,6 +111,7 @@ internal data class StorageDeletion(val scope: StorageScope, val title: String, 
                 StorageScope.DRAMA -> "${batch.count} episode \"$title\" ($size)"
                 StorageScope.WATCHED_IN_DRAMA -> "${batch.count} episode \"$title\" yang sudah ditonton ($size)"
                 StorageScope.ALL_WATCHED -> "${batch.count} episode yang sudah ditonton dari semua drama ($size)"
+                StorageScope.SELECTED -> "${batch.count} file yang dipilih ($size)"
             }
             return "$what akan dihapus dari HP dan dari Riwayat. Tindakan ini tidak bisa dibatalkan."
         }
@@ -102,3 +123,13 @@ internal fun StorageEntry.deleteAll() =
     StorageDeletion(if (entry is CollectionEntry.Drama) StorageScope.DRAMA else StorageScope.FILE, entry.title, all)
 
 internal fun StorageEntry.deleteWatched() = StorageDeletion(StorageScope.WATCHED_IN_DRAMA, entry.title, watched)
+
+/** The entries a user sees while only the platforms in [expanded] are open. */
+internal fun StorageOverview.visibleEntries(expanded: Set<Platform>): List<StorageEntry> =
+    platforms.filter { it.platform in expanded }.flatMap { it.entries }
+
+internal fun List<StorageEntry>.total() = StorageBatch(flatMap { it.all.ids }, sumOf { it.all.sizeBytes })
+
+/** A single entry is asked about by its name. */
+internal fun List<StorageEntry>.deleteSelected(): StorageDeletion =
+    singleOrNull()?.deleteAll() ?: StorageDeletion(StorageScope.SELECTED, "", total())

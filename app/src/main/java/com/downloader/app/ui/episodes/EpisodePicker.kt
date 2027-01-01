@@ -50,6 +50,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
@@ -174,26 +175,30 @@ fun EpisodePicker(
             )
         } else {
             val missingIds = remember(episodes, progress) { EpisodeSelection.missing(episodes, progress.taken) }
-            SelectionRow(
-                selectedCount = selectedCount,
-                canSelectMore = missingIds.isNotEmpty(),
-                allSelected = selectedIds.containsAll(missingIds),
-                onSelectNext = {
-                    // Gaps left behind are filled once nothing remains after the last saved episode.
-                    selectedIds = EpisodeSelection.next(episodes, progress.taken, NEXT_COUNT)
-                        .ifEmpty { missingIds.take(NEXT_COUNT).toSet() }
-                    lastTappedId = null
-                },
-                onSelectMissing = {
-                    selectedIds = missingIds
-                    lastTappedId = null
-                },
-                onOpenRange = { showRangeDialog = true },
-                onClear = {
-                    selectedIds = emptySet()
-                    lastTappedId = null
-                },
-            )
+            // In landscape with large text, these would leave no room for the episodes if they stayed in place.
+            val isCompact = LocalConfiguration.current.screenHeightDp < COMPACT_HEIGHT_DP
+            val selectionRow: @Composable (Modifier) -> Unit = { rowModifier ->
+                SelectionRow(
+                    selectedCount = selectedCount,
+                    canSelectMore = missingIds.isNotEmpty(),
+                    allSelected = selectedIds.containsAll(missingIds),
+                    onSelectNext = {
+                        selectedIds = EpisodeSelection.addNext(episodes, selectedIds, progress.taken, NEXT_COUNT)
+                        lastTappedId = null
+                    },
+                    onSelectMissing = {
+                        selectedIds = missingIds
+                        lastTappedId = null
+                    },
+                    onOpenRange = { showRangeDialog = true },
+                    onClear = {
+                        selectedIds = emptySet()
+                        lastTappedId = null
+                    },
+                    modifier = rowModifier,
+                )
+            }
+            if (!isCompact) selectionRow(Modifier.padding(start = 20.dp, end = 8.dp, top = 4.dp))
             // Three digits have to fit the circle at every font size.
             val tileSize = 50.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.6f)
             val grid = rememberLazyGridState()
@@ -236,6 +241,14 @@ fun EpisodePicker(
                     },
                 ),
             ) {
+                if (isCompact) {
+                    item(span = { GridItemSpan(maxLineSpan) }, contentType = CONTROLS) {
+                        Column {
+                            selectionRow(Modifier.padding(start = 6.dp))
+                            if (!saveToGallery) PrivateHint(privateHint, Modifier.padding(start = 6.dp, end = 6.dp, bottom = 8.dp))
+                        }
+                    }
+                }
                 items(
                     items = episodes,
                     key = { it.videoId },
@@ -264,7 +277,7 @@ fun EpisodePicker(
             }
             EpisodeDownloadBar(
                 saveToGallery = saveToGallery,
-                privateHint = privateHint,
+                privateHint = privateHint.takeUnless { isCompact },
                 onSaveToGalleryChange = onSaveToGalleryChange,
                 selectedCount = selectedCount,
                 onDownload = { onDownload(EpisodeSelection.selectedEpisodes(episodes, selectedIds)) },
@@ -298,9 +311,9 @@ private fun Modifier.dragToSelect(
 ): Modifier {
     val side = with(LocalDensity.current) { sidePadding.toPx() }
 
-    // Items are placed relative to the padding, the finger relative to the grid. The hint below has no episode's key.
+    // Items are placed relative to the padding, the finger relative to the grid. Only episodes can be selected.
     fun nearest(finger: Offset, within: Float): String? = grid.layoutInfo.visibleItemsInfo
-        .filter { it.contentType != HINT }
+        .filter { it.contentType != HINT && it.contentType != CONTROLS }
         .map { item ->
             val left = item.offset.x + side
             val top = item.offset.y.toFloat()
@@ -334,10 +347,11 @@ private fun SelectionRow(
     onSelectMissing: () -> Unit,
     onOpenRange: () -> Unit,
     onClear: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     // Wraps instead of scrolling sideways, so large text never hides an action past the edge.
     FlowRow(
-        Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 4.dp),
+        modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
         itemVerticalAlignment = Alignment.CenterVertically,
     ) {
@@ -351,7 +365,7 @@ private fun SelectionRow(
                 IconButton(onClear) {
                     Icon(
                         Icons.Default.Close,
-                        contentDescription = "Kosongkan pilihan",
+                        contentDescription = "Batal memilih",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(18.dp),
                     )
@@ -359,7 +373,7 @@ private fun SelectionRow(
             }
         }
         FlowRow {
-            ShortcutButton("$NEXT_COUNT berikutnya", canSelectMore, onSelectNext)
+            ShortcutButton("$NEXT_COUNT berikutnya", canSelectMore && !allSelected, onSelectNext)
             ShortcutButton("Rentang", canSelectMore, onOpenRange)
             ShortcutButton("Semua", canSelectMore && !allSelected, onSelectMissing)
         }
@@ -456,19 +470,14 @@ private fun EpisodeTile(
 @Composable
 private fun EpisodeDownloadBar(
     saveToGallery: Boolean,
-    privateHint: String,
+    /** Null when it is shown elsewhere. */
+    privateHint: String?,
     onSaveToGalleryChange: (Boolean) -> Unit,
     selectedCount: Int,
     onDownload: () -> Unit,
 ) {
     BottomActions {
-        if (!saveToGallery) {
-            Text(
-                privateHint,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        if (!saveToGallery && privateHint != null) PrivateHint(privateHint)
         Row(
             Modifier.height(IntrinsicSize.Min),
             verticalAlignment = Alignment.CenterVertically,
@@ -484,6 +493,10 @@ private fun EpisodeDownloadBar(
         }
     }
 }
+
+@Composable
+private fun PrivateHint(text: String, modifier: Modifier = Modifier) =
+    Text(text, modifier, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
 @Composable
 private fun GalleryToggle(checked: Boolean, onCheckedChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
@@ -519,6 +532,8 @@ private fun GalleryToggle(checked: Boolean, onCheckedChange: (Boolean) -> Unit, 
 
 private val GridSidePadding = 14.dp
 private const val HINT = "hint"
+private const val CONTROLS = "controls"
+private const val COMPACT_HEIGHT_DP = 480
 private const val NEXT_COUNT = 6
 private const val NO_BREAK_SPACE = '\u00A0'
 

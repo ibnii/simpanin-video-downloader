@@ -25,9 +25,14 @@ data class WatchHistory(
     private val dramas: Map<String, DramaWatch> = emptyMap(),
     /** By title only, from before every episode was remembered. Used until the drama is opened again. */
     private val older: Map<String, DramaWatch> = emptyMap(),
+    /** When each drama was last opened, by [dramaKey]. */
+    private val openedAt: Map<String, Long> = emptyMap(),
 ) {
     fun of(platform: Platform, folder: String): DramaWatch =
         dramas[dramaKey(platform, folder)] ?: older[folder] ?: DramaWatch()
+
+    /** 0 for a drama last watched before this was remembered. */
+    fun openedAt(platform: Platform, folder: String): Long = openedAt[dramaKey(platform, folder)] ?: 0L
 }
 
 /** Remembers how far the user watched. */
@@ -40,12 +45,16 @@ interface PlaybackStore {
     /** Whether to show the subtitles of videos that have them. */
     val subtitlesOn: Flow<Boolean>
 
+    /** Whether the user has seen how the video player is controlled. */
+    val guideSeen: Flow<Boolean>
+
     /** Where to continue the download [id], or 0. */
     suspend fun position(id: Long): Long
     suspend fun setPosition(id: Long, positionMs: Long, durationMs: Long)
     suspend fun setLastEpisode(platform: Platform, folder: String, number: Int)
     suspend fun addWatched(platform: Platform, folder: String, number: Int)
     suspend fun setSubtitlesOn(on: Boolean)
+    suspend fun setGuideSeen()
 
     /** How loud the download [id] is in LUFS, or null if it was never measured. */
     suspend fun loudness(id: Long): Float?

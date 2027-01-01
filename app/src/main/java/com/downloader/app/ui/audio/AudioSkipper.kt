@@ -16,6 +16,10 @@ internal class AudioSkipper(
     private val unplayable: MutableStateFlow<Set<String>>,
     /** The item with the address its file has now, or null if that did not change. */
     private val moved: (MediaItem) -> MediaItem? = { null },
+    /** Where an item continues. Going to its start first could make that be remembered instead. */
+    private val resumeAt: (MediaItem) -> Long = { 0 },
+    /** Asked once when an item ends by an error. True if nothing may play after it. */
+    private val stopsHere: () -> Boolean = { false },
     private val tell: (String) -> Unit,
 ) : Player.Listener {
     override fun onPlayerError(error: PlaybackException) {
@@ -34,10 +38,10 @@ internal class AudioSkipper(
         val next = nextPlayable(index, player.mediaItemCount, ::following) {
             player.getMediaItemAt(it).mediaId in unplayable.value
         }
-        if (next == null) {
-            player.pause()
-        } else {
-            player.seekTo(next, 0)
+        // Before the next item is loaded, or it would be heard.
+        if (stopsHere() || next == null) player.pause()
+        if (next != null) {
+            player.seekTo(next, resumeAt(player.getMediaItemAt(next)))
             player.prepare()
         }
         if (isItsOwn) {

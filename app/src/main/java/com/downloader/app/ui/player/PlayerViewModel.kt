@@ -3,6 +3,7 @@ package com.downloader.app.ui.player
 import android.content.Context
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import android.os.SystemClock
 import android.provider.OpenableColumns
 import androidx.annotation.OptIn
 import androidx.core.net.toUri
@@ -31,6 +32,7 @@ import com.downloader.app.core.ParsedLink
 import com.downloader.app.core.Platform
 import com.downloader.app.core.ResolvedMedia
 import com.downloader.app.core.SubtitleStyle
+import com.downloader.app.core.WaitReason
 import com.downloader.app.core.WatchProgress
 import com.downloader.app.core.hasEpisodes
 import com.downloader.app.ui.common.message
@@ -96,6 +98,8 @@ data class Playback(
     /** False until the first picture is on the screen. */
     val hasPicture: Boolean = false,
     val ended: Boolean = false,
+    /** The sleep timer ended together with this episode, so the next one does not open by itself. */
+    val staysHere: Boolean = false,
     val failure: PlayFailure? = null,
     /** Width over height. */
     val aspect: Float? = null,
@@ -204,6 +208,15 @@ class PlayerViewModel(
     val subtitleStyle: StateFlow<SubtitleStyle?> = container.settings.settings.map { it.subtitleStyle }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
+    /** Why queued episodes are not downloading yet. */
+    val networkWait: StateFlow<WaitReason> = container.networkWait
+
+    private val _sleepTimer = MutableStateFlow<SleepTimer?>(null)
+    val sleepTimer: StateFlow<SleepTimer?> = _sleepTimer.asStateFlow()
+
+    private val _guide = MutableStateFlow(GuideState.UNKNOWN)
+    val guide: StateFlow<GuideState> = _guide.asStateFlow()
+
     private val _messages = Channel<String>(Channel.BUFFERED)
     val messages = _messages.receiveAsFlow()
 
@@ -222,6 +235,9 @@ class PlayerViewModel(
     /** Runs until the open episode has been open long enough to download ahead of it. */
     private var settling: Job? = null
     private var resumeOnStart = false
+
+    /** Whether the video was playing when the guide opened. */
+    private var resumeAfterGuide = false
     private var isStarted = false
     private var hadHeadset = false
 
@@ -244,6 +260,10 @@ class PlayerViewModel(
         player.trackSelectionParameters =
             player.trackSelectionParameters.buildUpon().setPreferredTextLanguage(SUBTITLE_LANGUAGE).build()
         viewModelScope.launch { container.playback.subtitlesOn.collect(::showSubtitles) }
+        viewModelScope.launch {
+            val answer = if (container.playback.guideSeen.first()) GuideState.SEEN else GuideState.NEW
+            _guide.compareAndSet(GuideState.UNKNOWN, answer)
+        }
         viewModelScope.launch {
             when (source) {
                 is VideoSource.Download -> open(source.uri)
@@ -397,6 +417,7 @@ class PlayerViewModel(
     }
 
     private fun leave() {
+        interruptGuide()
         loading?.cancel()
         player.isScrubbingModeEnabled = false
         savePosition()
@@ -432,6 +453,7 @@ class PlayerViewModel(
     private suspend fun followPosition() {
         var ticks = 0
         while (true) {
+            sleepWhenDue()
             if (player.isPlaying) {
                 updatePosition()
                 if (++ticks % SAVE_EVERY_TICKS == 0) savePosition()
@@ -451,6 +473,10 @@ class PlayerViewModel(
 
     private fun resume() {
         if (current == null) return
+        // A key or the button of an earphone answers the guide as well.
+        resumeAfterGuide = false
+        closeGuide()
+        saved.remove<Boolean>(SAVED_PAUSED)
         if (_playback.value.failed) return retry()
         if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
         // During a phone call this asks for the audio focus again.
@@ -465,6 +491,50 @@ class PlayerViewModel(
         player.stop()
         player.prepare()
         player.play()
+    }
+
+    fun setSleepTimer(timer: SleepTimer?) {
+        _sleepTimer.value = timer
+    }
+
+    private fun sleepWhenDue() {
+        val timer = _sleepTimer.value as? SleepTimer.InMinutes ?: return
+        if (!timer.isDue(SystemClock.elapsedRealtime())) return
+        _sleepTimer.value = null
+        resumeOnStart = false
+        resumeAfterGuide = false
+        player.pause()
+        // Here it is the next episode that would begin by itself, or this one after a restart of the app.
+        if (current == null || !isStarted || player.playbackState == Player.STATE_ENDED) saved[SAVED_PAUSED] = true
+    }
+
+    /** Holds the video until the guide is closed. */
+    fun openGuide() {
+        if (current == null || _playback.value.failed || _guide.value == GuideState.OPEN) return
+        _guide.value = GuideState.OPEN
+        resumeAfterGuide = player.playWhenReady || resumeOnStart
+        resumeOnStart = false
+        player.pause()
+    }
+
+    fun closeGuide() {
+        if (_guide.value != GuideState.OPEN) return
+        _guide.value = GuideState.SEEN
+        container.scope.launch { container.playback.setGuideSeen() }
+        if (resumeAfterGuide) {
+            if (isStarted) player.play() else resumeOnStart = true
+        }
+        resumeAfterGuide = false
+    }
+
+    /** Without a video there is nothing to explain. The guide comes back with the next one. */
+    private fun interruptGuide() {
+        if (_guide.compareAndSet(GuideState.OPEN, GuideState.NEW)) resumeAfterGuide = false
+    }
+
+    private fun fail(failure: PlayFailure) {
+        interruptGuide()
+        _playback.update { it.copy(failure = failure) }
     }
 
     fun onKey() {
@@ -541,6 +611,8 @@ class PlayerViewModel(
     }
 
     fun onStart() {
+        // First, because the timer may have ended while the app was left.
+        sleepWhenDue()
         isStarted = true
         // The open video is still here, so the note for a restart of the app would pause the next one instead.
         if (current != null) saved.remove<Boolean>(SAVED_PAUSED)
@@ -562,7 +634,8 @@ class PlayerViewModel(
         resumeOnStart = player.playWhenReady && player.playbackState != Player.STATE_ENDED
         player.pause()
         savePosition()
-        saved[SAVED_PAUSED] = current != null && !resumeOnStart
+        // A video held by the guide was not paused by the user.
+        saved[SAVED_PAUSED] = current != null && !resumeOnStart && !resumeAfterGuide
         // While still loading, the position saved before remains the right one.
         if (current?.id == OUTSIDE_ID && player.currentMediaItem != null) {
             saved[SAVED_POSITION] = if (player.playbackState == Player.STATE_ENDED) 0L else player.currentPosition
@@ -716,7 +789,9 @@ class PlayerViewModel(
     override fun onPlaybackStateChanged(playbackState: Int) {
         val ended = playbackState == Player.STATE_ENDED && player.currentMediaItem != null
         if (playbackState == Player.STATE_READY || ended) updatePosition()
-        _playback.update { it.copy(ended = ended) }
+        val staysHere = ended && _sleepTimer.value == SleepTimer.AfterEpisode
+        if (staysHere) _sleepTimer.value = null
+        _playback.update { it.copy(ended = ended, staysHere = staysHere) }
         if (ended) savePosition()
     }
 
@@ -740,7 +815,7 @@ class PlayerViewModel(
         if (tracks.containsType(C.TRACK_TYPE_VIDEO) && !tracks.isTypeSupported(C.TRACK_TYPE_VIDEO, true)) {
             // It would play the sound alone.
             player.pause()
-            _playback.update { it.copy(failure = PlayFailure.FORMAT) }
+            fail(PlayFailure.FORMAT)
         }
     }
 
@@ -766,7 +841,7 @@ class PlayerViewModel(
             when {
                 // Moved to another folder while it was open.
                 !isGone && media != null && media.uri != clip.uri -> play(clip.copy(uri = media.uri, mimeType = media.mimeType), _playback.value.wantsToPlay)
-                !isGone -> _playback.update { it.copy(failure = playFailure(error.errorCode)) }
+                !isGone -> fail(playFailure(error.errorCode))
                 _screen.value is PlayerScreen.Video -> showMissing()
                 else -> Unit // The page of a drama now offers the download again.
             }

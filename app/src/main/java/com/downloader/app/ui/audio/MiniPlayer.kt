@@ -70,12 +70,13 @@ fun MiniPlayer(modifier: Modifier = Modifier) {
                     Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
                         Text(track.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
-                            track.platform, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.7f),
+                            track.platform, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.8f),
                             maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
                     }
                     IconButton(AudioService::togglePlay) { PlayIcon(track.isPlaying, Modifier.size(30.dp)) }
-                    IconButton(AudioService::close) { Icon(Icons.Default.Close, contentDescription = "Tutup pemutar audio") }
+                    // Apart from the other one, because closing by mistake cannot be undone.
+                    IconButton(AudioService::close, Modifier.padding(start = 12.dp)) { Icon(Icons.Default.Close, contentDescription = "Tutup pemutar audio") }
                 }
                 Box(Modifier.fillMaxWidth().height(2.dp).background(Color.White.copy(alpha = 0.2f))) {
                     Box(Modifier.fillMaxWidth(progress).height(2.dp).background(Color.White))

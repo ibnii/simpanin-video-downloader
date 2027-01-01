@@ -80,9 +80,20 @@ class MoveAllTest {
         }
         viewModel.moveAll(listOf(1, 2, 3), toGallery = true)
 
+        assertEquals(
+            DownloadsEvent.Moved(listOf(3), toGallery = true, failed = 2, error = DownloadError.STORAGE_FULL),
+            viewModel.events.first(),
+        )
+        assertEquals(listOf(3L), moved)
+    }
+
+    @Test
+    fun `when nothing could be moved only the failure is reported`() = runTest {
+        val viewModel = viewModel { _, _ -> throw DownloadException(DownloadError.STORAGE_FULL, "full") }
+        viewModel.moveAll(listOf(1, 2), toGallery = false)
+
         val message = viewModel.events.first() as DownloadsEvent.Message
         assertEquals(true, message.text.startsWith("2 file gagal dipindahkan."))
-        assertEquals(listOf(3L), moved)
     }
 
     @Test

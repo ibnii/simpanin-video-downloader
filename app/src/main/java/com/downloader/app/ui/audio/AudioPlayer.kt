@@ -1,5 +1,6 @@
 package com.downloader.app.ui.audio
 
+import android.os.SystemClock
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -25,6 +26,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -40,6 +42,7 @@ import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SliderState
@@ -47,9 +50,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -66,26 +71,34 @@ import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.media3.common.Player
 import coil3.compose.AsyncImage
 import com.downloader.app.R
 import com.downloader.app.ui.common.SpeedMenu
+import com.downloader.app.ui.common.TitledSheet
 import com.downloader.app.ui.common.speedLabel
 import com.downloader.app.ui.common.formatDuration
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 
-private val Faded = Color.White.copy(alpha = 0.7f)
+private val Faded = Color.White.copy(alpha = 0.8f)
 private val Chip = Color.White.copy(alpha = 0.12f)
 private val Dark = Color(0xFF0B0B0D)
 
@@ -120,7 +133,7 @@ internal fun AudioPlayer(
                     Column(modifier.padding(horizontal = 24.dp)) {
                         Title(state.track, maxLines = if (isWide) 1 else 2)
                         Actions(state.speed, viewModel::setSpeed, onShare, onOpenInOtherApp, onOpenQueue = { showQueue = true }.takeIf { isWide })
-                        SeekBar(state.track.id, viewModel.time, viewModel::seekTo)
+                        SeekBar(state.track.id, viewModel.time, viewModel::seekTo, viewModel::skip)
                         Controls(state, viewModel)
                     }
                 }
@@ -228,8 +241,63 @@ private fun Actions(
             Pill("Kecepatan ${speedLabel(speed)}") { isChoosingSpeed = true }
             SpeedMenu(isChoosingSpeed, speed, onSpeed, onDismiss = { isChoosingSpeed = false })
         }
+        SleepPill()
         Pill("Bagikan", rememberVectorPainter(Icons.Default.Share), onClick = onShare)
         Pill("Buka di aplikasi lain", onClick = onOpenInOtherApp)
+    }
+}
+
+@Composable
+private fun SleepPill() {
+    val sleep by AudioService.sleeping.collectAsStateWithLifecycle()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var now by remember(sleep) { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(sleep, lifecycle) {
+        if (sleep !is Sleep.At) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                now = SystemClock.elapsedRealtime()
+                delay(500)
+            }
+        }
+    }
+    var isChoosing by rememberSaveable { mutableStateOf(false) }
+    Pill(sleepLabel(sleep, now), painterResource(R.drawable.ic_timer)) { isChoosing = true }
+    if (isChoosing) SleepSheet(sleep, AudioService::setSleep) { isChoosing = false }
+}
+
+@Composable
+private fun SleepSheet(sleep: Sleep?, onSelect: (Sleep?) -> Unit, onDismiss: () -> Unit) {
+    TitledSheet("Timer tidur", onDismiss) { close ->
+        @Composable
+        fun Choice(label: String, isSelected: Boolean, choose: () -> Sleep?) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 56.dp)
+                    .selectable(
+                        selected = isSelected,
+                        role = Role.RadioButton,
+                        onClick = {
+                            onSelect(choose())
+                            close()
+                        },
+                    )
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                RadioButton(selected = isSelected, onClick = null)
+                Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+            }
+        }
+        Column(Modifier.selectableGroup()) {
+            Choice("Mati", sleep == null) { null }
+            SLEEP_MINUTES.forEach { minutes ->
+                Choice("$minutes menit", (sleep as? Sleep.At)?.minutes == minutes) { sleepIn(minutes) }
+            }
+            Choice("Setelah audio ini", sleep == Sleep.AfterTrack) { Sleep.AfterTrack }
+        }
     }
 }
 
@@ -253,7 +321,7 @@ private fun Pill(text: String, icon: Painter? = null, onClick: () -> Unit) {
 /** Jumps only when the finger lifts: the sound of every place in between would be noise. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SeekBar(trackId: String, time: StateFlow<AudioTime>, onSeek: (Long) -> Unit) {
+private fun SeekBar(trackId: String, time: StateFlow<AudioTime>, onSeek: (Long) -> Unit, onSkip: (forward: Boolean) -> Unit) {
     val now by time.collectAsStateWithLifecycle()
     var dragged by remember(trackId) { mutableStateOf<Float?>(null) }
     val duration = now.durationMs
@@ -273,6 +341,12 @@ private fun SeekBar(trackId: String, time: StateFlow<AudioTime>, onSeek: (Long) 
             modifier = Modifier.semantics {
                 contentDescription = "Posisi audio"
                 stateDescription = "${clock(position)} dari ${clock(duration)}"
+                if (duration > 0) {
+                    customActions = listOf(
+                        CustomAccessibilityAction(SKIP_BACK) { onSkip(false); true },
+                        CustomAccessibilityAction(SKIP_FORWARD) { onSkip(true); true },
+                    )
+                }
             },
             enabled = duration > 0,
             onValueChangeFinished = {
@@ -289,12 +363,23 @@ private fun SeekBar(trackId: String, time: StateFlow<AudioTime>, onSeek: (Long) 
                 )
             },
         )
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(clock(position), style = MaterialTheme.typography.bodySmall, color = Faded)
-            Text(clock(duration), style = MaterialTheme.typography.bodySmall, color = Faded)
+        // Beside the times, because the row of buttons below is full on a narrow phone.
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
+            Text(clock(position), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = Faded, maxLines = 1)
+            if (duration >= LONG_AUDIO_MS) {
+                IconButton({ onSkip(false) }) { Icon(painterResource(R.drawable.ic_back_10), SKIP_BACK, Modifier.size(28.dp)) }
+                IconButton({ onSkip(true) }) { Icon(painterResource(R.drawable.ic_forward_10), SKIP_FORWARD, Modifier.size(28.dp)) }
+            }
+            Text(
+                clock(duration), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = Faded,
+                textAlign = TextAlign.End, maxLines = 1,
+            )
         }
     }
 }
+
+private const val SKIP_BACK = "Mundur 10 detik"
+private const val SKIP_FORWARD = "Maju 10 detik"
 
 private fun clock(ms: Long) = formatDuration((ms / 1_000).toInt())
 
@@ -373,10 +458,9 @@ private fun UpNext(state: AudioScreen.Ready, onClick: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Icon(painterResource(R.drawable.ic_audio_queue), contentDescription = null)
-        // With shuffle on, the next one in the list is not the next one to play.
-        val next = state.queue.getOrNull(state.index + 1)?.title?.takeIf { !state.isShuffled && state.repeatMode != Player.REPEAT_MODE_ONE }
+        val next = state.upNext?.title
         Column(Modifier.weight(1f)) {
-            Text("Berikutnya", style = MaterialTheme.typography.labelLarge)
+            Text(if (next != null) "Berikutnya" else "Antrean", style = MaterialTheme.typography.labelLarge)
             if (next != null) {
                 Text(next, style = MaterialTheme.typography.bodySmall, color = Faded, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }

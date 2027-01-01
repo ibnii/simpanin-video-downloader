@@ -16,8 +16,12 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+
+/** A change that was just made, and how to take it back. */
+class UndoableMessage(val text: String, val undo: () -> Unit)
 
 data class SettingsUiState(
     /** Null until the saved settings are read, so the defaults never show in their place. */
@@ -26,6 +30,11 @@ data class SettingsUiState(
     val engineVersion: String? = null,
     val isUpdatingEngine: Boolean = false,
     val pendingMessage: String? = null,
+    val pendingUndo: UndoableMessage? = null,
+    /** Shown in the panel about the gallery, which stays open over every other message. */
+    val isGalleryUnsaved: Boolean = false,
+    /** Brought back by an undo, until the page about subtitles shows it. That page otherwise keeps its own copy. */
+    val restoredSubtitles: SubtitleStyle? = null,
 )
 
 class SettingsViewModel(
@@ -49,15 +58,27 @@ class SettingsViewModel(
         }
     }
 
-    fun setSaveToGallery(platform: Platform, enabled: Boolean) = save { settingsRepository.setSaveToGallery(platform, enabled) }
+    fun setSaveToGallery(platform: Platform, enabled: Boolean) {
+        onGalleryOpened()
+        save(onFailure = { _state.update { it.copy(isGalleryUnsaved = true) } }) { settingsRepository.setSaveToGallery(platform, enabled) }
+    }
+
+    fun onGalleryOpened() {
+        _state.update { it.copy(isGalleryUnsaved = false) }
+    }
 
     fun setAskQuality(enabled: Boolean) = save { settingsRepository.setAskQuality(enabled) }
 
     fun setPreferredHeight(platform: Platform, height: Int) = save { settingsRepository.setPreferredHeight(setOf(platform), height) }
 
     fun setPreferredHeightEverywhere(height: Int) = save {
-        settingsRepository.setPreferredHeight(Platform.entries.filterTo(mutableSetOf()) { it.hasQuality }, height)
-        _state.update { it.copy(pendingMessage = "Semua platform sekarang ${height}p") }
+        val platforms = Platform.entries.filter { it.hasQuality }
+        val before = settingsRepository.settings.first().let { settings -> platforms.groupBy(settings::preferredHeight) }
+        settingsRepository.setPreferredHeight(platforms.toSet(), height)
+        val undo: () -> Unit = {
+            save { before.forEach { (old, those) -> settingsRepository.setPreferredHeight(those.toSet(), old) } }
+        }
+        _state.update { it.copy(pendingUndo = UndoableMessage("Semua platform sekarang ${height}p", undo)) }
     }
 
     fun setWifiOnly(enabled: Boolean) = save {
@@ -71,14 +92,26 @@ class SettingsViewModel(
 
     fun setSubtitleStyle(style: SubtitleStyle) = save { settingsRepository.setSubtitleStyle(style) }
 
+    fun restoreSubtitleStyle(style: SubtitleStyle) {
+        _state.update { it.copy(restoredSubtitles = style) }
+        setSubtitleStyle(style)
+    }
+
+    fun onRestoredSubtitlesShown() {
+        _state.update { it.copy(restoredSubtitles = null) }
+    }
+
     fun setEpisodesAhead(count: Int) = save { settingsRepository.setEpisodesAhead(count) }
 
-    private fun save(change: suspend () -> Unit) {
+    private fun save(
+        onFailure: () -> Unit = { _state.update { it.copy(pendingMessage = SAVE_FAILED) } },
+        change: suspend () -> Unit,
+    ) {
         viewModelScope.launch {
             try {
                 change()
             } catch (_: IOException) {
-                _state.update { it.copy(pendingMessage = SAVE_FAILED) }
+                onFailure()
             }
         }
     }
@@ -100,6 +133,10 @@ class SettingsViewModel(
 
     fun onMessageConsumed() {
         _state.update { it.copy(pendingMessage = null) }
+    }
+
+    fun onUndoConsumed() {
+        _state.update { it.copy(pendingUndo = null) }
     }
 
     private companion object {

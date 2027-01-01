@@ -28,19 +28,23 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.downloader.app.AppContainer
 import com.downloader.app.core.AppSettings
+import com.downloader.app.core.DownloadStatus
 import com.downloader.app.core.Platform
 import com.downloader.app.core.ResolvedMedia
+import com.downloader.app.core.StoredMedia
 import com.downloader.app.core.isIn
 import com.downloader.app.download.LinkState
+import com.downloader.app.ui.collection.CollectionEntry
+import com.downloader.app.ui.common.LocalMessages
 import com.downloader.app.ui.common.deleteFailedMessage
 import com.downloader.app.ui.downloads.DownloadListItem
+import com.downloader.app.ui.downloads.rememberDownloadsViewModel
 import com.downloader.app.ui.episodes.EpisodePicker
 import com.downloader.app.ui.episodes.EpisodeProgress
 import com.downloader.app.ui.episodes.LanguageDialog
 import com.downloader.app.ui.episodes.episodeProgress
 import com.downloader.app.ui.folder.privateFilesHint
 import com.downloader.app.ui.playlist.PlaylistPicker
-import com.downloader.app.ui.playlist.PlaylistProgress
 import com.downloader.app.ui.playlist.playlistProgress
 import com.downloader.app.ui.report.ReportDialog
 import com.downloader.app.ui.report.reportSubject
@@ -51,6 +55,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun HomeScreen(
@@ -59,6 +64,7 @@ fun HomeScreen(
     onSharedTextUsed: () -> Unit,
     onOpenDownloads: () -> Unit,
     onOpenCollection: (Platform?) -> Unit,
+    onOpenDrama: (String) -> Unit,
     onFocusChange: (Boolean) -> Unit,
     showMessage: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -66,7 +72,7 @@ fun HomeScreen(
     val viewModel: HomeViewModel = viewModel(
         factory = viewModelFactory {
             initializer {
-                HomeViewModel(container.links, container.settings, enqueueDownloads = { container.manager.enqueue(it) })
+                HomeViewModel(container.links, container.settings, enqueueDownloads = { container.manager.enqueue(it) }, records = container.library::current)
             }
         },
     )
@@ -78,6 +84,9 @@ fun HomeScreen(
         container.library.records.conflate().map(::homeOverview).distinctUntilChanged().flowOn(Dispatchers.Default)
     }.collectAsStateWithLifecycle(null)
     val context = LocalContext.current
+    val messages = LocalMessages.current
+    // Opens files the way Koleksi does, including the check that they are still there.
+    val files = rememberDownloadsViewModel(container, showMessage)
     // The failed link whose report is open.
     var reported by rememberSaveable { mutableStateOf<Long?>(null) }
 
@@ -130,7 +139,7 @@ fun HomeScreen(
         is ResolvedMedia.Playlist -> {
             val progress by remember {
                 container.library.records.conflate().map(::playlistProgress).distinctUntilChanged().flowOn(Dispatchers.Default)
-            }.collectAsStateWithLifecycle(PlaylistProgress(emptySet(), emptySet()))
+            }.collectAsStateWithLifecycle(emptyMap())
             choice.suggested?.let { suggested ->
                 PlaylistPicker(
                     playlist = media,
@@ -146,21 +155,34 @@ fun HomeScreen(
                 )
             }
         }
-        is ResolvedMedia.Gallery -> GalleryPicker(
-            media = media,
-            selectedIndices = choice.selectedIndices,
-            saveToGallery = choice.saveToGallery,
-            privateHint = privateFilesHint(settings.downloadFolder),
-            isEnqueuing = state.isEnqueuing,
-            onToggleItem = viewModel::toggleItem,
-            onToggleAll = viewModel::toggleAllItems,
-            onSaveToGalleryChange = viewModel::setSaveToGallery,
-            onDownload = viewModel::enqueueItems,
-            onClose = viewModel::closeChoice,
-            modifier = modifier.statusBarsPadding(),
-        )
+        is ResolvedMedia.Gallery -> {
+            val known = rememberKnownFiles(container, media)
+            GalleryPicker(
+                media = media,
+                selectedIndices = choice.selectedIndices,
+                saveToGallery = choice.saveToGallery,
+                privateHint = privateFilesHint(settings.downloadFolder),
+                isEnqueuing = state.isEnqueuing,
+                known = known,
+                onOpenKnown = {
+                    val saved = known.mapNotNull { it.media }
+                    // With parts left to download, the picker is still here when the user comes back.
+                    if (media.items.all { item -> known.any { it.media != null && it.selector == item.selector } }) {
+                        viewModel.closeChoice()
+                        container.removeLinkIfHere(choice.linkId, saved)
+                    }
+                    if (saved.size == 1) files.openMedia(saved.single()) else onOpenCollection(media.platform)
+                },
+                onToggleItem = viewModel::toggleItem,
+                onToggleAll = viewModel::toggleAllItems,
+                onSaveToGalleryChange = viewModel::setSaveToGallery,
+                onDownload = viewModel::enqueueItems,
+                onClose = viewModel::closeChoice,
+                modifier = modifier.statusBarsPadding(),
+            )
+        }
         is ResolvedMedia.Single, null -> {
-            val actions = remember(viewModel, container, context, onOpenDownloads, onOpenCollection, showMessage) {
+            val actions = remember(viewModel, files, container, context, messages, onOpenDownloads, onOpenCollection, onOpenDrama, showMessage) {
                 val launch = { block: suspend () -> Unit -> container.scope.launch { block() }; Unit }
                 HomeActions(
                     onPaste = { viewModel.paste(readClipboardText(context)) },
@@ -172,7 +194,15 @@ fun HomeScreen(
                     onRemoveLink = container.links::remove,
                     onReport = { reported = it },
                     onChangeQuality = viewModel::openQuality,
-                    onCancel = { launch { container.manager.cancel(listOf(it)) } },
+                    onCancel = { id ->
+                        launch {
+                            container.manager.cancel(listOf(id))
+                            // It can have finished just before, and then nothing was canceled.
+                            if (container.downloads.get(id)?.status == DownloadStatus.CANCELED) {
+                                messages?.show("Unduhan dibatalkan", "Unduh lagi") { launch { container.manager.retry(listOf(id)) } }
+                            }
+                        }
+                    },
                     onRetry = { launch { container.manager.retry(it) } },
                     onDelete = { id ->
                         launch {
@@ -187,6 +217,12 @@ fun HomeScreen(
                     },
                     onOpenDownloads = onOpenDownloads,
                     onOpenCollection = onOpenCollection,
+                    onOpenEntry = { entry ->
+                        when (entry) {
+                            is CollectionEntry.Drama -> onOpenDrama(entry.key)
+                            is CollectionEntry.File -> entry.record.media?.let(files::openMedia)
+                        }
+                    },
                 )
             }
             HomeContent(
@@ -201,7 +237,17 @@ fun HomeScreen(
     }
 
     if (choice?.media is ResolvedMedia.Single && choice.suggested != null) {
-        DownloadSheet(choice.media, choice.suggested, freeBytes(container), viewModel::downloadVideo, viewModel::closeChoice)
+        DownloadSheet(
+            choice.media, choice.suggested, freeBytes(container), rememberKnownFiles(container, choice.media),
+            onDownload = viewModel::downloadVideo,
+            onOpen = { file ->
+                viewModel.closeChoice()
+                // Having only the audio, the user may still come back for the video.
+                if (file.meta.kind == choice.suggested.kind) container.removeLinkIfHere(choice.linkId, listOf(file))
+                files.openMedia(file)
+            },
+            onDismiss = viewModel::closeChoice,
+        )
     }
     val failed = pending.firstOrNull { it.id == reported }
     val failure = failed?.state as? LinkState.Failed
@@ -222,6 +268,25 @@ fun HomeScreen(
         }
     }
 }
+
+/** A link whose [files] the user has asks for nothing anymore. It stays when one of them turns out to be gone. */
+private fun AppContainer.removeLinkIfHere(linkId: Long, files: List<StoredMedia>) {
+    scope.launch {
+        val areHere = try {
+            withContext(Dispatchers.IO) { files.all { storage.exists(it) } }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            false
+        }
+        if (areHere) links.remove(linkId)
+    }
+}
+
+@Composable
+private fun rememberKnownFiles(container: AppContainer, media: ResolvedMedia): List<KnownFile> = remember(container, media) {
+    container.library.records.conflate().map { knownFiles(it, media) }.distinctUntilChanged().flowOn(Dispatchers.Default)
+}.collectAsStateWithLifecycle(emptyList()).value
 
 /** Null until it is known. */
 @Composable

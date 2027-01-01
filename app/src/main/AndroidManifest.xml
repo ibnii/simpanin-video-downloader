@@ -88,6 +88,10 @@
             </intent-filter>
         </service>
 
+        <receiver
+            android:name=".download.CancelReceiver"
+            android:exported="false" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.files"

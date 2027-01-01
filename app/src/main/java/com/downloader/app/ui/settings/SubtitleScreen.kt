@@ -41,6 +41,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -80,6 +81,7 @@ import com.downloader.app.ui.common.BackTitle
 import com.downloader.app.ui.common.ChoiceChip
 import com.downloader.app.ui.common.DownloaderTheme
 import com.downloader.app.ui.common.LocalBottomBarSpace
+import com.downloader.app.ui.common.LocalMessages
 import com.downloader.app.ui.player.SubtitleText
 import com.downloader.app.ui.player.family
 import kotlin.math.roundToInt
@@ -87,13 +89,24 @@ import kotlin.math.roundToInt
 @Composable
 internal fun SubtitleScreen(
     saved: SubtitleStyle,
+    restored: SubtitleStyle?,
     onChange: (SubtitleStyle) -> Unit,
+    onRestore: (SubtitleStyle) -> Unit,
+    onRestoredShown: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     BackHandler(onBack = onBack)
     // Follows the finger right away; a slider is only saved when it is let go.
     var style by remember { mutableStateOf(saved) }
+    // The undo may come from an earlier visit to this page. [saved] itself is not followed, because it lags behind the finger.
+    LaunchedEffect(restored) {
+        if (restored != null) {
+            style = restored
+            onRestoredShown()
+        }
+    }
+    val messages = LocalMessages.current
     val change = { next: SubtitleStyle ->
         style = next
         onChange(next)
@@ -108,8 +121,15 @@ internal fun SubtitleScreen(
         )
     }
     Column(modifier.fillMaxSize()) {
-        BackTitle("Subtitle", onBack) {
-            TextButton({ change(SubtitleStyle()) }, enabled = style != SubtitleStyle()) { Text("Kembalikan") }
+        BackTitle("Tampilan subtitle", onBack) {
+            TextButton(
+                onClick = {
+                    val before = style
+                    change(SubtitleStyle())
+                    messages?.show("Tampilan subtitle kembali ke setelan awal", "Urungkan") { onRestore(before) }
+                },
+                enabled = style != SubtitleStyle(),
+            ) { Text("Setelan awal") }
         }
         BoxWithConstraints(Modifier.weight(1f)) {
             val height = maxHeight
@@ -475,7 +495,7 @@ private val SubtitleFont.label: String
 
 @Composable
 private fun PreviewSubtitles(mode: ThemeMode) =
-    DownloaderTheme(mode) { Surface { SubtitleScreen(SubtitleStyle(), {}, {}) } }
+    DownloaderTheme(mode) { Surface { SubtitleScreen(SubtitleStyle(), null, {}, {}, {}, {}) } }
 
 @Preview(widthDp = 360, heightDp = 720)
 @Preview(widthDp = 720, heightDp = 360)

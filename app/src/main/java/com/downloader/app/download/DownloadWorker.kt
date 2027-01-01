@@ -4,9 +4,7 @@ import android.app.ForegroundServiceStartNotAllowedException
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.Context
-import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.util.Log
@@ -21,7 +19,6 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.downloader.app.DownloaderApp
-import com.downloader.app.MainActivity
 import com.downloader.app.R
 import com.downloader.app.core.DownloadRepository
 import com.downloader.app.core.DownloadStatus
@@ -39,23 +36,28 @@ import kotlinx.coroutines.sync.withLock
 
 class DownloadWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
     private val notifications = context.getSystemService(NotificationManager::class.java)
-    private val notificationId = if (inputData.getBoolean(KEY_LOCAL, false)) 2 else 1
+    private val isLocal = inputData.getBoolean(KEY_LOCAL, false)
+    private val notificationId = Notices.progressId(isLocal)
 
     override suspend fun doWork(): Result {
         val container = (applicationContext as DownloaderApp).container
         container.ready.join()
         showForeground()
-        val local = inputData.getBoolean(KEY_LOCAL, false)
-        val platforms = if (local) LOCAL_PLATFORMS else Platform.entries.toSet() - LOCAL_PLATFORMS
+        val platforms = platforms(isLocal)
 
         // A replaced worker may still be stopping, and must not remove the notification of this one.
         notificationLocks.getOrPut(notificationId) { Mutex() }.withLock {
             try {
+                // Also those that were already waiting when the app started.
+                container.round.add(
+                    container.downloads.getAll().filter { it.status.isActive && it.spec.platform in platforms }.map { it.id },
+                )
                 coroutineScope {
                     val updates = launch { showProgress(container.downloads, platforms) }
                     container.runner.runQueue(platforms)
                     updates.cancel()
                 }
+                container.notices.showResult(isLocal, container.round.finish(platforms, container.downloads))
             } catch (e: CancellationException) {
                 throw e
             } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
@@ -99,17 +101,13 @@ class DownloadWorker(context: Context, parameters: WorkerParameters) : Coroutine
         notifications.createNotificationChannel(
             NotificationChannel(CHANNEL, "Unduhan", NotificationManager.IMPORTANCE_LOW),
         )
-        val open = PendingIntent.getActivity(
-            applicationContext, 0,
-            MainActivity.openIntent(applicationContext),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
         return NotificationCompat.Builder(applicationContext, CHANNEL)
             .setSmallIcon(R.drawable.ic_download)
             .setContentTitle(if (remaining > 1) "Mengunduh, $remaining tersisa" else "Mengunduh")
             .setContentText(title)
             .setProgress(100, progress ?: 0, progress == null)
-            .setContentIntent(open)
+            .setContentIntent(openAppIntent(applicationContext))
+            .addAction(0, if (remaining > 1) "Batalkan semua" else "Batalkan", CancelReceiver.intent(applicationContext, isLocal))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .build()
@@ -122,6 +120,10 @@ class DownloadWorker(context: Context, parameters: WorkerParameters) : Coroutine
 
         /** Copied from this phone, so they run without a network. */
         val LOCAL_PLATFORMS = setOf(Platform.WHATSAPP)
+
+        /** What the local worker or the other one downloads. */
+        fun platforms(isLocal: Boolean): Set<Platform> =
+            if (isLocal) LOCAL_PLATFORMS else Platform.entries.toSet() - LOCAL_PLATFORMS
 
         fun start(context: Context, isLocal: Boolean, network: NetworkType, policy: ExistingWorkPolicy) {
             val request = OneTimeWorkRequestBuilder<DownloadWorker>()

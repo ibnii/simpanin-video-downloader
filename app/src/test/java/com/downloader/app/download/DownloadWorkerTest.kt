@@ -76,8 +76,16 @@ class DownloadWorkerTest {
         return null
     }
 
+    /** 4 is the result of the local worker, which shows because no screen is open here. */
+    private fun assertOnlyResult(title: String, text: String?) {
+        val extras = notifications.getNotification(4).extras
+        assertEquals(title, extras.getCharSequence(Notification.EXTRA_TITLE)?.toString())
+        assertEquals(text, extras.getCharSequence(Notification.EXTRA_TEXT)?.toString())
+        assertEquals(1, notifications.size())
+    }
+
     @Test
-    fun `a status is copied and saved, with a notification only meanwhile`() {
+    fun `a status is copied and saved, with the progress only meanwhile`() {
         var shown: Notification? = null
         val id = queueStatus("satu") {
             shown = awaitNotification()
@@ -91,7 +99,8 @@ class DownloadWorkerTest {
         val content = app.contentResolver.openInputStream(Uri.parse(saved.media!!.uri))!!.use { it.readBytes() }
         assertEquals("isi", content.decodeToString())
         assertEquals("Mengunduh", shown?.extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString())
-        assertEquals(0, notifications.size())
+        assertEquals(listOf("Batalkan"), shown?.actions?.map { it.title.toString() })
+        assertOnlyResult("Tersimpan", "Status foto")
     }
 
     @Test
@@ -105,7 +114,7 @@ class DownloadWorkerTest {
         assertEquals(DownloadError.NOT_FOUND, record(broken).error)
         assertEquals(DownloadStatus.DONE, record(next).status)
         assertTrue(runBlocking { container.storage.exists(record(next).media!!) })
-        assertEquals(0, notifications.size())
+        assertOnlyResult("1 tersimpan, 1 gagal", null)
     }
 
     @Test

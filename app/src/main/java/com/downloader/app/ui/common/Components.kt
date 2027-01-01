@@ -86,7 +86,8 @@ fun MediaThumbnail(
             tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
             modifier = Modifier.size(24.dp),
         )
-        if (shown != null && kind != MediaKind.AUDIO) {
+        // An audio file has no picture of its own, only the cover from where it was downloaded.
+        if (shown != null && (kind != MediaKind.AUDIO || shown.toString().startsWith("http"))) {
             AsyncImage(
                 model = shown,
                 contentDescription = contentDescription,

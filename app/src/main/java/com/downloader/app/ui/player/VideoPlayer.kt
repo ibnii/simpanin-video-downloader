@@ -60,6 +60,9 @@ internal class VideoActions(
     val back: () -> Unit,
     val openInOtherApp: () -> Unit,
     val setSubtitlesOn: (Boolean) -> Unit,
+    val setSleepTimer: (SleepTimer?) -> Unit,
+    val openGuide: () -> Unit,
+    val closeGuide: () -> Unit,
 )
 
 @Composable
@@ -89,10 +92,15 @@ internal fun VideoPlayer(
             back = onBack,
             openInOtherApp = onOpenInOtherApp,
             setSubtitlesOn = viewModel::setSubtitlesOn,
+            setSleepTimer = viewModel::setSleepTimer,
+            openGuide = viewModel::openGuide,
+            closeGuide = viewModel::closeGuide,
         )
     }
     val subtitleStyle by viewModel.subtitleStyle.collectAsStateWithLifecycle()
-    VideoContent(title, poster, playback, playTime, subtitleStyle, viewModel.player, actions, viewModel.keyPresses)
+    val sleepTimer by viewModel.sleepTimer.collectAsStateWithLifecycle()
+    val guide by viewModel.guide.collectAsStateWithLifecycle()
+    VideoContent(title, poster, playback, playTime, subtitleStyle, sleepTimer, guide, viewModel.player, actions, viewModel.keyPresses)
 }
 
 /**
@@ -106,6 +114,8 @@ internal fun VideoContent(
     playback: Playback,
     playTime: State<PlayTime>,
     subtitleStyle: SubtitleStyle?,
+    sleepTimer: SleepTimer?,
+    guide: GuideState,
     player: Player,
     actions: VideoActions,
     keyPresses: Flow<Unit> = emptyFlow(),
@@ -136,6 +146,14 @@ internal fun VideoContent(
         }
     }
     KeepScreenOn(isPlaying)
+
+    val menu: @Composable () -> Unit = {
+        VideoMenu(
+            playback, actions.openInOtherApp, actions.setSubtitlesOn, sleepTimer, actions.setSleepTimer, actions.openGuide,
+            isDrama = false,
+            onOpenChange = { menuOpen = it },
+        )
+    }
 
     fun onSingleTap() {
         actions.togglePlay()
@@ -195,7 +213,7 @@ internal fun VideoContent(
             onDragEnd = actions.endDrag,
             onBack = { landscape = false },
             onUse = { uses++ },
-            menu = { VideoMenu(playback, actions.openInOtherApp, actions.setSubtitlesOn, onOpenChange = { menuOpen = it }) },
+            menu = menu,
             speed = { SpeedButton(playback.speed, onOpenChange = { menuOpen = it }, actions.setSpeed) },
         )
         AnimatedVisibility((controls || playback.failed) && !isFullScreen, Modifier.fillMaxSize(), enter = fadeIn(), exit = fadeOut()) {
@@ -210,11 +228,21 @@ internal fun VideoContent(
                 onBack = { if (landscape) landscape = false else actions.back() },
                 onTurn = { landscape = !landscape },
                 onUse = { uses++ },
+                menu = menu,
                 onMenuOpenChange = { menuOpen = it },
             )
         }
         if (isSliding) SlideLabel(playTime, Modifier.align(Alignment.Center))
         if (playback.isFast) FastBadge(playback.fastSpeed, Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 12.dp))
+        GestureGuide(
+            guide,
+            canShow = playback.recordId != null && !playback.failed,
+            isDrama = false,
+            landscape = landscape,
+            fastSpeed = playback.fastSpeed,
+            onOpen = actions.openGuide,
+            onClose = actions.closeGuide,
+        )
     }
 }
 
@@ -229,6 +257,7 @@ private fun Controls(
     onBack: () -> Unit,
     onTurn: () -> Unit,
     onUse: () -> Unit,
+    menu: @Composable () -> Unit,
     onMenuOpenChange: (Boolean) -> Unit,
 ) {
     Box(Modifier.fillMaxSize()) {
@@ -236,7 +265,7 @@ private fun Controls(
             title,
             onBack,
             Modifier.background(Color.Black.copy(alpha = 0.55f)).windowInsetsPadding(WindowInsets.safeDrawing),
-        ) { VideoMenu(playback, actions.openInOtherApp, actions.setSubtitlesOn, onMenuOpenChange) }
+        ) { menu() }
         if (showPlay) {
             val label = if (playback.ended) "Putar ulang" else if (isPlaying) "Jeda" else "Putar"
             IconButton(

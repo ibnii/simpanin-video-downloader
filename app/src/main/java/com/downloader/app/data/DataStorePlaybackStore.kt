@@ -30,7 +30,10 @@ private val Context.playbackDataStore: DataStore<Preferences> by preferencesData
     corruptionHandler = startOverWhenCorrupt,
 )
 
-class DataStorePlaybackStore internal constructor(private val dataStore: DataStore<Preferences>) : PlaybackStore {
+class DataStorePlaybackStore internal constructor(
+    private val dataStore: DataStore<Preferences>,
+    private val now: () -> Long = System::currentTimeMillis,
+) : PlaybackStore {
 
     constructor(context: Context) : this(context.applicationContext.playbackDataStore)
 
@@ -50,6 +53,7 @@ class DataStorePlaybackStore internal constructor(private val dataStore: DataSto
                 val last = preferences[oldLastKey(folder)]
                 DramaWatch(last, olderWatched(last))
             },
+            openedAt = namesAfter(OPENED).associateWith { preferences[openedKey(it)] ?: 0L },
         )
     }.distinctUntilChanged()
 
@@ -62,6 +66,8 @@ class DataStorePlaybackStore internal constructor(private val dataStore: DataSto
     }.distinctUntilChanged()
 
     override val subtitlesOn: Flow<Boolean> = saved.map { it[SUBTITLES_ON] ?: true }.distinctUntilChanged()
+
+    override val guideSeen: Flow<Boolean> = saved.map { it[GUIDE_SEEN] ?: false }.distinctUntilChanged()
 
     override suspend fun position(id: Long): Long = saved.first()[positionKey(id)] ?: 0L
 
@@ -78,6 +84,7 @@ class DataStorePlaybackStore internal constructor(private val dataStore: DataSto
     override suspend fun setLastEpisode(platform: Platform, folder: String, number: Int) = write {
         it.takeOverOlder(platform, folder)
         it[lastKey(dramaKey(platform, folder))] = number
+        it[openedKey(dramaKey(platform, folder))] = now()
     }
 
     override suspend fun addWatched(platform: Platform, folder: String, number: Int) = write {
@@ -99,6 +106,8 @@ class DataStorePlaybackStore internal constructor(private val dataStore: DataSto
     private fun olderWatched(last: Int?): Set<Int> = if (last == null) emptySet() else (1 until last).toSet()
 
     override suspend fun setSubtitlesOn(on: Boolean) = write { it[SUBTITLES_ON] = on }
+
+    override suspend fun setGuideSeen() = write { it[GUIDE_SEEN] = true }
 
     override suspend fun loudness(id: Long): Float? = saved.first()[loudnessKey(id)]
 
@@ -130,6 +139,8 @@ class DataStorePlaybackStore internal constructor(private val dataStore: DataSto
 
     private fun watchedKey(drama: String) = stringSetPreferencesKey("$WATCHED$drama")
 
+    private fun openedKey(drama: String) = longPreferencesKey("$OPENED$drama")
+
     private fun oldLastKey(folder: String) = intPreferencesKey("$OLD_LAST$folder")
 
     private companion object {
@@ -139,7 +150,9 @@ class DataStorePlaybackStore internal constructor(private val dataStore: DataSto
         val PER_DOWNLOAD = listOf(POSITION, DURATION, LOUDNESS)
         const val LAST = "last:"
         const val WATCHED = "watched:"
+        const val OPENED = "opened:"
         const val OLD_LAST = "episode:"
         val SUBTITLES_ON = booleanPreferencesKey("subtitles_on")
+        val GUIDE_SEEN = booleanPreferencesKey("guide_seen")
     }
 }
