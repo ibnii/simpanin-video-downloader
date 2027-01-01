@@ -29,8 +29,8 @@ android {
         applicationId = "com.downloader.app"
         minSdk = 29
         targetSdk = 36
-        versionCode = 18
-        versionName = "1.6.8"
+        versionCode = 19
+        versionName = "1.6.9"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "FREEREELS_SIGN_KEY", "\"$freeReelsSignKey\"")
     }
