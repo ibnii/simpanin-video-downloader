@@ -6,20 +6,14 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -32,15 +26,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalAccessibilityManager
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.onClick
@@ -50,9 +43,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
 import com.downloader.app.R
 import com.downloader.app.core.SubtitleStyle
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 internal class VideoActions(
     val togglePlay: () -> Unit,
@@ -97,7 +88,7 @@ internal fun VideoPlayer(
     VideoContent(title, poster, playback, subtitleStyle, viewModel.player, actions)
 }
 
-/** Focus mode here means that the controls are hidden. Double taps beside the center skip. */
+/** Focus mode here means that the controls are hidden. Double taps beside the play button skip. */
 @Composable
 internal fun VideoContent(
     title: String,
@@ -110,11 +101,9 @@ internal fun VideoContent(
     var controls by remember { mutableStateOf(true) }
     // Counts touches on the controls, so they stay while in use.
     var uses by remember { mutableStateOf(0) }
-    var skipped by remember { mutableStateOf<TapResult.Skip?>(null) }
     var landscape by rememberSaveable { mutableStateOf(false) }
-    val taps = remember { SkipTaps() }
-    val scope = rememberCoroutineScope()
-    val pending = remember { arrayOfNulls<Job>(2) }
+    val taps = rememberDoubleTaps()
+    val buttonReach = with(LocalDensity.current) { PLAY_BUTTON_REACH.toPx() }
     val accessibility = LocalAccessibilityManager.current
     val isPlaying = playback.wantsToPlay && !playback.ended && !playback.failed
 
@@ -131,31 +120,12 @@ internal fun VideoContent(
     KeepScreenOn(isPlaying)
 
     fun onCenterTap() {
-        pending[0]?.cancel()
+        taps.cancelSingle()
         if (pausesOnTap(isFocused = !controls, isCenter = true)) {
             actions.togglePlay()
             uses++
         } else {
             controls = true
-        }
-    }
-
-    fun onSideTap(side: Side, timeMs: Long) {
-        pending[0]?.cancel()
-        when (val result = taps.tap(side, timeMs)) {
-            TapResult.Wait -> pending[0] = scope.launch {
-                delay(SkipTaps.DOUBLE_TAP_MS)
-                controls = !controls
-            }
-            is TapResult.Skip -> {
-                actions.skip(side.sign * SkipTaps.STEP_SECONDS)
-                skipped = result
-                pending[1]?.cancel()
-                pending[1] = scope.launch {
-                    delay(SkipTaps.SERIES_MS)
-                    skipped = null
-                }
-            }
         }
     }
 
@@ -166,10 +136,14 @@ internal fun VideoContent(
                 .playerGestures(
                     onTap = { tap, size ->
                         val (x, y) = tap.position
-                        when {
-                            isCenterTap(x, y, size.width, size.height) -> onCenterTap()
-                            x < size.width / 2 -> onSideTap(Side.BACK, tap.uptimeMillis)
-                            else -> onSideTap(Side.FORWARD, tap.uptimeMillis)
+                        if (isOnPlayButton(x, y, size.width, size.height, buttonReach)) {
+                            onCenterTap()
+                        } else {
+                            taps.tap(
+                                sideOf(x, size.width), tap.position, tap.uptimeMillis,
+                                onSingle = { controls = !controls },
+                                onSkip = actions.skip,
+                            )
                         }
                     },
                     onHold = actions.hold,
@@ -179,12 +153,7 @@ internal fun VideoContent(
                 .semantics {
                     contentDescription = "Video $title"
                     onClick(if (controls) "Sembunyikan kontrol" else "Tampilkan kontrol") { controls = !controls; true }
-                    customActions = Side.entries.map { side ->
-                        CustomAccessibilityAction(if (side == Side.BACK) "Mundur 5 detik" else "Maju 5 detik") {
-                            actions.skip(side.sign * SkipTaps.STEP_SECONDS)
-                            true
-                        }
-                    }
+                    customActions = skipActions(actions.skip)
                 },
         ) {
             VideoPicture(player, playback, isActive = playback.recordId != null, poster, inPager = false)
@@ -194,7 +163,7 @@ internal fun VideoContent(
             SubtitleText(subtitle, subtitleStyle, playback.aspect)
         }
         if (!landscape && !playback.failed) FullScreenButton(playback.aspect) { landscape = true }
-        skipped?.let { SkipLabel(it) }
+        SkipOverlay(taps)
         if (playback.failed) CannotPlay(actions.openInOtherApp, Modifier.align(Alignment.Center))
         AnimatedVisibility(controls || playback.failed, Modifier.fillMaxSize(), enter = fadeIn(), exit = fadeOut()) {
             Controls(
@@ -202,7 +171,7 @@ internal fun VideoContent(
                 playback = playback,
                 isPlaying = isPlaying,
                 // The labels of a swipe or a series of taps take the place of the middle button.
-                showPlay = skipped == null && !isSliding && !playback.failed,
+                showPlay = !taps.isShown && !isSliding && !playback.failed,
                 actions = actions,
                 onBack = { if (landscape) landscape = false else actions.back() },
                 onTurn = { landscape = !landscape },
@@ -211,25 +180,6 @@ internal fun VideoContent(
         }
         playback.slide?.let { SlideLabel(it, playback.durationMs, Modifier.align(Alignment.Center)) }
         if (playback.isFast) FastBadge(Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 12.dp))
-    }
-}
-
-@Composable
-private fun BoxScope.SkipLabel(skip: TapResult.Skip) {
-    Box(
-        Modifier
-            .align(if (skip.side == Side.BACK) Alignment.CenterStart else Alignment.CenterEnd)
-            .fillMaxHeight()
-            .fillMaxWidth(0.4f)
-            .background(Color.White.copy(alpha = 0.12f)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            "${if (skip.side == Side.BACK) "-" else "+"}${skip.totalSeconds} detik",
-            Modifier.background(Color.Black.copy(alpha = 0.6f), CircleShape).padding(horizontal = 14.dp, vertical = 8.dp),
-            color = Color.White,
-            style = MaterialTheme.typography.titleMedium,
-        )
     }
 }
 
@@ -255,16 +205,12 @@ private fun Controls(
             Modifier.background(Color.Black.copy(alpha = 0.55f)).windowInsetsPadding(WindowInsets.safeDrawing),
         )
         if (showPlay) {
+            val label = if (playback.ended) "Putar ulang" else if (isPlaying) "Jeda" else "Putar"
             IconButton(
                 { actions.togglePlay(); onUse() },
-                Modifier.align(Alignment.Center).size(72.dp).background(Color.Black.copy(alpha = 0.55f), CircleShape),
+                Modifier.align(Alignment.Center).size(64.dp).semantics { contentDescription = label },
             ) {
-                val modifier = Modifier.size(44.dp)
-                when {
-                    playback.ended -> Icon(Icons.Default.Refresh, contentDescription = "Putar ulang", modifier, tint = Color.White)
-                    isPlaying -> Icon(painterResource(R.drawable.ic_pause), contentDescription = "Jeda", modifier, tint = Color.White)
-                    else -> Icon(Icons.Default.PlayArrow, contentDescription = "Putar", modifier, tint = Color.White)
-                }
+                PlayButtonFace(isPlaying, isEnded = playback.ended)
             }
         }
         Row(

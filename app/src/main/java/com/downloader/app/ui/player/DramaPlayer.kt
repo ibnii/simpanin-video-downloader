@@ -23,7 +23,6 @@ import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -44,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -71,6 +71,7 @@ internal class DramaActions(
     val show: (String) -> Unit,
     val togglePlay: () -> Unit,
     val seek: (Long) -> Unit,
+    val skip: (Int) -> Unit,
     val hold: (Boolean) -> Unit,
     val slide: (Float) -> Unit,
     val endSlide: (isCancelled: Boolean) -> Unit,
@@ -97,6 +98,7 @@ internal fun DramaPlayer(
             show = viewModel::show,
             togglePlay = viewModel::togglePlay,
             seek = viewModel::seekTo,
+            skip = viewModel::skip,
             hold = viewModel::setFast,
             slide = viewModel::slide,
             endSlide = viewModel::endSlide,
@@ -222,14 +224,24 @@ private fun WatchPage(
     val label = page.number?.let { "Episode $it" } ?: page.record.spec.title
     val isPaused = playback != null && !playback.wantsToPlay
     var draggedTo by remember { mutableStateOf<Long?>(null) }
+    val taps = rememberDoubleTaps()
+    val buttonReach = with(LocalDensity.current) { PLAY_BUTTON_REACH.toPx() }
     Box(Modifier.fillMaxSize()) {
         Box(
             Modifier
                 .fillMaxSize()
                 .playerGestures(
                     onTap = { tap, size ->
-                        val isCenter = isCenterTap(tap.position.x, tap.position.y, size.width, size.height)
-                        if (pausesOnTap(isFocused, isCenter)) actions.togglePlay() else onToggleFocus()
+                        val (x, y) = tap.position
+                        val isCenter = isCenterTap(x, y, size.width, size.height)
+                        val onSingle = { if (pausesOnTap(isFocused, isCenter)) actions.togglePlay() else onToggleFocus() }
+                        val canSkip = playback != null && !playback.failed
+                        if (!canSkip || isOnPlayButton(x, y, size.width, size.height, buttonReach)) {
+                            taps.cancelSingle()
+                            onSingle()
+                        } else {
+                            taps.tap(sideOf(x, size.width), tap.position, tap.uptimeMillis, onSingle, actions.skip)
+                        }
                     },
                     onHold = actions.hold,
                     onSlide = { if (playback != null) actions.slide(it) },
@@ -240,7 +252,7 @@ private fun WatchPage(
                     onClick(if (isPaused) "Putar" else "Jeda") { actions.togglePlay(); true }
                     customActions = listOf(
                         CustomAccessibilityAction(if (isFocused) "Tampilkan kontrol" else "Sembunyikan kontrol") { onToggleFocus(); true },
-                    )
+                    ) + skipActions(actions.skip)
                 },
         ) {
             VideoPicture(player, playback ?: Playback(), isActive = playback != null, page.record.media?.uri, inPager = true)
@@ -249,13 +261,14 @@ private fun WatchPage(
             CannotPlay(actions.openInOtherApp, Modifier.align(Alignment.Center))
         } else if (playback?.slide != null) {
             SlideLabel(playback.slide, playback.durationMs, Modifier.align(Alignment.Center))
-        } else if (isPaused) {
-            Icon(
-                Icons.Default.PlayArrow,
-                contentDescription = null,
-                Modifier.align(Alignment.Center).size(88.dp),
-                tint = Color.White.copy(alpha = 0.8f),
-            )
+        }
+        AnimatedVisibility(
+            isPaused && !playback.failed && playback.slide == null && !taps.isShown,
+            Modifier.align(Alignment.Center),
+            enter = fadeIn(),
+            exit = fadeOut(),
+        ) {
+            PlayButtonFace(isPlaying = !isPaused)
         }
         val subtitle = playback?.subtitle
         if (subtitle != null && subtitleStyle != null) {
@@ -298,6 +311,7 @@ private fun WatchPage(
                 TimeLine(playback ?: Playback(), actions.seek, Modifier.padding(horizontal = 16.dp), onDrag = { draggedTo = it })
             }
         }
+        SkipOverlay(taps)
         if (onFullScreen != null && playback?.failed != true) FullScreenButton(playback?.aspect, onFullScreen)
     }
 }
