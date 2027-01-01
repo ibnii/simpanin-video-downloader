@@ -1,77 +1,161 @@
 <p align="center">
-  <img src="docs/images/icon.svg" width="96" alt="Simpanin icon">
+  <img src="docs/images/banner.png" width="100%" alt="Simpanin: videos, short dramas, and statuses, saved to your Android phone">
 </p>
 
-<h1 align="center">Simpanin</h1>
+<h1 align="center">Simpanin: video downloader for Android</h1>
 
 <p align="center">
-  Save videos, photos, whole short dramas, and WhatsApp statuses to your Android phone.<br>
-  No server, no account, no ads.
+  Save YouTube, TikTok, and Instagram videos, whole short dramas, and WhatsApp statuses to your phone.<br>
+  <b>Free. No ads. No account.</b>
+</p>
+
+<p align="center">
+  <a href="https://github.com/ibnii/simpanin-video-downloader/releases/latest"><img src="https://img.shields.io/badge/Download_APK-1D4ED8?style=for-the-badge&logo=android&logoColor=white" height="42" alt="Download the Simpanin APK"></a>
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/github/v/release/ibnii/simpanin-video-downloader?label=version&color=1D4ED8" alt="Latest version">
+  <img src="https://img.shields.io/badge/Android-10%2B-3DDC84?logo=android&logoColor=white" alt="Android 10+">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-555" alt="GPL-3.0 license"></a>
 </p>
 
 <p align="center"><b>English</b> · <a href="README.id.md">Bahasa Indonesia</a></p>
 
 <p align="center">
-  <img src="docs/images/episodes.png" width="270" alt="Episode picker with episodes 1 and 2 of 48 selected">
+  <img src="docs/images/quality.png" width="270" alt="Downloading a YouTube video: choose a quality from 144p to 2160p, or audio as M4A or MP3">
   &nbsp;&nbsp;
-  <img src="docs/images/quality.png" width="270" alt="YouTube video with quality choices from 144p to 2160p, plus audio">
+  <img src="docs/images/episodes.png" width="270" alt="Downloading a short drama: episodes 1 and 2 of 48 are selected">
 </p>
 
-## What it can save
+**Simpanin** ("save it" in Indonesian) is an open-source Android app. Paste a link, pick the quality, and the file is on your phone. The app itself is in Indonesian.
 
-| Source | Content |
+**Jump to:** [What you can download](#what-you-can-download) · [Install](#install-in-3-steps) · [How to use](#how-to-use) · [Questions](#questions) · [For developers](#for-developers)
+
+## What you can download
+
+| From | What you get |
 |---|---|
-| **YouTube** | Videos and Shorts up to the best available quality, or audio as M4A or MP3 |
-| **TikTok** | Videos and photo posts |
-| **PineDrama** | Short dramas: every episode, a range, or the ones you pick |
-| **FreeReels** | Short dramas with the Indonesian dub, or with Indonesian subtitles inside the video |
-| **Instagram** | Reels, photos, and mixed carousels from public posts |
-| **WhatsApp** | Photo and video statuses you have already viewed, including WA Business |
+| ▶️ **YouTube** | Videos and Shorts in the quality you choose, or only the sound as MP3 or M4A |
+| 🎵 **TikTok** | Videos and photo posts |
+| 📷 **Instagram** | Reels, photos, and carousels from public accounts |
+| 💬 **WhatsApp** | Photo and video statuses you have already viewed, also from WA Business |
+| 🎬 **PineDrama** | Short dramas: all episodes, a range, or only the ones you pick |
+| 🎬 **FreeReels** | Short dramas with the Indonesian dub or Indonesian subtitles |
 
-The app itself is in Indonesian.
+## Why Simpanin
 
-## Features
+- **Download a drama in one go.** Select many episodes at once. The ones you already have are marked.
+- **Keep using your phone.** Downloads continue in the background, also with the screen off.
+- **Watch in the app.** Swipe to the next drama episode, double-tap to skip 5 seconds in other videos, and change how subtitles look.
+- **Keep your gallery tidy.** Choose per platform whether files show up in the gallery. You can move a file in or out later.
+- **Find everything again.** Your collection is sorted by platform, and dramas by title.
+- **Fewer updates to install.** The download engine updates itself when sites change.
 
-- **You decide what reaches the gallery.** One switch per platform. When it is off, files do not show up in the gallery. You can move a file in or out later.
-- **Share to download.** Use the Share button in another app, or copy a link and tap *Tempel link*.
-- **Easy to continue a drama.** Episodes you already have are marked, and one tap selects the next six.
-- **A collection by platform.** Everything you saved is sorted by where it came from, with dramas grouped by title.
-- **Watch inside the app.** Swipe to change drama episodes. In other videos, double-tap to skip 5 seconds. Subtitles can be hidden, moved, resized, and recolored.
-- **Downloads continue in the background**, also with the screen off. Two run at a time and the rest wait in line.
-- **One failed episode does not stop the others.** Retry only the ones that failed.
-- **The download engine updates itself**, so many site changes do not need a new APK.
-- **Few permissions.** Access to all files is optional and only used to create a Simpanin folder at the top of your storage; without it, downloads go to Download/Simpanin. For WhatsApp you allow a single folder, once.
+## Install in 3 steps
 
-## Install
+You need a phone with **Android 10 or newer**. Simpanin is not on the Play Store.
 
-Requires Android 10 or newer. There is no Play Store version.
+1. On your phone, open the **[download page](https://github.com/ibnii/simpanin-video-downloader/releases/latest)**.
+2. Under *Assets*, tap the file ending in **`arm64-v8a.apk`**. It fits almost every recent phone.
+3. Open the file and tap **Install**. If Android asks, allow installs from that source.
 
-1. Open the [latest release](https://github.com/ibnii/simpanin-video-downloader/releases/latest) on your phone.
-2. Download the `arm64-v8a` APK for almost any recent phone, or `armeabi-v7a` for older ones.
-3. Open the file and allow installs from that source if Android asks.
+> [!TIP]
+> Does the phone say the app is not compatible? It may be an older phone. Try the file ending in `armeabi-v7a.apk`.
 
-From version 1.2.0, you can check for and install updates in **Pengaturan > Pembaruan**. It checks when you open that page and does not send notifications. From an older version, install the newer APK over the old one. Do not uninstall first, because that deletes your history and any files stored inside the app.
+**Updating:** open **Pengaturan > Pembaruan** in the app, or install the new APK over the old one.
 
-The APK is close to 60 MB because it carries its own Python and FFmpeg.
+> [!WARNING]
+> Do not uninstall the old version first. That deletes your history and any files stored inside the app.
 
-## How to use it
+## How to use
 
-1. Copy a link, or tap **Share** in the other app and choose Simpanin.
-2. Pick a resolution or audio only. For albums and dramas, pick the photos or episodes. To skip the question for videos, turn off **Pengaturan > Tanya setiap kali unduh**.
-3. Follow the progress in **Unduh** or **Riwayat**.
+**Videos, photos, and dramas**
 
-For WhatsApp, open the **Status** tab, tap **Buka folder**, then *Use this folder* and *Allow*.
+1. Copy the link, then tap **Tempel link** in Simpanin. Or tap **Share** in the other app and choose Simpanin.
+2. Pick the quality, photos, or episodes.
+3. Follow the download in **Unduh** or **Riwayat**.
 
-## Good to know
+To skip the question for videos, turn off **Pengaturan > Tanya setiap kali unduh**.
 
-- The first YouTube link can take around 30 seconds to read. Later ones take about 10.
-- YouTube and Instagram sometimes refuse a request for a short while. The app retries by itself.
-- Private posts are not supported, and locked PineDrama and FreeReels episodes cannot be downloaded.
-- With the Simpanin folder at the top of your storage, files kept outside the gallery go to `Simpanin/Pribadi` and stay after you uninstall the app. Without that folder they are stored inside the app and deleted with it.
-- Other players and galleries may not show the subtitles of a FreeReels video, because they are a separate track in the file.
-- PineDrama and FreeReels support relies on unofficial APIs and may stop working without notice.
+**WhatsApp statuses**
 
-## Build
+1. View the status in WhatsApp first.
+2. Open the **Status** tab in Simpanin and tap **Buka folder**.
+3. Tap *Use this folder*, then *Allow*. You only do this once.
+
+## Questions
+
+<details>
+<summary><b>Is it really free?</b></summary>
+<br>
+
+Yes. There are no ads and no account, and the app has no server of its own. The source code is open for anyone to read.
+</details>
+
+<details>
+<summary><b>Where are my files?</b></summary>
+<br>
+
+In the `Simpanin` folder at the top of your storage, or in `Download/Simpanin` if you did not allow access to all files. That access is optional and only used for the Simpanin folder.
+
+Files you keep out of the gallery go to `Simpanin/Pribadi` and stay after you uninstall the app. Without the Simpanin folder, they are stored inside the app and deleted with it.
+</details>
+
+<details>
+<summary><b>Can I save YouTube as MP3?</b></summary>
+<br>
+
+Yes. Paste the YouTube link, then choose **Audio MP3** or **Audio M4A** instead of a video quality.
+</details>
+
+<details>
+<summary><b>Why does a YouTube link take so long?</b></summary>
+<br>
+
+The first link can take around 30 seconds to read. Later ones take about 10.
+</details>
+
+<details>
+<summary><b>Why did my download fail?</b></summary>
+<br>
+
+YouTube and Instagram sometimes refuse a request for a short while, and the app retries by itself. If one episode fails, the others continue, and you can retry only that one.
+
+Private posts and locked PineDrama or FreeReels episodes cannot be downloaded. Support for those two drama apps relies on unofficial APIs and may stop working without notice.
+</details>
+
+<details>
+<summary><b>Why are the subtitles missing in another player?</b></summary>
+<br>
+
+FreeReels subtitles are a separate track in the video file, and some players and galleries do not show it. They do show up in Simpanin's own player.
+</details>
+
+<details>
+<summary><b>Why is the app almost 60 MB?</b></summary>
+<br>
+
+It carries its own download tools (Python and FFmpeg), so it works without a server.
+</details>
+
+<details>
+<summary><b>Is there an iPhone version?</b></summary>
+<br>
+
+No, Simpanin is only for Android.
+</details>
+
+Something not working? [Open an issue](https://github.com/ibnii/simpanin-video-downloader/issues) and say which platform and app version you use.
+
+## Use it responsibly
+
+Save only content you own or are allowed to keep. Downloading may break a platform's terms or copyright law where you live. Simpanin is not affiliated with YouTube, TikTok, PineDrama, FreeReels, Instagram, or WhatsApp.
+
+## For developers
+
+<details>
+<summary><b>Build it yourself</b></summary>
+<br>
 
 You need JDK 21 and an Android SDK with platform 37.2 and build-tools 36.1.0.
 
@@ -87,8 +171,11 @@ The APKs appear in `app/build/outputs/apk/debug/`. Run the tests with `./gradlew
 FreeReels links only work in a build whose `local.properties` has `freereels.signKey`. Without it, everything else still works.
 
 A release build is only signed when `keystore.properties` exists in the project root, with `storeFile`, `storePassword`, `keyAlias`, and `keyPassword`.
+</details>
 
-## How it is built
+<details>
+<summary><b>How it is built</b></summary>
+<br>
 
 Kotlin, Jetpack Compose with Material 3, Room, DataStore, WorkManager, OkHttp, and Coil, in one module without a dependency injection framework. YouTube, TikTok, and Instagram go through [yt-dlp](https://github.com/yt-dlp/yt-dlp) by way of [youtubedl-android](https://github.com/yausername/youtubedl-android). PineDrama has its own small client. FreeReels has one for its episode lists, and yt-dlp fetches the videos.
 
@@ -97,10 +184,7 @@ link → resolve → choose → queue (Room) → background worker → gallery o
 ```
 
 Shared contracts live in [`core/`](app/src/main/java/com/downloader/app/core). Design decisions and known pitfalls are in [docs/HANDOFF.md](docs/HANDOFF.md) (Indonesian).
-
-## Responsible use
-
-Save only content you own or are allowed to keep. Downloading may break a platform's terms or copyright law where you live. Simpanin is not affiliated with YouTube, TikTok, PineDrama, FreeReels, Instagram, or WhatsApp.
+</details>
 
 ## License
 
