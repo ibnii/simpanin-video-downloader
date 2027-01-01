@@ -16,4 +16,4 @@ internal fun slideTarget(fromMs: Long, fraction: Float, durationMs: Long): Long 
 }
 
 private const val SLIDE_WIDTH_MS = 90_000L
-private const val END_GAP_MS = 500L
+internal const val END_GAP_MS = 500L

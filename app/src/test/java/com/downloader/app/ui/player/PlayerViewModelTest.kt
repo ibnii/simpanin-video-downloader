@@ -1,13 +1,21 @@
 package com.downloader.app.ui.player
 
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.os.Looper
 import androidx.core.net.toUri
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.media3.common.C
+import androidx.media3.common.Format
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.TrackGroup
+import androidx.media3.common.Tracks
+import androidx.media3.session.MediaSession
 import androidx.work.testing.WorkManagerTestInitHelper
 import com.downloader.app.core.DramaWatch
 import com.downloader.app.forgetFileRoots
@@ -43,6 +51,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.AudioDeviceInfoBuilder
 
 /** The clock of the main thread stands still until a test moves it, while files and databases work on real threads. */
 @RunWith(RobolectricTestRunner::class)
@@ -95,10 +104,12 @@ class PlayerViewModelTest {
 
     /** A minute of silence. It needs no decoder to be recognized, so the player knows its duration. */
     private fun silence(): ByteArray {
-        val size = 60_000
+        // The lowest rate that Android plays.
+        val rate = 4_000
+        val size = 60 * rate
         return ByteBuffer.allocate(44 + size).order(ByteOrder.LITTLE_ENDIAN)
             .put("RIFF".toByteArray()).putInt(36 + size).put("WAVEfmt ".toByteArray()).putInt(16)
-            .putShort(1).putShort(1).putInt(1_000).putInt(1_000).putShort(1).putShort(8)
+            .putShort(1).putShort(1).putInt(rate).putInt(rate).putShort(1).putShort(8)
             .put("data".toByteArray()).putInt(size)
             .put(ByteArray(size) { 128.toByte() })
             .array()
@@ -127,8 +138,12 @@ class PlayerViewModelTest {
     /** The record stays, as after deleting the file in a gallery. */
     private fun deleteOutside(record: DownloadRecord) = runBlocking { container.storage.delete(record.media!!) }
 
-    private fun open(source: VideoSource, measure: suspend (String) -> Float? = { readLoudness(app, it.toUri()) }): PlayerViewModel {
-        val factory = viewModelFactory { initializer { PlayerViewModel(app, container, source, measure) } }
+    private fun open(
+        source: VideoSource,
+        saved: SavedStateHandle = SavedStateHandle(),
+        measure: suspend (String) -> Float? = { readLoudness(app, it.toUri()) },
+    ): PlayerViewModel {
+        val factory = viewModelFactory { initializer { PlayerViewModel(app, container, source, measure, saved) } }
         val viewModel = ViewModelProvider(store, factory)[PlayerViewModel::class.java]
         waitUntil("the screen opens") { viewModel.screen.value != PlayerScreen.Loading }
         return viewModel
@@ -502,6 +517,337 @@ class PlayerViewModelTest {
 
         assertEquals(PlayTime(), viewModel.playTime.value)
         assertFalse(viewModel.playback.value.isSliding)
+    }
+
+    @Test
+    fun `a pause while the first video is loading keeps it paused`() {
+        val video = downloadVideo()
+        val loudness = CompletableDeferred<Float?>()
+        val viewModel = open(VideoSource.Download(video.uri)) { loudness.await() }
+        viewModel.onStart()
+        assertTrue(viewModel.playback.value.wantsToPlay)
+        assertNull("still loading", viewModel.loadedUri)
+
+        viewModel.togglePlay()
+        assertFalse(viewModel.playback.value.wantsToPlay)
+        loudness.complete(null)
+        waitUntil("the video is loaded") { viewModel.loadedUri == video.uri }
+
+        assertFalse(viewModel.player.playWhenReady)
+        viewModel.togglePlay()
+        assertTrue(viewModel.player.playWhenReady)
+    }
+
+    /** Opens the second episode from the first, which is playing, and returns before it is loaded. */
+    private fun openWhileLoading(loudness: CompletableDeferred<Float?>): Pair<PlayerViewModel, DownloadRecord> {
+        val (first, second) = (1..2).map(::downloadEpisode)
+        val viewModel = open(VideoSource.Download(first.uri)) { if (it == first.uri) null else loudness.await() }
+        viewModel.onStart()
+        viewModel.show(first.watchKey)
+        waitUntil("the first episode is loaded") { viewModel.loadedUri == first.uri }
+        assertTrue(viewModel.player.playWhenReady)
+        viewModel.show(second.watchKey)
+        assertNull("still loading", viewModel.loadedUri)
+        assertTrue(viewModel.playback.value.wantsToPlay)
+        return viewModel to second
+    }
+
+    @Test
+    fun `handing the next episode to another app while it is loading keeps it paused`() {
+        val loudness = CompletableDeferred<Float?>()
+        val (viewModel, second) = openWhileLoading(loudness)
+
+        assertEquals(second.uri, viewModel.clipForOtherApp()?.uri)
+        viewModel.onStop()
+        viewModel.onStart()
+        loudness.complete(null)
+        waitUntil("the second episode is loaded") { viewModel.loadedUri == second.uri }
+
+        assertFalse(viewModel.player.playWhenReady)
+        assertFalse(viewModel.playback.value.wantsToPlay)
+    }
+
+    @Test
+    fun `an episode that loads while the app is left plays on return`() {
+        val loudness = CompletableDeferred<Float?>()
+        val (viewModel, second) = openWhileLoading(loudness)
+
+        viewModel.onStop()
+        loudness.complete(null)
+        waitUntil("the second episode is loaded") { viewModel.loadedUri == second.uri }
+        assertFalse("nothing plays in the background", viewModel.player.playWhenReady)
+
+        viewModel.onStart()
+        assertTrue(viewModel.player.playWhenReady)
+        assertTrue(viewModel.playback.value.wantsToPlay)
+    }
+
+    private fun error(code: Int) = PlaybackException("broken", null, code)
+
+    private fun openAt20Seconds(video: DownloadRecord): PlayerViewModel {
+        val viewModel = open(video)
+        viewModel.onStart()
+        waitUntil("the duration is known", stepMs = 10) { viewModel.player.duration != C.TIME_UNSET }
+        viewModel.togglePlay()
+        viewModel.seekTo(20_000)
+        return viewModel
+    }
+
+    @Test
+    fun `errors say what is wrong with the video`() {
+        mapOf(
+            PlaybackException.ERROR_CODE_IO_UNSPECIFIED to PlayFailure.FILE,
+            PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE to PlayFailure.FILE,
+            PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED to PlayFailure.DAMAGED,
+            PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED to PlayFailure.DAMAGED,
+            PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED to PlayFailure.FORMAT,
+            PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED to PlayFailure.FORMAT,
+            PlaybackException.ERROR_CODE_DECODING_FAILED to PlayFailure.FORMAT,
+            PlaybackException.ERROR_CODE_UNSPECIFIED to PlayFailure.FORMAT,
+        ).forEach { (code, failure) -> assertEquals(PlaybackException.getErrorCodeName(code), failure, playFailure(code)) }
+    }
+
+    @Test
+    fun `a failed video is tried again from where it was`() {
+        val viewModel = openAt20Seconds(downloadVideo())
+        viewModel.onPlayerError(error(PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED))
+        waitUntil("the error is shown") { viewModel.playback.value.failed }
+
+        viewModel.retry()
+
+        assertNull(viewModel.playback.value.failure)
+        assertTrue(viewModel.playback.value.wantsToPlay)
+        assertEquals(20_000, viewModel.player.currentPosition)
+    }
+
+    @Test
+    fun `a decoder error is only shown when it comes back`() {
+        val video = downloadVideo()
+        val viewModel = open(video)
+        waitUntil("the video is loaded") { viewModel.loadedUri == video.uri }
+
+        viewModel.onPlayerError(error(PlaybackException.ERROR_CODE_DECODER_INIT_FAILED))
+        repeat(20) {
+            passSeconds(0)
+            assertNull(viewModel.playback.value.failure)
+            Thread.sleep(5)
+        }
+
+        viewModel.onPlayerError(error(PlaybackException.ERROR_CODE_DECODER_INIT_FAILED))
+        waitUntil("the error is shown") { viewModel.playback.value.failure == PlayFailure.FORMAT }
+    }
+
+    private fun tracks(vararg support: Pair<String, Int>) = Tracks(
+        support.map { (mimeType, level) ->
+            val format = Format.Builder().setSampleMimeType(mimeType).build()
+            Tracks.Group(TrackGroup(mimeType, format), false, intArrayOf(level), booleanArrayOf(level == C.FORMAT_HANDLED))
+        },
+    )
+
+    @Test
+    fun `a video whose picture cannot be shown does not play its sound alone`() {
+        val video = downloadVideo()
+        val viewModel = open(video)
+        viewModel.onStart()
+        waitUntil("the video is loaded") { viewModel.loadedUri == video.uri }
+        val sound = MimeTypes.AUDIO_AAC to C.FORMAT_HANDLED
+
+        viewModel.onTracksChanged(tracks(sound))
+        viewModel.onTracksChanged(tracks(sound, MimeTypes.VIDEO_H265 to C.FORMAT_EXCEEDS_CAPABILITIES))
+        viewModel.onTracksChanged(
+            tracks(sound, MimeTypes.VIDEO_AV1 to C.FORMAT_UNSUPPORTED_SUBTYPE, MimeTypes.VIDEO_H264 to C.FORMAT_HANDLED),
+        )
+        assertNull(viewModel.playback.value.failure)
+        assertTrue(viewModel.player.playWhenReady)
+
+        viewModel.onTracksChanged(tracks(sound, MimeTypes.VIDEO_AV1 to C.FORMAT_UNSUPPORTED_SUBTYPE))
+        assertEquals(PlayFailure.FORMAT, viewModel.playback.value.failure)
+        assertFalse(viewModel.player.playWhenReady)
+    }
+
+    private val audio get() = shadowOf(app.getSystemService(AudioManager::class.java))
+
+    private fun changeFocus(change: Int) = audio.lastAudioFocusRequest.listener.onAudioFocusChange(change)
+
+    /** Plays a video until a phone call holds it. */
+    private fun openInCall(): PlayerViewModel {
+        val viewModel = open(downloadVideo())
+        viewModel.onStart()
+        waitUntil("the sound is asked for", stepMs = 10) { audio.lastAudioFocusRequest != null }
+        changeFocus(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
+        waitUntil("the call holds the video") { !viewModel.playback.value.wantsToPlay }
+        assertTrue(viewModel.player.playWhenReady)
+        return viewModel
+    }
+
+    @Test
+    fun `a video goes on by itself after a phone call`() {
+        val viewModel = openInCall()
+
+        changeFocus(AudioManager.AUDIOFOCUS_GAIN)
+
+        waitUntil("the video goes on") { viewModel.playback.value.wantsToPlay }
+    }
+
+    @Test
+    fun `a tap during a phone call plays the video`() {
+        val viewModel = openInCall()
+        val before = audio.lastAudioFocusRequest
+
+        viewModel.togglePlay()
+
+        assertTrue(viewModel.playback.value.wantsToPlay)
+        waitUntil("the sound is asked for again") { audio.lastAudioFocusRequest !== before }
+        assertTrue(viewModel.player.playWhenReady)
+    }
+
+    private fun plugIn(vararg types: Int) =
+        audio.setOutputDevices(types.map { AudioDeviceInfoBuilder.newBuilder().setType(it).build() })
+
+    @Test
+    fun `only unplugging the headset while away keeps the video paused`() {
+        val speaker = AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+        val headset = AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
+        val viewModel = open(downloadVideo())
+        plugIn(speaker)
+        viewModel.onStart()
+        assertTrue(viewModel.playback.value.wantsToPlay)
+
+        viewModel.onStop()
+        plugIn(speaker, headset)
+        viewModel.onStart()
+        assertTrue(viewModel.playback.value.wantsToPlay)
+
+        viewModel.onStop()
+        plugIn(speaker)
+        viewModel.onStart()
+        assertFalse(viewModel.playback.value.wantsToPlay)
+        assertFalse(viewModel.player.playWhenReady)
+    }
+
+    @Test
+    fun `dragging the timeline moves the picture and stops before the end`() {
+        val viewModel = openAt20Seconds(downloadVideo())
+
+        viewModel.drag(30_000)
+        assertEquals(30_000, viewModel.playTime.value.positionMs)
+        assertTrue(viewModel.playback.value.isDragging)
+        assertTrue(viewModel.player.isScrubbingModeEnabled)
+        viewModel.drag(60_000)
+        assertEquals(59_500, viewModel.playTime.value.positionMs)
+
+        repeat(2) { viewModel.endDrag() }
+        assertFalse(viewModel.playback.value.isDragging)
+        assertFalse(viewModel.player.isScrubbingModeEnabled)
+        assertEquals(59_500, viewModel.player.currentPosition)
+    }
+
+    @Test
+    fun `dragging does not look paused`() {
+        val viewModel = openAt20Seconds(downloadVideo())
+        viewModel.togglePlay()
+
+        viewModel.drag(30_000)
+
+        assertTrue(viewModel.playback.value.wantsToPlay)
+    }
+
+    @Test
+    fun `an episode left while its timeline is dragged to the end is not watched`() {
+        val (first, second) = (1..2).map(::downloadEpisode)
+        val viewModel = open(first)
+        viewModel.show(first.watchKey)
+        waitUntil("the duration is known", stepMs = 10) { viewModel.player.duration != C.TIME_UNSET }
+        viewModel.drag(60_000)
+
+        viewModel.show(second.watchKey)
+        finishSaving()
+
+        assertFalse(viewModel.playback.value.isDragging)
+        assertFalse(viewModel.player.isScrubbingModeEnabled)
+        assertEquals(PlayTime(), viewModel.playTime.value)
+        assertEquals(emptySet<Int>(), seen().watched)
+    }
+
+    private val PlayerViewModel.session
+        get() = PlayerViewModel::class.java.getDeclaredField("session").apply { isAccessible = true }.get(this) as MediaSession?
+
+    @Test
+    fun `the buttons of earphones work like a tap and only while the player is shown`() {
+        val loudness = CompletableDeferred<Float?>()
+        val (viewModel, second) = openWhileLoading(loudness)
+        val buttons = viewModel.session!!.player
+
+        buttons.pause()
+        assertFalse(viewModel.playback.value.wantsToPlay)
+        buttons.prepare()
+        buttons.play()
+        assertTrue(viewModel.playback.value.wantsToPlay)
+        buttons.stop()
+        loudness.complete(null)
+        waitUntil("the second episode is loaded") { viewModel.loadedUri == second.uri }
+        assertFalse(viewModel.player.playWhenReady)
+
+        viewModel.onStop()
+        assertNull(viewModel.session)
+        buttons.play()
+        assertFalse(viewModel.player.playWhenReady)
+    }
+
+    @Test
+    fun `two players can be open at once`() {
+        val video = downloadVideo()
+        val first = open(video)
+        first.onStart()
+        val second = PlayerViewModel(app, container, VideoSource.Download(video.uri))
+        try {
+            second.onStart()
+            assertTrue(first.session!!.id != second.session!!.id)
+        } finally {
+            second.onStop()
+            second.player.release()
+        }
+    }
+
+    /** What is left after Android stopped the app in the background. */
+    private fun SavedStateHandle.restored() = SavedStateHandle(keys().associateWith { get<Any>(it) })
+
+    @Test
+    fun `a video of another app goes on where it was after Android stopped the app`() {
+        val source = VideoSource.Outside(downloadVideo().uri, "video/mp4")
+        val saved = SavedStateHandle()
+        val viewModel = open(source, saved)
+        viewModel.onStart()
+        leaveAt20Seconds(viewModel)
+        store.clear()
+
+        val again = open(source, saved.restored())
+        again.onStart()
+
+        waitUntil("the video is loaded") { again.loadedUri == source.uri }
+        assertEquals(20_000, again.player.currentPosition)
+        assertTrue(again.player.playWhenReady)
+    }
+
+    @Test
+    fun `a paused video is still paused after Android stopped the app`() {
+        val source = VideoSource.Outside(downloadVideo().uri, "video/mp4")
+        val saved = SavedStateHandle()
+        val viewModel = open(source, saved)
+        viewModel.onStart()
+        viewModel.togglePlay()
+        leaveAt20Seconds(viewModel)
+        store.clear()
+
+        val again = open(source, saved.restored())
+        again.onStart()
+
+        waitUntil("the video is loaded") { again.loadedUri == source.uri }
+        assertEquals(20_000, again.player.currentPosition)
+        assertFalse(again.playback.value.wantsToPlay)
+        assertFalse(again.player.playWhenReady)
+        again.togglePlay()
+        assertTrue(again.player.playWhenReady)
     }
 
     private companion object {

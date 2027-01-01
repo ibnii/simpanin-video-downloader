@@ -31,7 +31,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,7 +63,8 @@ internal fun LandscapeControls(
     /** The labels of a swipe or a series of taps take the place of the middle button. */
     showPlay: Boolean,
     onTogglePlay: () -> Unit,
-    onSeek: (Long) -> Unit,
+    onDrag: (Long) -> Unit,
+    onDragEnd: () -> Unit,
     onBack: () -> Unit,
     onUse: () -> Unit,
     menu: @Composable () -> Unit,
@@ -73,7 +73,6 @@ internal fun LandscapeControls(
     speed: @Composable () -> Unit = {},
 ) {
     AnimatedVisibility(visible, Modifier.fillMaxSize(), enter = fadeIn(tween(FADE_MS)), exit = fadeOut(tween(FADE_MS))) {
-        val draggedTo = remember { mutableStateOf<Long?>(null) }
         Box(Modifier.fillMaxSize().background(SHADE)) {
             Row(
                 // The icons are smaller than their buttons, so the buttons reach into the margin.
@@ -100,15 +99,11 @@ internal fun LandscapeControls(
                     PlayButtonFace(isPlaying, isEnded = playback.ended, size = BUTTON, iconSize = 41.dp)
                 }
             }
-            Times(playTime, draggedTo)
+            Times(playTime)
             TimeLine(
-                playTime, onSeek,
+                playTime, onDrag, onDragEnd,
                 // The line starts half a thumb inside the slider.
                 Modifier.align(Alignment.BottomCenter).sideMargin(MARGIN - 10.dp).padding(bottom = 39.dp),
-                onDrag = {
-                    draggedTo.value = it
-                    onUse()
-                },
             )
             Box(Modifier.align(Alignment.BottomEnd).sideMargin(MARGIN - 12.dp).padding(bottom = 6.dp)) { speed() }
         }
@@ -116,13 +111,13 @@ internal fun LandscapeControls(
 }
 
 @Composable
-private fun BoxScope.Times(playTime: State<PlayTime>, draggedTo: State<Long?>) {
-    val position by remember(playTime, draggedTo) { derivedStateOf { clock(draggedTo.value ?: playTime.value.positionMs) } }
+private fun BoxScope.Times(playTime: State<PlayTime>) {
+    val position by remember(playTime) { derivedStateOf { clock(playTime.value.positionMs) } }
     val duration by remember(playTime) { derivedStateOf { clock(playTime.value.durationMs) } }
     Text(
         buildAnnotatedString {
             withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(position) }
-            withStyle(SpanStyle(color = Color.White.copy(alpha = 0.75f))) { append("  /  $duration") }
+            withStyle(SpanStyle(color = Color.White.copy(alpha = 0.85f))) { append("  /  $duration") }
         },
         Modifier.align(Alignment.BottomStart).sideMargin(MARGIN).padding(bottom = 71.dp),
         style = TextStyle(Color.White, fontSize = 14.sp, lineHeight = 20.sp, fontFeatureSettings = "tnum"),
@@ -156,9 +151,11 @@ private val MARGIN = 56.dp
 private val BUTTON = 56.dp
 private const val FADE_MS = 200
 private val TITLE = TextStyle(Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+
+/** A little darker than in TikTok at the top and bottom, so the text can also be read on a bright picture. */
 private val SHADE = Brush.verticalGradient(
-    0f to Color.Black.copy(alpha = 0.43f),
+    0f to Color.Black.copy(alpha = 0.65f),
     0.23f to Color.Black.copy(alpha = 0.2f),
     0.63f to Color.Black.copy(alpha = 0.2f),
-    1f to Color.Black.copy(alpha = 0.43f),
+    1f to Color.Black.copy(alpha = 0.65f),
 )

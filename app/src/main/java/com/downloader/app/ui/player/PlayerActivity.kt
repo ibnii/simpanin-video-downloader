@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.graphics.Color
 import android.os.Bundle
+import android.view.KeyEvent
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -21,6 +22,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.downloader.app.DownloaderApp
@@ -41,7 +43,7 @@ class PlayerActivity : ComponentActivity() {
                 } else {
                     VideoSource.Download(intent.getStringExtra(EXTRA_URI).orEmpty())
                 }
-                PlayerViewModel(applicationContext, (application as DownloaderApp).container, source)
+                PlayerViewModel(applicationContext, (application as DownloaderApp).container, source, saved = createSavedStateHandle())
             }
         }
     }
@@ -110,6 +112,24 @@ class PlayerActivity : ComponentActivity() {
         super.onStop()
     }
 
+    /** Only for keys that nothing on the screen used, such as a focused button. */
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        when (keyCode) {
+            KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_DPAD_CENTER ->
+                // A key that is held down repeats.
+                if (event.repeatCount == 0) viewModel.togglePlay()
+            KeyEvent.KEYCODE_DPAD_LEFT -> viewModel.skip(-KEY_SKIP_SECONDS)
+            KeyEvent.KEYCODE_DPAD_RIGHT -> viewModel.skip(KEY_SKIP_SECONDS)
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_TAB -> {
+                viewModel.onKey()
+                return super.onKeyDown(keyCode, event)
+            }
+            else -> return super.onKeyDown(keyCode, event)
+        }
+        viewModel.onKey()
+        return true
+    }
+
     private fun turn(landscape: Boolean, upright: Int) {
         requestedOrientation = if (landscape) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else upright
     }
@@ -123,6 +143,7 @@ class PlayerActivity : ComponentActivity() {
     companion object {
         private const val EXTRA_URI = "uri"
         private const val BARS_MS = 3_000L
+        private const val KEY_SKIP_SECONDS = 5
 
         fun open(context: Context, media: StoredMedia) =
             context.startActivity(Intent(context, PlayerActivity::class.java).putExtra(EXTRA_URI, media.uri))

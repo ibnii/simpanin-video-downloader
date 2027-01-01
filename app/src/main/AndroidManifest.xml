@@ -28,15 +28,26 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Downloader"
         android:icon="@mipmap/ic_launcher">
+        <!-- Not singleTask: the app icon would then close a player open above it. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:launchMode="singleTask"
+            android:launchMode="singleTop"
             android:theme="@style/Theme.Downloader.Splash">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+        </activity>
+
+        <!-- Runs in the sharing app's task or one of its own. In the tabs' task it would become the root of a new one,
+             and the app icon would no longer recognise that task. -->
+        <activity
+            android:name=".ShareActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay">
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />

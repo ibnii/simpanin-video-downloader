@@ -2,6 +2,7 @@ package com.downloader.app.ui.player
 
 import android.view.SurfaceView
 import android.view.TextureView
+import android.view.accessibility.AccessibilityManager
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.MoreVert
@@ -57,21 +59,26 @@ import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalAccessibilityManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.Player
 import coil3.compose.AsyncImage
 import com.downloader.app.R
 import com.downloader.app.ui.common.formatDuration
 import kotlin.math.abs
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterNotNull
 
 /**
@@ -231,12 +238,9 @@ private suspend fun AwaitPointerEventScope.followSlide(start: PointerInputChange
 @Composable
 internal fun PlayerTopBar(
     title: String?,
-    playback: Playback,
     onBack: () -> Unit,
-    onOpenInOtherApp: () -> Unit,
-    onSubtitlesChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
-    actions: @Composable () -> Unit = {},
+    actions: @Composable () -> Unit,
 ) {
     Row(modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Kembali", tint = Color.White) }
@@ -249,15 +253,20 @@ internal fun PlayerTopBar(
             overflow = TextOverflow.Ellipsis,
         )
         actions()
-        VideoMenu(playback, onOpenInOtherApp, onSubtitlesChange)
     }
 }
 
 @Composable
-internal fun VideoMenu(playback: Playback, onOpenInOtherApp: () -> Unit, onSubtitlesChange: (Boolean) -> Unit, onOpen: () -> Unit = {}) {
+internal fun VideoMenu(
+    playback: Playback,
+    onOpenInOtherApp: () -> Unit,
+    onSubtitlesChange: (Boolean) -> Unit,
+    onOpenChange: (Boolean) -> Unit = {},
+) {
     var menuOpen by remember { mutableStateOf(false) }
+    ReportOpen(menuOpen, onOpenChange)
     Box {
-        IconButton({ menuOpen = true; onOpen() }) { Icon(Icons.Default.MoreVert, contentDescription = "Menu video", tint = Color.White) }
+        IconButton({ menuOpen = true }) { Icon(Icons.Default.MoreVert, contentDescription = "Menu video", tint = Color.White) }
         DropdownMenu(menuOpen, onDismissRequest = { menuOpen = false }) {
             if (playback.hasSubtitles) {
                 DropdownMenuItem(
@@ -279,12 +288,53 @@ internal fun VideoMenu(playback: Playback, onOpenInOtherApp: () -> Unit, onSubti
     }
 }
 
-/** Seeks when the finger is lifted. [onDrag] gets the time under the finger, then null. */
+/** Also reports a menu as closed when it goes away together with the controls around it. */
+@Composable
+internal fun ReportOpen(isOpen: Boolean, onOpenChange: (Boolean) -> Unit) {
+    val report by rememberUpdatedState(onOpenChange)
+    DisposableEffect(isOpen) {
+        report(isOpen)
+        onDispose { report(false) }
+    }
+}
+
+/**
+ * Takes the controls away after a while, counted again from every change of [uses]. They stay for TalkBack, which
+ * would lose the button it is reading.
+ */
+@Composable
+internal fun HideControls(isAllowed: Boolean, isPlaying: Boolean, uses: Int, onHide: () -> Unit) {
+    val accessibility = LocalAccessibilityManager.current
+    val isExploring = isTouchExplorationOn()
+    LaunchedEffect(isAllowed, isExploring, isPlaying, uses) {
+        if (!isAllowed || isExploring) return@LaunchedEffect
+        delay(accessibility?.calculateRecommendedTimeoutMillis(CONTROLS_MS, containsControls = true) ?: CONTROLS_MS)
+        onHide()
+    }
+}
+
+@Composable
+private fun isTouchExplorationOn(): Boolean {
+    val context = LocalContext.current
+    val manager = remember(context) { context.getSystemService(AccessibilityManager::class.java) }
+    var isOn by remember(manager) { mutableStateOf(manager.isTouchExplorationEnabled) }
+    DisposableEffect(manager) {
+        val listener = AccessibilityManager.TouchExplorationStateChangeListener { isOn = it }
+        manager.addTouchExplorationStateChangeListener(listener)
+        onDispose { manager.removeTouchExplorationStateChangeListener(listener) }
+    }
+    return isOn
+}
+
+/** The picture follows the finger through [onDrag]. The back gesture is kept away, because the line begins near the edge. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun TimeLine(playTime: State<PlayTime>, onSeek: (Long) -> Unit, modifier: Modifier = Modifier, onDrag: (Long?) -> Unit = {}) {
+internal fun TimeLine(playTime: State<PlayTime>, onDrag: (Long) -> Unit, onDragEnd: () -> Unit, modifier: Modifier = Modifier) {
     val slider = remember { SliderState() }
     var isDragging by remember { mutableStateOf(false) }
+    val currentOnDragEnd by rememberUpdatedState(onDragEnd)
+    // The slider says nothing if it goes away under the finger.
+    DisposableEffect(Unit) { onDispose { if (isDragging) currentOnDragEnd() } }
     // The time is not read while composing, because it changes several times a second.
     val isKnown by remember(playTime) { derivedStateOf { playTime.value.durationMs > 0 } }
     LaunchedEffect(playTime) {
@@ -298,17 +348,17 @@ internal fun TimeLine(playTime: State<PlayTime>, onSeek: (Long) -> Unit, modifie
             onDrag((it * playTime.value.durationMs).toLong())
         },
         onValueChangeFinished = {
-            if (isDragging) onSeek((slider.value * playTime.value.durationMs).toLong())
             isDragging = false
-            onDrag(null)
+            onDragEnd()
         },
         enabled = isKnown,
-        modifier = modifier.semantics {
+        modifier = Modifier.systemGestureExclusion().then(modifier).semantics {
             val duration = playTime.value.durationMs
             contentDescription = "Posisi video"
             stateDescription = "${time((slider.value * duration).toLong())} dari ${time(duration)}"
         },
-        thumb = { Box(Modifier.size(20.dp), Alignment.Center) { Box(Modifier.size(12.dp).background(Color.White, CircleShape)) } },
+        // Its height is also what can be touched.
+        thumb = { Box(Modifier.size(width = 20.dp, height = 48.dp), Alignment.Center) { Box(Modifier.size(12.dp).background(Color.White, CircleShape)) } },
         track = {
             Box(
                 Modifier.fillMaxWidth().height(3.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.35f))
@@ -331,7 +381,7 @@ internal fun FastBadge(modifier: Modifier = Modifier) = Text(
 @Composable
 internal fun PlayerNotice(title: String, body: String?, modifier: Modifier = Modifier, action: @Composable () -> Unit = {}) {
     Column(
-        modifier.padding(horizontal = 32.dp),
+        modifier.padding(horizontal = 32.dp).semantics { liveRegion = LiveRegionMode.Polite },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -344,11 +394,29 @@ internal fun PlayerNotice(title: String, body: String?, modifier: Modifier = Mod
 }
 
 @Composable
-internal fun CannotPlay(onOpenInOtherApp: () -> Unit, modifier: Modifier = Modifier) = PlayerNotice(
-    title = "Video ini tidak bisa diputar di sini",
-    body = "Format videonya mungkin tidak didukung HP ini. Coba aplikasi pemutar lain.",
+internal fun CannotPlay(failure: PlayFailure, onRetry: () -> Unit, onOpenInOtherApp: () -> Unit, modifier: Modifier = Modifier) = PlayerNotice(
+    title = when (failure) {
+        PlayFailure.FILE -> "File videonya tidak bisa dibuka"
+        PlayFailure.DAMAGED -> "File videonya rusak"
+        PlayFailure.FORMAT -> "Video ini tidak bisa diputar di sini"
+    },
+    body = when (failure) {
+        PlayFailure.FILE -> "Periksa apakah file atau kartu SD-nya masih ada, lalu coba lagi."
+        PlayFailure.DAMAGED -> "Mungkin filenya tidak lengkap. Coba unduh ulang videonya."
+        PlayFailure.FORMAT -> "Formatnya mungkin tidak didukung HP ini, atau filenya rusak. Coba aplikasi pemutar lain."
+    },
     modifier = modifier,
-) { Button(onOpenInOtherApp) { Text("Buka di aplikasi lain") } }
+) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        if (failure == PlayFailure.FILE) {
+            Button(onRetry) { Text("Coba lagi") }
+            TextButton(onOpenInOtherApp) { Text("Buka di aplikasi lain") }
+        } else {
+            Button(onOpenInOtherApp) { Text("Buka di aplikasi lain") }
+            TextButton(onRetry) { Text("Coba lagi") }
+        }
+    }
+}
 
 @Composable
 internal fun SlideLabel(playTime: State<PlayTime>, modifier: Modifier = Modifier) {

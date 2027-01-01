@@ -10,13 +10,18 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -117,15 +122,16 @@ internal fun DownloadWait(
     val percent by remember { derivedStateOf { (filled.value * 100).roundToInt() } }
     val isMoving = stage != WaitStage.QUEUED
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        val posterHeight = minOf(280.dp, maxHeight * 0.36f)
-        Column(
-            Modifier.widthIn(max = 360.dp).padding(horizontal = 32.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
+        // A phone on its side has no height for the poster above the text.
+        val isBeside = maxHeight < 480.dp && maxWidth > maxHeight
+        val posterHeight = if (isBeside) maxHeight * 0.6f else minOf(280.dp, maxHeight * 0.36f)
+        val posterPart: @Composable () -> Unit = {
             FillingPoster(poster, frame, isVisible, { filled.value }, Modifier.height(posterHeight).aspectRatio(3f / 4f))
+        }
+        val details: @Composable ColumnScope.() -> Unit = {
             Text(
                 "Episode $number",
-                Modifier.padding(top = 24.dp),
+                Modifier.padding(top = if (isBeside) 0.dp else 24.dp),
                 color = Color.White,
                 style = MaterialTheme.typography.titleLarge,
             )
@@ -151,6 +157,23 @@ internal fun DownloadWait(
             Hints(previous, isVisible, Modifier.padding(top = 20.dp))
             Box(Modifier.padding(top = 8.dp).heightIn(min = 48.dp)) {
                 if (onCancel != null) TextButton(onCancel) { Text("Batalkan") }
+            }
+        }
+        // Scrolls, because large text may still not fit.
+        val scrolling = Modifier.verticalScroll(rememberScrollState())
+        if (isBeside) {
+            Row(
+                scrolling.padding(horizontal = 32.dp),
+                horizontalArrangement = Arrangement.spacedBy(32.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                posterPart()
+                Column(Modifier.width(300.dp), horizontalAlignment = Alignment.CenterHorizontally, content = details)
+            }
+        } else {
+            Column(scrolling.widthIn(max = 360.dp).padding(horizontal = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                posterPart()
+                details()
             }
         }
     }

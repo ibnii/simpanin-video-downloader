@@ -101,7 +101,7 @@ class DownloadWorker(context: Context, parameters: WorkerParameters) : Coroutine
         )
         val open = PendingIntent.getActivity(
             applicationContext, 0,
-            Intent(applicationContext, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            MainActivity.openIntent(applicationContext),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         return NotificationCompat.Builder(applicationContext, CHANNEL)

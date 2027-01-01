@@ -10,20 +10,18 @@ class SharedTextTest {
 
     @Test
     fun `a fresh share is read`() {
-        assertEquals(link, sharedTextIn(Intent.ACTION_SEND, 0, link))
-        assertEquals(link, sharedTextIn(Intent.ACTION_SEND, Intent.FLAG_ACTIVITY_NEW_TASK, link))
+        assertEquals(link, sharedTextIn(0, link))
+        assertEquals(link, sharedTextIn(Intent.FLAG_ACTIVITY_NEW_TASK, link))
     }
 
     @Test
     fun `a share repeated by the list of recent apps is ignored`() {
         val flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY
-        assertNull(sharedTextIn(Intent.ACTION_SEND, flags, link))
+        assertNull(sharedTextIn(flags, link))
     }
 
     @Test
-    fun `other intents and empty shares hold no text`() {
-        assertNull(sharedTextIn(Intent.ACTION_MAIN, 0, link))
-        assertNull(sharedTextIn(null, 0, link))
-        assertNull(sharedTextIn(Intent.ACTION_SEND, 0, null))
+    fun `opening the app without a share holds no text`() {
+        assertNull(sharedTextIn(0, null))
     }
 }

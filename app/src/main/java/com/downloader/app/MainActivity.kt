@@ -1,5 +1,6 @@
 package com.downloader.app
 
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -60,10 +61,24 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun readSharedText(intent: Intent) {
-        sharedTextIn(intent.action, intent.flags, intent.getStringExtra(Intent.EXTRA_TEXT))?.let { sharedText = it }
+        sharedTextIn(intent.flags, intent.getStringExtra(Intent.EXTRA_TEXT))?.let { sharedText = it }
+    }
+
+    companion object {
+        /**
+         * Opens the tabs in the app's own task, closing a player above them.
+         * Has to match the app icon's intent: Android compares the icon with the last intent its task was opened with,
+         * and when they differ it puts a second copy of the tabs on top of the player.
+         */
+        fun openIntent(context: Context, sharedText: String? = null): Intent =
+            Intent(Intent.ACTION_MAIN)
+                .addCategory(Intent.CATEGORY_LAUNCHER)
+                .setClass(context, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra(Intent.EXTRA_TEXT, sharedText)
     }
 }
 
 /** Reopening the finished app from the list of recent apps delivers its last share again, but that link was already used. */
-internal fun sharedTextIn(action: String?, flags: Int, text: String?): String? =
-    text.takeIf { action == Intent.ACTION_SEND && (flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0 }
+internal fun sharedTextIn(flags: Int, text: String?): String? =
+    text.takeIf { (flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0 }

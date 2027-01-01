@@ -1,13 +1,17 @@
 package com.downloader.app.ui.player
 
 import android.content.Context
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.provider.OpenableColumns
 import androidx.annotation.OptIn
 import androidx.core.net.toUri
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -16,6 +20,7 @@ import androidx.media3.common.VideoSize
 import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.MediaSession
 import com.downloader.app.AppContainer
 import com.downloader.app.core.DownloadError
 import com.downloader.app.core.DownloadException
@@ -32,14 +37,19 @@ import com.downloader.app.ui.common.message
 import com.downloader.app.ui.downloads.canRetry
 import com.downloader.app.ui.downloads.extractEpisodeNumber
 import com.downloader.app.ui.episodes.wantsSubtitles
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -74,15 +84,18 @@ sealed interface PlayerScreen {
     ) : PlayerScreen
 }
 
+/** Why a video does not play: its file cannot be read, its content is broken, or this phone cannot play its format. */
+enum class PlayFailure { FILE, DAMAGED, FORMAT }
+
 data class Playback(
     /** The download that is loaded, [OUTSIDE_ID] for a file from another app, or null on a page without a video. */
     val recordId: Long? = null,
-    /** What the user asked for, also while the video is still loading. */
+    /** What the user asked for, also while the video is still loading. False while a phone call holds the video. */
     val wantsToPlay: Boolean = false,
     /** False until the first picture is on the screen. */
     val hasPicture: Boolean = false,
     val ended: Boolean = false,
-    val failed: Boolean = false,
+    val failure: PlayFailure? = null,
     /** Width over height. */
     val aspect: Float? = null,
     val speed: Float = 1f,
@@ -90,12 +103,16 @@ data class Playback(
     val isFast: Boolean = false,
     /** While a finger slides through the video. */
     val isSliding: Boolean = false,
+    /** While a finger drags the timeline. */
+    val isDragging: Boolean = false,
     /** What is being said right now. */
     val subtitle: String? = null,
     /** Whether this video has subtitles that can be shown. */
     val hasSubtitles: Boolean = false,
     val subtitlesOn: Boolean = true,
 ) {
+    val failed: Boolean get() = failure != null
+
     /** The state for another video, or for a page without one. What the user chose for all videos stays. */
     fun forNext(recordId: Long? = null) =
         Playback(recordId, wantsToPlay = recordId != null, speed = speed, subtitlesOn = subtitlesOn)
@@ -133,6 +150,8 @@ class PlayerViewModel(
     private val container: AppContainer,
     source: VideoSource,
     measure: suspend (uri: String) -> Float? = { readLoudness(context.applicationContext, it.toUri()) },
+    /** Outlives the process, unlike the positions of downloads in the settings it is forgotten when the player closes. */
+    private val saved: SavedStateHandle = SavedStateHandle(),
 ) : ViewModel(), Player.Listener {
     private val appContext = context.applicationContext
     private val volume = BoostProcessor()
@@ -143,7 +162,27 @@ class PlayerViewModel(
             /* handleAudioFocus = */ true,
         )
         .setHandleAudioBecomingNoisy(true)
+        // By default a phone call of ten minutes ends in an error instead of going on afterwards.
+        .setStuckSuppressedDetectionTimeoutMs(Int.MAX_VALUE)
         .build()
+
+    /** What the buttons of earphones control. Their play means the same as a tap, also after an error. */
+    private val remote = object : ForwardingPlayer(player) {
+        override fun play() {
+            if (isStarted) resume()
+        }
+
+        override fun setPlayWhenReady(playWhenReady: Boolean) = if (playWhenReady) play() else pause()
+
+        // Called before play, which prepares the video itself where needed.
+        override fun prepare() = Unit
+
+        // A stopped player would not go on with the next tap.
+        override fun stop() = pause()
+    }
+
+    /** Only while the player is on the screen, so that no button ever plays in the background. */
+    private var session: MediaSession? = null
 
     private val _screen = MutableStateFlow<PlayerScreen>(PlayerScreen.Loading)
     val screen: StateFlow<PlayerScreen> = _screen.asStateFlow()
@@ -164,6 +203,11 @@ class PlayerViewModel(
     private val _messages = Channel<String>(Channel.BUFFERED)
     val messages = _messages.receiveAsFlow()
 
+    private val _keyPresses = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+    /** Keys of a keyboard or remote control, which bring up the controls. */
+    val keyPresses: SharedFlow<Unit> = _keyPresses.asSharedFlow()
+
     private var current: Clip? = null
     private var loading: Job? = null
     private var resolved: ResolvedMedia.Series? = null
@@ -175,6 +219,10 @@ class PlayerViewModel(
     private var settling: Job? = null
     private var resumeOnStart = false
     private var isStarted = false
+    private var hadHeadset = false
+
+    /** The video whose decoder error was already answered with another try. */
+    private var decoderRetried: Clip? = null
 
     // Saving takes a moment, so a video that is opened again right away reads its position from here.
     private val positions = mutableMapOf<Long, Long>()
@@ -312,7 +360,11 @@ class PlayerViewModel(
         player.clearMediaItems()
         // First, so the new video is never shown at the time of the previous one.
         _playTime.value = PlayTime()
-        _playback.update { it.forNext(clip.id) }
+        // Only the first video can still be paused from before Android stopped the app.
+        val plays = saved.remove<Boolean>(SAVED_PAUSED) != true
+        _playback.update { it.forNext(clip.id).copy(wantsToPlay = plays) }
+        // Already before loading, so that a pause in the meantime counts. Audio focus is only requested by prepare().
+        if (isStarted) player.playWhenReady = plays else resumeOnStart = plays
         loading = viewModelScope.launch {
             volume.setBoost(0f)
             // Ends with this job when the video is left, so only the open video ever sets the volume.
@@ -320,10 +372,13 @@ class PlayerViewModel(
             // Before loading, because the player prepares the first second of sound right away.
             // Rather a short wait than sound that swells at the start, but never a long one.
             withTimeoutOrNull(MEASURE_WAIT_MS) { boosting.join() }
-            val start = if (clip.id == OUTSIDE_ID) 0 else positions[clip.id] ?: container.playback.position(clip.id)
+            val start = if (clip.id == OUTSIDE_ID) {
+                saved[SAVED_POSITION] ?: 0L
+            } else {
+                positions[clip.id] ?: container.playback.position(clip.id)
+            }
             player.setMediaItem(MediaItem.fromUri(clip.uri), start)
             player.prepare()
-            if (isStarted) player.play() else resumeOnStart = true
         }
     }
 
@@ -356,7 +411,8 @@ class PlayerViewModel(
         // Not loaded yet, so the player does not know where it is.
         if (duration == C.TIME_UNSET || _playback.value.recordId != id || player.currentMediaItem == null) return
         // A swipe may only look at the ending.
-        if (!_playback.value.isSliding && WatchProgress(player.currentPosition, duration).isNearEnd) rememberWatched(clip)
+        val isLooking = _playback.value.isSliding || _playback.value.isDragging
+        if (!isLooking && WatchProgress(player.currentPosition, duration).isNearEnd) rememberWatched(clip)
         val position = if (player.playbackState == Player.STATE_ENDED) 0 else positionToKeep(player.currentPosition, duration)
         if (positions.put(id, position) == position) return
         container.scope.launch { container.playback.setPosition(id, position, duration) }
@@ -384,14 +440,30 @@ class PlayerViewModel(
     }
 
     fun togglePlay() {
-        when {
-            player.playbackState == Player.STATE_ENDED -> {
-                player.seekTo(0)
-                player.play()
-            }
-            player.playWhenReady -> player.pause()
-            else -> player.play()
-        }
+        val isPlaying = _playback.value.wantsToPlay && !_playback.value.failed && player.playbackState != Player.STATE_ENDED
+        if (isPlaying) player.pause() else resume()
+    }
+
+    private fun resume() {
+        if (current == null) return
+        if (_playback.value.failed) return retry()
+        if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
+        // During a phone call this asks for the audio focus again.
+        player.play()
+    }
+
+    /** Tries a video that failed again, from where it was. */
+    fun retry() {
+        if (current == null) return
+        _playback.update { it.copy(failure = null) }
+        // Without a picture the player is still prepared, and would only go on with the sound.
+        player.stop()
+        player.prepare()
+        player.play()
+    }
+
+    fun onKey() {
+        _keyPresses.tryEmit(Unit)
     }
 
     fun seekTo(positionMs: Long) {
@@ -425,6 +497,21 @@ class PlayerViewModel(
         _playTime.update { it.copy(slide = null) }
     }
 
+    /** Moves the picture along with a finger on the timeline. */
+    fun drag(positionMs: Long) {
+        val duration = player.duration
+        if (duration == C.TIME_UNSET || _playback.value.failed) return
+        player.isScrubbingModeEnabled = true
+        _playback.update { it.copy(isDragging = true) }
+        seekTo(positionMs.coerceAtMost(duration - END_GAP_MS))
+    }
+
+    fun endDrag() {
+        if (!_playback.value.isDragging) return
+        player.isScrubbingModeEnabled = false
+        _playback.update { it.copy(isDragging = false) }
+    }
+
     fun setSpeed(speed: Float) {
         player.setPlaybackSpeed(speed)
         _playback.update { it.copy(speed = speed) }
@@ -450,18 +537,33 @@ class PlayerViewModel(
 
     fun onStart() {
         isStarted = true
-        if (resumeOnStart) player.play()
+        // Two players can be open at once, and two sessions of one app may not share an id.
+        session = MediaSession.Builder(appContext, remote).setId(UUID.randomUUID().toString()).build()
+        // Without the headset that was there before, the sound would suddenly come from the speaker.
+        val isUnplugged = hadHeadset && !hasHeadset()
+        if (resumeOnStart && !isUnplugged && !_playback.value.failed) player.play() else updateWantsToPlay()
         resumeOnStart = false
         measureNeighbours()
     }
 
     fun onStop() {
         isStarted = false
+        session?.release()
+        session = null
+        hadHeadset = hasHeadset()
         loudness.stopAhead(current)
         resumeOnStart = player.playWhenReady && player.playbackState != Player.STATE_ENDED
         player.pause()
         savePosition()
+        saved[SAVED_PAUSED] = current != null && !resumeOnStart
+        // While still loading, the position saved before remains the right one.
+        if (current?.id == OUTSIDE_ID && player.currentMediaItem != null) {
+            saved[SAVED_POSITION] = if (player.playbackState == Player.STATE_ENDED) 0L else player.currentPosition
+        }
     }
+
+    private fun hasHeadset() = appContext.getSystemService(AudioManager::class.java)
+        .getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { it.type in HEADSETS }
 
     /** Pauses here, because the other app plays the same video. */
     fun clipForOtherApp(): Clip? {
@@ -592,8 +694,16 @@ class PlayerViewModel(
     private fun ResolvedMedia.Series.lastEpisode() = episodes.maxOf { it.number }
 
     override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-        _playback.update { it.copy(wantsToPlay = playWhenReady) }
+        updateWantsToPlay()
         if (!playWhenReady) savePosition()
+    }
+
+    override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) = updateWantsToPlay()
+
+    private fun updateWantsToPlay() {
+        // Scrubbing also suppresses playback, but there the user still wants it to go on.
+        val isHeld = player.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS
+        _playback.update { it.copy(wantsToPlay = current != null && player.playWhenReady && !isHeld) }
     }
 
     override fun onPlaybackStateChanged(playbackState: Int) {
@@ -619,6 +729,12 @@ class PlayerViewModel(
             }
         }
         _playback.update { it.copy(hasSubtitles = hasSubtitles) }
+        // The player also tries formats beyond what the decoder promises, so only the others are hopeless.
+        if (tracks.containsType(C.TRACK_TYPE_VIDEO) && !tracks.isTypeSupported(C.TRACK_TYPE_VIDEO, true)) {
+            // It would play the sound alone.
+            player.pause()
+            _playback.update { it.copy(failure = PlayFailure.FORMAT) }
+        }
     }
 
     override fun onRenderedFirstFrame() {
@@ -628,6 +744,12 @@ class PlayerViewModel(
 
     override fun onPlayerError(error: PlaybackException) {
         val clip = current ?: return
+        // Often only because another app held the decoder for a moment.
+        if (error.errorCode in DECODER_ERRORS && decoderRetried !== clip) {
+            decoderRetried = clip
+            player.prepare()
+            return
+        }
         viewModelScope.launch {
             val record = if (clip.id == OUTSIDE_ID) null else container.downloads.get(clip.id)
             val media = record?.media
@@ -637,7 +759,7 @@ class PlayerViewModel(
             when {
                 // Moved to another folder while it was open.
                 !isGone && media != null && media.uri != clip.uri -> play(clip.copy(uri = media.uri, mimeType = media.mimeType))
-                !isGone -> _playback.update { it.copy(failed = true) }
+                !isGone -> _playback.update { it.copy(failure = playFailure(error.errorCode)) }
                 _screen.value is PlayerScreen.Video -> showMissing()
                 else -> Unit // The page of a drama now offers the download again.
             }
@@ -646,6 +768,7 @@ class PlayerViewModel(
 
     override fun onCleared() {
         savePosition()
+        session?.release()
         player.release()
     }
 
@@ -656,5 +779,24 @@ class PlayerViewModel(
         const val MEASURE_WAIT_MS = 1_500L
         const val DOWNLOAD_SHOWN_WAIT_MS = 2_000L
         const val AHEAD_DELAY_MS = 10_000L
+        const val SAVED_POSITION = "position"
+        const val SAVED_PAUSED = "paused"
+        val DECODER_ERRORS =
+            PlaybackException.ERROR_CODE_DECODER_INIT_FAILED..PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED
+
+        /** The outputs whose loss Android announces with ACTION_AUDIO_BECOMING_NOISY, which needs sound to be playing. */
+        val HEADSETS = setOf(
+            AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_USB_HEADSET,
+            AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLE_HEADSET,
+            AudioDeviceInfo.TYPE_HEARING_AID,
+        )
     }
+}
+
+/** A file that no extractor recognizes counts as an unsupported container, not as a malformed one. */
+internal fun playFailure(errorCode: Int): PlayFailure = when (errorCode) {
+    PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
+    PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED -> PlayFailure.DAMAGED
+    in PlaybackException.ERROR_CODE_IO_UNSPECIFIED..<PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED -> PlayFailure.FILE
+    else -> PlayFailure.FORMAT
 }

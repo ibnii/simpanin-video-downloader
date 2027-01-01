@@ -26,15 +26,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -47,18 +46,20 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
 import com.downloader.app.R
 import com.downloader.app.core.SubtitleStyle
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 
 internal class VideoActions(
     val togglePlay: () -> Unit,
-    val seek: (Long) -> Unit,
+    val drag: (Long) -> Unit,
+    val endDrag: () -> Unit,
     val skip: (Int) -> Unit,
     val setSpeed: (Float) -> Unit,
     val hold: (Boolean) -> Unit,
     val slide: (Float) -> Unit,
     val endSlide: (isCancelled: Boolean) -> Unit,
     val turn: (landscape: Boolean) -> Unit,
+    val retry: () -> Unit,
     val back: () -> Unit,
     val openInOtherApp: () -> Unit,
     val setSubtitlesOn: (Boolean) -> Unit,
@@ -79,20 +80,22 @@ internal fun VideoPlayer(
     val actions = remember(viewModel) {
         VideoActions(
             togglePlay = viewModel::togglePlay,
-            seek = viewModel::seekTo,
+            drag = viewModel::drag,
+            endDrag = viewModel::endDrag,
             skip = viewModel::skip,
             setSpeed = viewModel::setSpeed,
             hold = viewModel::setFast,
             slide = viewModel::slide,
             endSlide = viewModel::endSlide,
             turn = onTurn,
+            retry = viewModel::retry,
             back = onBack,
             openInOtherApp = onOpenInOtherApp,
             setSubtitlesOn = viewModel::setSubtitlesOn,
         )
     }
     val subtitleStyle by viewModel.subtitleStyle.collectAsStateWithLifecycle()
-    VideoContent(title, poster, playback, playTime, subtitleStyle, viewModel.player, actions)
+    VideoContent(title, poster, playback, playTime, subtitleStyle, viewModel.player, actions, viewModel.keyPresses)
 }
 
 /**
@@ -108,29 +111,31 @@ internal fun VideoContent(
     subtitleStyle: SubtitleStyle?,
     player: Player,
     actions: VideoActions,
+    keyPresses: Flow<Unit> = emptyFlow(),
 ) {
     var controls by remember { mutableStateOf(true) }
     // Counts touches on the controls, so they stay while in use.
-    var uses by remember { mutableStateOf(0) }
+    var uses by remember { mutableIntStateOf(0) }
+    var menuOpen by remember { mutableStateOf(false) }
     var landscape by rememberSaveable { mutableStateOf(false) }
     val taps = rememberDoubleTaps()
     val buttonReach = with(LocalDensity.current) { PLAY_BUTTON_REACH.toPx() }
-    val accessibility = LocalAccessibilityManager.current
     val isPlaying = playback.wantsToPlay && !playback.ended && !playback.failed
 
     LaunchedEffect(landscape) {
         actions.turn(landscape)
         controls = true
+        uses++
     }
     BackHandler(landscape) { landscape = false }
     LaunchedEffect(playback.ended) { if (playback.ended) controls = true }
     val isSliding = playback.isSliding
-    val hides = controls && hidesControls(isPlaying, playback, landscape) && !isSliding
-    LaunchedEffect(hides, isPlaying, landscape) {
-        // Not a key of the effect: dragging the time line counts many uses, and each would compose the whole player again.
-        if (hides) snapshotFlow { uses }.collectLatest {
-            delay(accessibility?.calculateRecommendedTimeoutMillis(CONTROLS_MS, containsControls = true) ?: CONTROLS_MS)
-            controls = false
+    val inUse = isSliding || playback.isDragging || menuOpen
+    HideControls(controls && !inUse && hidesControls(isPlaying, playback, landscape), isPlaying, uses) { controls = false }
+    LaunchedEffect(keyPresses) {
+        keyPresses.collect {
+            controls = true
+            uses++
         }
     }
     KeepScreenOn(isPlaying)
@@ -179,7 +184,7 @@ internal fun VideoContent(
         }
         if (!landscape && !playback.failed) FullScreenButton(playback.aspect) { landscape = true }
         SkipOverlay(taps)
-        if (playback.failed) CannotPlay(actions.openInOtherApp, Modifier.align(Alignment.Center))
+        playback.failure?.let { CannotPlay(it, actions.retry, actions.openInOtherApp, Modifier.align(Alignment.Center)) }
         val isFullScreen = landscape && !playback.failed
         LandscapeControls(
             visible = controls && isFullScreen,
@@ -187,13 +192,14 @@ internal fun VideoContent(
             playback = playback,
             playTime = playTime,
             isPlaying = isPlaying,
-            showPlay = !taps.isShown && !isSliding,
+            showPlay = !taps.isShown && !isSliding && !playback.isDragging,
             onTogglePlay = actions.togglePlay,
-            onSeek = actions.seek,
+            onDrag = actions.drag,
+            onDragEnd = actions.endDrag,
             onBack = { landscape = false },
             onUse = { uses++ },
-            menu = { VideoMenu(playback, actions.openInOtherApp, actions.setSubtitlesOn, onOpen = { uses++ }) },
-            speed = { SpeedMenu(playback.speed, onOpen = { uses++ }) { actions.setSpeed(it); uses++ } },
+            menu = { VideoMenu(playback, actions.openInOtherApp, actions.setSubtitlesOn, onOpenChange = { menuOpen = it }) },
+            speed = { SpeedMenu(playback.speed, onOpenChange = { menuOpen = it }, actions.setSpeed) },
         )
         AnimatedVisibility((controls || playback.failed) && !isFullScreen, Modifier.fillMaxSize(), enter = fadeIn(), exit = fadeOut()) {
             Controls(
@@ -202,11 +208,12 @@ internal fun VideoContent(
                 playTime = playTime,
                 isPlaying = isPlaying,
                 // The labels of a swipe or a series of taps take the place of the middle button.
-                showPlay = !taps.isShown && !isSliding && !playback.failed,
+                showPlay = !taps.isShown && !isSliding && !playback.isDragging && !playback.failed,
                 actions = actions,
                 onBack = { if (landscape) landscape = false else actions.back() },
                 onTurn = { landscape = !landscape },
                 onUse = { uses++ },
+                onMenuOpenChange = { menuOpen = it },
             )
         }
         if (isSliding) SlideLabel(playTime, Modifier.align(Alignment.Center))
@@ -225,17 +232,14 @@ private fun Controls(
     onBack: () -> Unit,
     onTurn: () -> Unit,
     onUse: () -> Unit,
+    onMenuOpenChange: (Boolean) -> Unit,
 ) {
-    val draggedTo = remember { mutableStateOf<Long?>(null) }
     Box(Modifier.fillMaxSize()) {
         PlayerTopBar(
             title,
-            playback,
             onBack,
-            actions.openInOtherApp,
-            actions.setSubtitlesOn,
             Modifier.background(Color.Black.copy(alpha = 0.55f)).windowInsetsPadding(WindowInsets.safeDrawing),
-        )
+        ) { VideoMenu(playback, actions.openInOtherApp, actions.setSubtitlesOn, onMenuOpenChange) }
         if (showPlay) {
             val label = if (playback.ended) "Putar ulang" else if (isPlaying) "Jeda" else "Putar"
             IconButton(
@@ -254,12 +258,9 @@ private fun Controls(
                 .padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Times(playTime, draggedTo)
-            TimeLine(playTime, actions.seek, Modifier.weight(1f).padding(horizontal = 12.dp), onDrag = {
-                draggedTo.value = it
-                onUse()
-            })
-            SpeedMenu(playback.speed, onOpen = onUse) { actions.setSpeed(it); onUse() }
+            Times(playTime)
+            TimeLine(playTime, actions.drag, actions.endDrag, Modifier.weight(1f).padding(horizontal = 12.dp))
+            SpeedMenu(playback.speed, onMenuOpenChange, actions.setSpeed)
             IconButton({ onTurn(); onUse() }) {
                 Icon(painterResource(R.drawable.ic_rotate), contentDescription = "Putar layar", tint = Color.White)
             }
@@ -268,18 +269,19 @@ private fun Controls(
 }
 
 @Composable
-private fun Times(playTime: State<PlayTime>, draggedTo: State<Long?>) {
-    val text by remember(playTime, draggedTo) {
-        derivedStateOf { playTime.value.let { "${time(draggedTo.value ?: it.positionMs)} / ${time(it.durationMs)}" } }
+private fun Times(playTime: State<PlayTime>) {
+    val text by remember(playTime) {
+        derivedStateOf { playTime.value.let { "${time(it.positionMs)} / ${time(it.durationMs)}" } }
     }
     Text(text, color = Color.White, style = MaterialTheme.typography.labelMedium)
 }
 
 @Composable
-private fun SpeedMenu(speed: Float, onOpen: () -> Unit, onSelect: (Float) -> Unit) {
+private fun SpeedMenu(speed: Float, onOpenChange: (Boolean) -> Unit, onSelect: (Float) -> Unit) {
     var open by remember { mutableStateOf(false) }
+    ReportOpen(open, onOpenChange)
     Box {
-        TextButton({ open = true; onOpen() }, Modifier.semantics { contentDescription = "Kecepatan ${speedLabel(speed)}" }) {
+        TextButton({ open = true }, Modifier.semantics { contentDescription = "Kecepatan ${speedLabel(speed)}" }) {
             Text(speedLabel(speed), color = Color.White)
         }
         DropdownMenu(open, onDismissRequest = { open = false }) {

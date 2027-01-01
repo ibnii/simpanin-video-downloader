@@ -118,6 +118,7 @@ dependencies {
     implementation(libs.coil.okhttp)
     implementation(libs.coil.video)
     implementation(libs.media3.exoplayer)
+    implementation(libs.media3.session)
     implementation(libs.serialization.json)
     implementation(libs.material.icons.core)
 
