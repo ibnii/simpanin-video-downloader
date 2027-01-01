@@ -1,0 +1,51 @@
+name: Laporkan masalah / Report a problem
+description: Ada yang gagal atau tidak berjalan semestinya. Something fails or does not work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Boleh dalam bahasa Indonesia atau Inggris. Issue ini bisa dibaca siapa saja, jadi jangan sertakan link atau data pribadi.
+        Indonesian or English is fine. Anyone can read this issue, so leave out private links and personal data.
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - YouTube
+        - TikTok
+        - Instagram
+        - WhatsApp
+        - PineDrama
+        - FreeReels
+        - Bukan soal platform / Not about a platform
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Versi Simpanin / Simpanin version
+      description: Ada di Pengaturan > Pembaruan. Shown in Pengaturan > Pembaruan.
+      placeholder: 1.7.0
+    validations:
+      required: true
+  - type: input
+    id: phone
+    attributes:
+      label: HP dan versi Android / Phone and Android version
+      placeholder: Xiaomi Redmi Note 12, Android 15
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Apa yang terjadi? / What happened?
+      description: Tulis langkahnya, hasilnya, dan yang Anda harapkan. Describe the steps, the result, and what you expected.
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: Laporan dari aplikasi / Report from the app
+      description: Untuk unduhan atau link yang gagal, tekan "Salin laporan" di aplikasi, lalu tempel di sini. For a failed download or link, tap "Salin laporan" in the app and paste it here.
+      render: text

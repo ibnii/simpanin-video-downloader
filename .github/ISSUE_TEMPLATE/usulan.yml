@@ -1,0 +1,14 @@
+name: Usulkan fitur / Suggest a feature
+description: Ide untuk Simpanin. An idea for Simpanin.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: Apa yang ingin Anda lakukan? / What do you want to do?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Usulan Anda / Your idea
