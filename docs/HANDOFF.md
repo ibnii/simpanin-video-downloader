@@ -1,6 +1,6 @@
 # Catatan serah terima
 
-Terakhir diperbarui: 2 Januari 2027, setelah versi 1.9.0.
+Terakhir diperbarui: 2 Januari 2027, setelah versi 1.9.1.
 
 Versi 1.1.0 hanya mengganti nama aplikasi dari Downloader menjadi **Simpanin**. ID paket, kode, dan kunci rilis tetap sama, jadi bisa dipasang sebagai pembaruan. Folder galeri baru adalah `Movies/Simpanin`, `Pictures/Simpanin`, dan `Music/Simpanin`; file lama tetap di folder `Downloader` dan masih terbaca di Riwayat.
 
@@ -64,6 +64,8 @@ Versi 1.9.0: perbaikan hasil audit UI dan UX.
 
 Dicoba di emulator Android 16, belum di HP; lihat "Belum diuji".
 
+Versi 1.9.1: link YouTube dibaca tanpa QuickJS jika semua kualitas tetap tersedia (`ytjslessfirst.py`). Di HP pemilik, yt-dlp yang dijalankan langsung (bukan lewat aplikasi) turun dari 4,3–4,7 detik ke 1,5–2 detik, dan dari sekitar 20 detik ke 1,7 detik saat pemutar YouTube belum ada di cache.
+
 ## Keadaan sekarang
 
 Semua fase di `PLAN.md` selesai. APK rilis dibuat di `dist/` (tidak masuk git). HP uji pemilik adalah Xiaomi 23049PCD8G dengan Android 15; versi rilis dengan R8 (dari sebelum 1.3.0, masih bernomor 1.2.0) terpasang di sana sejak 27 Desember 2026.
@@ -88,6 +90,7 @@ Warna gelap baru (latar GitHub, satu aksen biru `#79B8FF`, kolom dan chip berupa
 
 ### Belum diuji
 
+- Pembacaan link YouTube yang lebih cepat di 1.9.1. Di emulator Android 16, unduhan 1080p lolos lewat aplikasi; membaca link lain di sana ditolak YouTube ("not a bot"), juga dengan cara lama. Di HP, membaca link, MP3, dan video gabungan lolos dengan yt-dlp yang dijalankan langsung. Yang perlu dicoba di HP: semuanya lewat aplikasi, termasuk video anak-anak dan video dengan audio surround, yang masih memakai cara lama.
 - Perbaikan UI dan UX di 1.9.0. Dicoba di emulator Android 16: notifikasi pilihan dan hasil (YouTube dibaca di latar sambil aplikasi lain terbuka), batal di notifikasi hanya dilihat tampil, unduhan tanpa internet, video yang sudah ada, pilih banyak lalu hapus, pencarian, rak "Lanjutkan menonton", petunjuk gestur, panel timer audio, rel mendatar, dan huruf 200%. Yang perlu dicoba di HP: semua perubahan di tab Status (emulator tidak punya WhatsApp), membagikan beberapa file sekaligus, timer tidur dan posisi audio panjang dengan layar mati lama, notifikasi di MIUI, "Menunggu Wi-Fi" dengan data seluler, dan TalkBack.
 - APK yang dikecilkan, kecepatan sampai 3x, dan perbaikan bug di 1.8.0. Dicoba di emulator Android 16: pembaruan dari 1.6.9 dan pemasangan baru versi rilis, TikTok, Instagram, PineDrama, FreeReels dengan subtitle, MP3, M4A, serta panel kecepatan di ketiga pemutar. YouTube lolos untuk MP3 dan video 480p yang gambar dan suaranya digabung; 1080p belum bisa diuji karena IP penguji sering ditolak. Yang perlu dicoba di HP: video YouTube 1080p, kelancaran gambar di 3x, lama pembukaan pertama setelah pembaruan, dan APK 32-bit (FFmpeg dan Python-nya belum pernah dijalankan).
 - Fitur baru di 1.7.0. Yang perlu dicoba di HP: audio dengan layar mati lama (MIUI suka mematikan aplikasi), telepon masuk dan earphone saat audio diputar, playlist panjang yang diunduh sampai selesai, popup pembaruan pada rilis berikutnya, dan TalkBack. Di emulator, subtitle YouTube dan peringatan ruang diuji dengan hasil baca link yang disuntikkan, karena YouTube sedang menolak IP penguji. Subtitle otomatis baru diambil di Mac, belum lewat aplikasi.
